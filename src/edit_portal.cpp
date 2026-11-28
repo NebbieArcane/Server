@@ -2108,6 +2108,14 @@ struct PoolResidualPiece {
 	int move_regen = 0;
 };
 
+struct DamContributorPiece {
+	unsigned long long inventory_id = 0;
+	std::string short_desc;
+	int current = 0;
+	int proto = 0;
+	int delta = 0;
+};
+
 struct ToonInventoryEditScan {
 	int dam_total = 0;
 	int sp_total = 0;
@@ -2124,9 +2132,11 @@ struct ToonInventoryEditScan {
 	bool blunt_edit = false;
 	bool has_clan_symbol = false;
 	std::string clan_symbol_owner;
+	std::string clan_symbol_short_desc;
 	char_edit_pool_data pool_from_eq {};
 	int edited_pieces = 0;
 	std::vector<PoolResidualPiece> pool_residuals;
+	std::vector<DamContributorPiece> dam_contributors;
 };
 
 [[nodiscard]] std::string object_edit_owner_name(const struct obj_data* obj) {
@@ -2167,13 +2177,32 @@ struct ToonInventoryEditScan {
 			if(s.clan_symbol_owner.empty()) {
 				s.clan_symbol_owner = object_edit_owner_name(o);
 			}
+			if(s.clan_symbol_short_desc.empty()) {
+				if(r.elem.sd[0] != '\0') {
+					s.clan_symbol_short_desc = r.elem.sd;
+				} else if(o->short_description && o->short_description[0] != '\0') {
+					s.clan_symbol_short_desc = o->short_description;
+				}
+			}
 		}
 		if(object_edit_counts_toward_combat_budget(o, toon_name.c_str())) {
 			++s.edited_pieces;
-			s.dam_total += object_edit_damroll_edited_delta(o);
+			const int dam_delta = object_edit_damroll_edited_delta(o);
+			s.dam_total += dam_delta;
 			s.sp_total += object_edit_spellpower_edited_delta(o);
 			s.hr_total += object_edit_hitroll_edited_delta(o);
 			s.spellfail_total += object_edit_spellfail_edited_delta(o);
+			if(dam_delta > 0) {
+				DamContributorPiece c;
+				c.inventory_id = r.id;
+				c.short_desc = r.elem.sd[0] != '\0'
+								   ? r.elem.sd
+								   : (o->short_description ? o->short_description : "");
+				c.current = object_edit_damroll_total(o);
+				c.proto = object_edit_damroll_prototype_total(o);
+				c.delta = dam_delta;
+				s.dam_contributors.push_back(std::move(c));
+			}
 
 			struct obj_data* proto = nullptr;
 			const int pv = object_edit_prototype_vnum(o);
@@ -2397,6 +2426,18 @@ struct ToonInventoryEditScan {
 		sf["step"] = kObjEditSpellfailStep;
 		sf["mxp_per_step"] = 20;
 		main["spellfail"] = sf;
+		/* R8: contributi dam per la colonna Massimali personaggio. */
+		Json contrib = Json::array();
+		for(const DamContributorPiece& c : scan.dam_contributors) {
+			Json j;
+			j["inventory_id"] = c.inventory_id;
+			j["short_desc"] = c.short_desc;
+			j["current"] = c.current;
+			j["proto"] = c.proto;
+			j["delta"] = c.delta;
+			contrib.push_back(std::move(j));
+		}
+		main["dam_contributors"] = contrib;
 	}
 
 	int exp = 0;
@@ -2421,26 +2462,36 @@ struct ToonInventoryEditScan {
 		Json clan;
 		clan["present"] = has_clan_symbol;
 		const std::string& owner = scan.clan_symbol_owner;
+		const std::string& clan_sd = scan.clan_symbol_short_desc;
 		clan["owner_name"] = owner;
+		clan["short_desc"] = clan_sd;
 		const bool own =
 			has_clan_symbol && !owner.empty() &&
 			strcasecmp(owner.c_str(), toon_name.c_str()) == 0;
 		clan["own"] = own;
+		/* R14: SI - <oggetto> (clan di <owner>, non modificabile). */
+		const auto clan_yes_label = [&](const std::string& who) -> std::string {
+			if(!clan_sd.empty()) {
+				return std::string("SI - ") + clan_sd + " (clan di " + who +
+					   ", non modificabile)";
+			}
+			return std::string("SI - del clan di ") + who + ", non modificabile";
+		};
 		if(!has_clan_symbol) {
 			clan["owner_kind"] = "none";
 			clan["label"] = "No";
 		}
 		else if(own) {
 			clan["owner_kind"] = "own";
-			clan["label"] = std::string("SI - del clan di ") + toon_name;
+			clan["label"] = clan_yes_label(toon_name);
 		}
 		else if(!owner.empty()) {
 			clan["owner_kind"] = "other";
-			clan["label"] = std::string("SI - del clan di ") + owner;
+			clan["label"] = clan_yes_label(owner);
 		}
 		else {
 			clan["owner_kind"] = "unknown";
-			clan["label"] = "SI - del clan di (sconosciuto)";
+			clan["label"] = clan_yes_label("sconosciuto");
 		}
 		out["clan_symbol"] = clan;
 	}
@@ -2705,6 +2756,14 @@ struct ToonInventoryEditScan {
 					"Nessuna riga in character_stats per questo toon (PG non migrato "
 					"o mai creato via login/import). Inventario consultabile; "
 					"pagamenti edit bloccati finche' non esiste character_stats.";
+			}
+			/* R8: massimali PG (DAM+SP, spellfail, contributi) subito all'ingresso. */
+			{
+				Json summary = build_toon_edit_summary(toon_id);
+				if(summary.value("ok", false) &&
+				   summary.find("main_edits") != summary.end()) {
+					d["main_edits"] = summary["main_edits"];
+				}
 			}
 			return json_ok(d);
 		}
