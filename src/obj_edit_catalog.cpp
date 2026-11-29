@@ -1517,12 +1517,17 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		entries.push_back(j);
 	}
 
-	/* Flag ARTIFACT: costo listino artifact_cost_xp x class_mult (no +50%
-	 * su questa voce); non marca ITEM2_EDIT ne' cost 20001. Non rimovibile. */
+	/* Flag ARTIFACT: costo solo se il pezzo non ha gia' edit listinabili;
+	 * altrimenti gratis (il 3/2 e' sugli affect). XP oppure rune (slider). */
 	{
 		const bool is_artifact = IS_OBJ_STAT(obj, ITEM_IMMUNE);
+		const bool waive =
+			!is_artifact &&
+			ObjectHasListinoEditsAsideFromArtifact(const_cast<struct obj_data*>(obj));
 		const long art_xp =
-			is_artifact ? 0L : EditArtifactFlagListinoCost(const_cast<struct obj_data*>(obj));
+			(is_artifact || waive)
+				? 0L
+				: EditArtifactFlagListinoCost(const_cast<struct obj_data*>(obj));
 		Json j;
 		j["id"] = "artifact";
 		j["label"] = "Artifact";
@@ -1537,17 +1542,22 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["can_remove"] = false;
 		j["xp_raw"] = art_xp;
 		j["mxp"] = art_xp / 1000000L;
+		j["waive_artifact_fee"] = waive ? 1 : 0;
 		/* Max rune alternative (slider), non un costo extra obbligatorio. */
-		const int art_runes = is_artifact ? 0 : EditArtifactFlagListinoRunes();
+		const int art_runes =
+			(is_artifact || waive) ? 0 : EditArtifactFlagListinoRunes();
 		j["pq"] = art_runes;
 		j["rune_listino"] = art_runes;
 		j["hint"] = is_artifact
 						? "Permanente. Gli edit affect successive usano il listino "
 						  "(artifact_mult sul pezzo/pacchetto)."
-						: "Costo listino (100 MXP base x class_mult), oppure fino a "
-						  "100 rune in alternativa (senza class_mult), con lo slider. "
-						  "Non marca EDIT ne' [RARO]; +50% solo sugli affect, non su "
-						  "questa voce.";
+						: waive ? "Pezzo gia' editato: flag senza costo standalone "
+								  "(+50% gia' sul listino affect). XP/rune solo se "
+								  "aggiungi Artifact da solo su pezzo senza edit."
+								: "Costo listino (100 MXP base x class_mult), oppure fino a "
+								  "100 rune in alternativa (senza class_mult), con lo slider. "
+								  "Non marca EDIT ne' [RARO]; +50% solo sugli affect, non su "
+								  "questa voce. Con altri edit in coda il flag e' gratis.";
 		entries.push_back(j);
 	}
 

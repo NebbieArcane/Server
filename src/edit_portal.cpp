@@ -507,6 +507,8 @@ constexpr const char* kSqlCreateEditPortalSession =
 	"`actor_toon_name` VARCHAR(32) NULL,"
 	"`actor_role` VARCHAR(16) NULL,"
 	"`actor_max_level` INT NULL,"
+	"`target_toon_id` BIGINT UNSIGNED NULL,"
+	"`target_toon_name` VARCHAR(32) NULL,"
 	"`client_ip` VARCHAR(64) NULL,"
 	"`auth_via` VARCHAR(32) NULL,"
 	"`status` VARCHAR(16) NOT NULL DEFAULT 'open',"
@@ -514,6 +516,7 @@ constexpr const char* kSqlCreateEditPortalSession =
 	"PRIMARY KEY (`id`),"
 	"UNIQUE KEY `uq_edit_portal_session_key` (`session_key`),"
 	"KEY `idx_edit_portal_session_actor` (`actor_toon_id`),"
+	"KEY `idx_edit_portal_session_target` (`target_toon_id`),"
 	"KEY `idx_edit_portal_session_opened` (`opened_at`),"
 	"KEY `idx_edit_portal_session_status_exp` (`status`, `expires_at`)"
 	") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -588,6 +591,21 @@ void portal_audit_ensure_tables() {
 		"ALTER TABLE `edit_portal_session` ADD COLUMN `expires_at` TIMESTAMP NULL DEFAULT NULL "
 		"AFTER `closed_at`",
 		err, "portal:session_expires_at");
+	(void)portal_mysql_exec(
+		db,
+		"ALTER TABLE `edit_portal_session` ADD COLUMN `target_toon_id` BIGINT UNSIGNED NULL "
+		"AFTER `actor_max_level`",
+		err, "portal:session_target_toon_id");
+	(void)portal_mysql_exec(
+		db,
+		"ALTER TABLE `edit_portal_session` ADD COLUMN `target_toon_name` VARCHAR(32) NULL "
+		"AFTER `target_toon_id`",
+		err, "portal:session_target_toon_name");
+	(void)portal_mysql_exec(
+		db,
+		"ALTER TABLE `edit_portal_session` ADD KEY `idx_edit_portal_session_target` "
+		"(`target_toon_id`)",
+		err, "portal:session_target_idx");
 }
 
 [[nodiscard]] std::string portal_audit_trunc(std::string s, std::size_t max_len) {
@@ -3284,29 +3302,36 @@ struct ToonInventoryEditScan {
 					return json_error(
 						"Artifact non rimovibile una volta impostato", 400);
 				}
-				const long xp_raw =
-					(target && !current) ? EditArtifactFlagListinoCost(obj) : 0L;
-				/* Rune alternative (max della riga 'artifact', oggi 100), senza class_mult.
-				 * Non sono un costo extra: lo slider le mixa con gli XP (come rune_listino). */
-				const int art_runes =
-					(target && !current) ? EditArtifactFlagListinoRunes() : 0;
+				/*
+				 * Flag da solo solo se il pezzo non ha gia' edit listinabili, e
+				 * non e' in pacchetto con affect pagati (waive_artifact_fee).
+				 * XP e rune_listino sono alternative (slider), non costi sommati.
+				 */
+				const bool waive =
+					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
+					ObjectHasListinoEditsAsideFromArtifact(obj);
+				const bool charge = target && !current && !waive;
+				const long xp_raw = charge ? EditArtifactFlagListinoCost(obj) : 0L;
+				const int art_runes = charge ? EditArtifactFlagListinoRunes() : 0;
 				Json d = quote_xp_json(xp_raw, 0);
 				d["location"] = 0;
 				d["flag"] = "artifact";
 				d["payment_model"] = "object";
 				d["rune_listino"] = art_runes;
+				d["waive_artifact_fee"] = waive ? 1 : 0;
 				d["target_modifier"] = target;
 				d["current"] = current;
 				d["target"] = target;
 				d["inventory_id"] = inventory_id;
 				d["note"] =
-					target && !current
-						? "Artifact: costo listino (artifact_cost_xp x class_mult), "
-						  "oppure fino a 100 rune in alternativa (senza class_mult), "
-						  "con lo slider; senza +50% artifact_mult, senza ITEM2_EDIT, "
-						  "senza cost 20001"
-						: (current ? "Artifact gia' presente"
-								   : "Artifact invariato");
+					current ? "Artifact gia' presente"
+					: !target ? "Artifact invariato"
+					: waive ? "Artifact incluso con gli edit (niente costo flag "
+							  "standalone; +50% gia' sul listino affect)"
+							: "Artifact: costo listino (artifact_cost_xp x class_mult), "
+							  "oppure fino a 100 rune in alternativa (senza class_mult), "
+							  "con lo slider; senza +50% artifact_mult, senza ITEM2_EDIT, "
+							  "senza cost 20001";
 				extract_obj(obj);
 				return json_ok(d);
 			}
@@ -3556,16 +3581,17 @@ struct ToonInventoryEditScan {
 									  400);
 				}
 				/*
-				 * Portale: Artifact da solo = listino flag; in pacchetto con
-				 * affect pagati la UI manda waive_artifact_fee (costo 0: il
-				 * +50% e' gia' nel listino affect). Broker non vende Artifact.
+				 * Artifact da solo = listino flag (XP oppure rune via slider).
+				 * Con edit gia' sul pezzo, o waive_artifact_fee (pacchetto con
+				 * affect pagati): costo flag 0 — il +50% e' sul listino affect.
 				 */
-				/* Server: il flag si paga sempre quando viene aggiunto (gli affect
-				 * costano gia' 3/2 a parte); waive_artifact_fee ignorato. */
-				const long quote_xp = EditArtifactFlagListinoCost(obj);
-				/* pq=0: niente rune obbligatorie. quote_rune_listino = max alternativo
-				 * (100, no class_mult): lo slider paga p rune e (100-p)% degli XP. */
-				const int quote_rune_listino = EditArtifactFlagListinoRunes();
+				const bool waive =
+					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
+					ObjectHasListinoEditsAsideFromArtifact(obj);
+				const long quote_xp =
+					waive ? 0L : EditArtifactFlagListinoCost(obj);
+				const int quote_rune_listino =
+					waive ? 0 : EditArtifactFlagListinoRunes();
 				int xp_cost = 0;
 				int rune_cost = 0;
 				std::string pay_resolve_err;

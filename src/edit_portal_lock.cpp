@@ -128,7 +128,9 @@ void expire_stale_sessions(odb::database* db) {
 		"NOT EXISTS (SELECT 1 FROM edit_portal_job j WHERE j.session_key = s.session_key "
 		"AND j.status IN ('pending','running')) AND "
 		"NOT EXISTS (SELECT 1 FROM edit_portal_job j2 WHERE j2.toon_id = s.actor_toon_id "
-		"AND j2.status IN ('pending','running'))";
+		"AND j2.status IN ('pending','running')) AND "
+		"NOT EXISTS (SELECT 1 FROM edit_portal_job j3 WHERE j3.toon_id = s.target_toon_id "
+		"AND j3.status IN ('pending','running'))";
 	if(odb::transaction::has_current()) {
 		run_sql_void(db, sql);
 		return;
@@ -170,12 +172,18 @@ bool edit_portal_session_blocks_login(odb::database* db, unsigned long long toon
 		return true;
 	}
 
+	/*
+	 * Blocca sia l'attore della sessione portale sia il target staff
+	 * (colonne target_toon_*): un PG editato dallo staff non entra in gioco.
+	 */
 	std::string sql =
 		"SELECT COUNT(*) FROM edit_portal_session WHERE status = 'open' "
 		"AND expires_at IS NOT NULL AND expires_at > NOW() AND (";
 	bool any = false;
 	if(toon_id != 0ULL) {
 		sql += "actor_toon_id = ";
+		sql += std::to_string(toon_id);
+		sql += " OR target_toon_id = ";
 		sql += std::to_string(toon_id);
 		any = true;
 	}
@@ -184,6 +192,8 @@ bool edit_portal_session_blocks_login(odb::database* db, unsigned long long toon
 			sql += " OR ";
 		}
 		sql += "LOWER(actor_toon_name) = ";
+		sql += sql_lower_name_literal(toon_name);
+		sql += " OR LOWER(target_toon_name) = ";
 		sql += sql_lower_name_literal(toon_name);
 		any = true;
 	}
@@ -195,7 +205,8 @@ bool edit_portal_session_blocks_login(odb::database* db, unsigned long long toon
 	const bool blocked = table_has_rows(db, sql);
 	if(blocked) {
 		mudlog(LOG_CONNECT,
-			   "edit_portal_lock: login blocked for toon_id=%llu name=%s (session open)",
+			   "edit_portal_lock: login blocked for toon_id=%llu name=%s "
+			   "(session open actor/target)",
 			   static_cast<unsigned long long>(toon_id),
 			   toon_name ? toon_name : "?");
 	}

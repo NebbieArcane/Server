@@ -94,7 +94,7 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"mana_regen", "Mana regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA_REGEN, 0UL, 0, "", 5, 1},
 	{"hit_regen", "Hit regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT_REGEN, 0UL, 0, "", 5, 1},
 	{"move_regen", "Move regen", "pool", 2000000L, 4, 1, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE_REGEN, 0UL, 0, "", 5, 1},
-	{"spellfail", "Spellfail", "pool", 20000000L, 24, 1, -1, 0, 1, 0, 1, 100, "", 50, 5, 120, 100000000L, 500000L, 50, APPLY_SPELLFAIL, 0UL, 0, "", 1, 1},
+	{"spellfail", "Spellfail", "pool", 20000000L, 24, 1, -1, 0, 1, 0, 1, 100, "", 50, 1, 24, 20000000L, 100000L, 50, APPLY_SPELLFAIL, 0UL, 0, "", 1, 1},
 	{"ac", "Classe armatura", "combat", 10000000L, 15, 1, -1, 40, 10, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_AC, 0UL, 0, "", 1, 1},
 	{"hitroll", "Hitroll", "combat", 45000000L, 50, 1, 1, 2, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_HITROLL, 0UL, 0, "", 1, 1},
 	{"damroll", "Damroll", "combat", 100000000L, 120, 1, 1, 2, 1, 1, 0, 30, "dam_sp", 0, 0, 0, 0L, 0L, 0, APPLY_DAMROLL, 0UL, 0, "", 1, 1},
@@ -875,14 +875,17 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 			(report.diff.valore * rules.artifact_mult_num) / den;
 	}
 
-	/* Flag artifact aggiunto vs baseline: costo regola, x class_mult, senza 3/2. */
-	if(IS_OBJ_STAT(obj, ITEM_IMMUNE) && !IS_OBJ_STAT(baseline, ITEM_IMMUNE)) {
+	/*
+	 * Flag ARTIFACT aggiunto vs baseline: solo se NON ci sono gia' edit
+	 * listinabili (affect/derent/rune). Con edit il 3/2 copre artifact; il
+	 * costo standalone del flag si applica solo a pezzi senza altre differenze
+	 * a pagamento. XP e rune sono alternative di pagamento (portal slider):
+	 * in vs-proto mostriamo il costo XP pieno, senza sommare anche le rune.
+	 */
+	const bool has_listino_edits = DiffHasValue(report.diff);
+	if(!has_listino_edits && IS_OBJ_STAT(obj, ITEM_IMMUNE) &&
+	   !IS_OBJ_STAT(baseline, ITEM_IMMUNE)) {
 		report.diff.valore += EditArtifactFlagListinoCost(obj);
-		const int ar = EditArtifactFlagListinoRunes();
-		if(ar > 0) {
-			const long long sum = static_cast<long long>(report.diff.rune) + ar;
-			report.diff.rune = sum > 0x7fffffffLL ? 0x7fffffff : static_cast<int>(sum);
-		}
 	}
 
 	report.changes = DescribeStructuralDiff(obj, baseline);
@@ -1020,6 +1023,23 @@ int EditArtifactFlagListinoRunes() {
 	}
 	const int den = row->rune_den > 0 ? row->rune_den : 1;
 	return row->rune_num / den; /* riga attuale: 100/1 = 100 rune, no class_mult */
+}
+
+bool ObjectHasListinoEditsAsideFromArtifact(struct obj_data* obj) {
+	if(obj == nullptr) {
+		return false;
+	}
+	/* Toglie temporaneamente ARTIFACT cosi' Analyze non conta il flag standalone. */
+	const bool had_artifact = IS_OBJ_STAT(obj, ITEM_IMMUNE);
+	if(had_artifact) {
+		REMOVE_BIT(obj->obj_flags.extra_flags, ITEM_IMMUNE);
+	}
+	const ObjEditAnalysis report = AnalyzeObjEdit(obj);
+	if(had_artifact) {
+		SET_BIT(obj->obj_flags.extra_flags, ITEM_IMMUNE);
+	}
+	return report.diff.valore != 0 || report.diff.derent != 0 ||
+		   report.diff.rune != 0;
 }
 
 } // namespace Alarmud

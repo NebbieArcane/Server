@@ -934,19 +934,25 @@ EditListinoCost edit_listino_over_cost(const char* code, int from_units, int to_
 	const auto [cm_n, cm_d] = edit_listino_class_mult_frac(n_classes);
 	const int art_n = r.artifact_mult_num;
 	const int art_d = r.artifact_mult_den > 0 ? r.artifact_mult_den : 1;
+	const bool spellfail_single_over =
+		(e->code == "spellfail" && step == 1);
 
 	long long base_xp = 0;
 	long long base_gold = 0;
 	int rune = 0;
 	for(int s = from_slots + 1; s <= to_slots; ++s) {
-		/* Slot n: base_n = over_* + (n-1)*over_* * inc/100. */
+		/* Slot n: base_n = over_* + (n-1)*over_* * inc/100.
+		 * Spellfail con over_step=1: crescita a fasce da 5 (1-5, 6-10, ...),
+		 * equivalente al vecchio acquisto over a pacchetti da 5.
+		 */
+		const int price_slot = spellfail_single_over ? ((s + 4) / 5) : s;
 		const long long inc_xp =
 			(static_cast<long long>(e->over_xp) * static_cast<long long>(e->over_inc_pct) *
-			 static_cast<long long>(s - 1)) /
+			 static_cast<long long>(price_slot - 1)) /
 			100LL;
 		const long long inc_gold =
 			(static_cast<long long>(e->over_gold) * static_cast<long long>(e->over_inc_pct) *
-			 static_cast<long long>(s - 1)) /
+			 static_cast<long long>(price_slot - 1)) /
 			100LL;
 		base_xp += static_cast<long long>(e->over_xp) + inc_xp;
 		base_gold += static_cast<long long>(e->over_gold) + inc_gold;

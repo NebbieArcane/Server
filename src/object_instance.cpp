@@ -28,6 +28,7 @@
 #include "reception.hpp"
 #include "modify.hpp"
 #include "edit_pool.hpp"
+#include "edit_listino.hpp"
 #include "procarea_legacy_drop.hpp"
 
 #include <boost/date_time/posix_time/posix_time.hpp>
@@ -3048,6 +3049,8 @@ struct EditTotalsData {
 	std::string canon;
 	unsigned long long toon_id{0};
 	char_edit_pool_data pool {};
+	short edit_spellfail{0};
+	short overedit_spellfail{0};
 	bool have_pool{false};
 	unsigned n_instances{0};
 	unsigned n_clan_symbols{0}; /* simbolo clan tenuto (non conta nel cap pezzi) */
@@ -3133,6 +3136,8 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 
 		if(struct char_data* online = find_online_pc_ci(data.canon.c_str())) {
 			data.pool = online->edit_pool;
+			data.edit_spellfail = online->edit_spellfail;
+			data.overedit_spellfail = online->overedit_spellfail;
 			data.have_pool = true;
 		}
 		else if(data.toon_id != 0) {
@@ -3140,7 +3145,8 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 			sql << "SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, "
 				   "edit_mana_regen, edit_move_regen, overedit_hp, overedit_mana, "
 				   "overedit_move, overedit_hp_regen, overedit_mana_regen, "
-				   "overedit_move_regen FROM character_stats WHERE toon_id="
+				   "overedit_move_regen, edit_spellfail, overedit_spellfail "
+				   "FROM character_stats WHERE toon_id="
 				<< data.toon_id << " LIMIT 1";
 			if(mysql_query(h, sql.str().c_str()) == 0) {
 				MYSQL_RES* res = mysql_store_result(h);
@@ -3161,6 +3167,8 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 						data.pool.overedit_hp_regen = as_short(row[9]);
 						data.pool.overedit_mana_regen = as_short(row[10]);
 						data.pool.overedit_move_regen = as_short(row[11]);
+						data.edit_spellfail = as_short(row[12]);
+						data.overedit_spellfail = as_short(row[13]);
 						data.have_pool = true;
 					}
 					mysql_free_result(res);
@@ -3413,9 +3421,11 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 	append_ratio(out, "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
 	out << ' ';
 	append_ratio(out, "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	out << ' ';
+	append_ratio(out, "SF", data.edit_spellfail, edit_listino_cap_pc("spellfail"));
 	out << "\n\r";
 	if(pool.overedit_hp || pool.overedit_mana || pool.overedit_move ||
-	   pool.overedit_hp_regen || pool.overedit_mana_regen ||
+	   pool.overedit_hp_regen || pool.overedit_mana_regen || data.overedit_spellfail ||
 	   pool.overedit_move_regen) {
 		out << "$c0014Over:$c0007 ";
 		bool first = true;
@@ -3435,6 +3445,7 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 		ov("HRgn", pool.overedit_hp_regen);
 		ov("MRgn", pool.overedit_mana_regen);
 		ov("VRgn", pool.overedit_move_regen);
+		ov("SF", data.overedit_spellfail);
 		out << "$c0007\n\r";
 	}
 
@@ -3515,6 +3526,14 @@ std::string format_edit_totals_player(const EditTotalsData& data) {
 	pool_cell(out, "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
 	out << "   ";
 	pool_cell(out, "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	out << "\n\r  ";
+	pool_cell(out, "SF", data.edit_spellfail, edit_listino_cap_pc("spellfail"));
+	if(data.overedit_spellfail > 0) {
+		out << "   $c0014Over SF$c0007  $c0009+" << data.overedit_spellfail
+			<< "/"
+			<< edit_listino_over_cap("spellfail")
+			<< "$c0007";
+	}
 	out << "\n\r\n\r";
 
 	out << "$c0015Hai editato sull'equipaggiamento:$c0007\n\r";

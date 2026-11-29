@@ -8768,28 +8768,30 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 	const auto& p = vict->edit_pool;
 	boost::format fmt(
 		"$c0005Edit pool di $c0015%s$c0005 (migrated=%d):\n\r"
-		"  hp       [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  mana     [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  move     [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  hpregen  [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  manaregen[$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  moveregen[$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  spellfail[$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005"
-		"  (bonus reale, over incluso)\n\r"
+		"  hp        [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  mana      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  move      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  hpregen   [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  manaregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  moveregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  spellfail [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
 		"$c0005Hit/Mana/Move attuali: $c0014%d$c0005/$c0015%d$c0005  "
 		"$c0014%d$c0005/$c0015%d$c0005  $c0014%d$c0005/$c0015%d$c0007\n\r");
 	fmt % GET_NAME(vict) % static_cast<int>(p.migrated) %
 		p.edit_hp % edit_pool_field_cap(EditPoolField::Hp) % p.overedit_hp %
+			edit_listino_over_cap("hit") %
 		p.edit_mana % edit_pool_field_cap(EditPoolField::Mana) % p.overedit_mana %
+			edit_listino_over_cap("mana") %
 		p.edit_move % edit_pool_field_cap(EditPoolField::Move) % p.overedit_move %
+			edit_listino_over_cap("move") %
 		p.edit_hp_regen % edit_pool_field_cap(EditPoolField::HpRegen) %
-			p.overedit_hp_regen %
+			p.overedit_hp_regen % edit_listino_over_cap("hit_regen") %
 		p.edit_mana_regen % edit_pool_field_cap(EditPoolField::ManaRegen) %
-			p.overedit_mana_regen %
+			p.overedit_mana_regen % edit_listino_over_cap("mana_regen") %
 		p.edit_move_regen % edit_pool_field_cap(EditPoolField::MoveRegen) %
-			p.overedit_move_regen %
+			p.overedit_move_regen % edit_listino_over_cap("move_regen") %
 		vict->edit_spellfail % edit_pool_field_cap(EditPoolField::Spellfail) %
-			vict->overedit_spellfail %
+			vict->overedit_spellfail % edit_listino_over_cap("spellfail") %
 		GET_HIT(vict) % hit_limit(vict) %
 		GET_MANA(vict) % mana_limit(vict) %
 		GET_MOVE(vict) % move_limit(vict);
@@ -12314,7 +12316,7 @@ ACTION_FUNC(do_osave) {
 	{
 		send_to_char(
 			"Osave <oggetto> <vnum> [vnum_originale]  - file objects/\n\r"
-			"Osave <oggetto> db [base_vnum|procarea]   - edit MySQL\n\r",
+			"Osave <oggetto> db [base_vnum|procarea] [force|originale] - edit MySQL\n\r",
 			ch);
 		return;
 	}
@@ -12330,14 +12332,16 @@ ACTION_FUNC(do_osave) {
 	{
 		send_to_char(
 			"Osave <oggetto> <vnum> [vnum_originale]  - file objects/\n\r"
-			"Osave <oggetto> db [base_vnum|procarea]   - edit MySQL\n\r",
+			"Osave <oggetto> db [base_vnum|procarea] [force|originale] - edit MySQL\n\r",
 			ch);
 		return;
 	}
 
 #if USE_MYSQL
 	if(!str_cmp(field, "db")) {
+		char field3[120];
 		arg = one_argument(arg, field2);
+		arg = one_argument(arg, field3);
 		int base_vnum = 0;
 		const bool procarea_alias =
 			(*field2 && (!str_cmp(field2, "procarea") || !str_cmp(field2, "premio")));
@@ -12386,9 +12390,43 @@ ACTION_FUNC(do_osave) {
 			if(base_vnum <= 0) {
 				send_to_char(
 					"Non riesco a dedurre il prototipo base. Usa: osave <obj> db <base_vnum>\n\r"
-					"     osave <obj> db procarea   (premi Dimensione Effimera)\n\r",
+					"     osave <obj> db procarea   (premi Dimensione Effimera)\n\r"
+					"     osave <obj> db <base> force  (aggiorna anche char_vnum)\n\r",
 					ch);
 				return;
+			}
+		}
+
+		/* Opzionale: force | <vnum_originale> — aggiorna char_vnum (prototipo listino). */
+		bool force_original = false;
+		int original_vnum = 0;
+		if(*field3) {
+			if(!str_cmp(field3, "force") || !str_cmp(field3, "originale")) {
+				force_original = true;
+				original_vnum = base_vnum;
+			}
+			else {
+				original_vnum = atoi(field3);
+				if(original_vnum < 1 || original_vnum > 99999) {
+					send_to_char(
+						"vnum_originale non valido. Usa: force | <vnum>\n\r",
+						ch);
+					return;
+				}
+				if(original_vnum >= LOW_EDITED_ITEMS &&
+				   original_vnum <= HIGH_EDITED_ITEMS) {
+					send_to_char(
+						"vnum_originale non puo' essere nel range edit 34k.\n\r",
+						ch);
+					return;
+				}
+				if(real_object(original_vnum) < 0) {
+					send_to_char(
+						"Quel vnum_originale non esiste nel database oggetti.\n\r",
+						ch);
+					return;
+				}
+				force_original = true;
 			}
 		}
 
@@ -12396,15 +12434,28 @@ ACTION_FUNC(do_osave) {
 			send_to_char("Salvataggio annullato: accorcia name/short/description.\n\r", ch);
 			return;
 		}
+
+		const int old_char_vnum = obj->char_vnum;
+		if(force_original) {
+			obj->char_vnum = original_vnum;
+		}
+
 		const bool updating = (obj->db_instance_id != 0);
 		const unsigned long long id = object_instance_persist(obj, base_vnum, 0, ch);
 		if(id == 0) {
+			if(force_original) {
+				obj->char_vnum = old_char_vnum;
+			}
 			send_to_char("Salvataggio edit MySQL fallito.\n\r", ch);
 			return;
 		}
 
-		if(obj->char_vnum == 0 ||
-		   (obj->char_vnum >= LOW_EDITED_ITEMS && obj->char_vnum <= HIGH_EDITED_ITEMS)) {
+		if(force_original) {
+			obj->char_vnum = original_vnum;
+		}
+		else if(obj->char_vnum == 0 ||
+				(obj->char_vnum >= LOW_EDITED_ITEMS &&
+				 obj->char_vnum <= HIGH_EDITED_ITEMS)) {
 			obj->char_vnum = base_vnum;
 		}
 		SET_BIT(obj->obj_flags.extra_flags2, ITEM2_EDIT);
@@ -12419,14 +12470,20 @@ ACTION_FUNC(do_osave) {
 			object_exclude_from_zone_limit(obj, old_rnum);
 		}
 
-		sprintf(buf, "Object %s saved as edit list#%u (base %d)\n\r", obj->name,
-				object_instance_active_list_num(id), base_vnum);
+		sprintf(buf, "Object %s saved as edit list#%u (base %d original %d)\n\r",
+				obj->name, object_instance_active_list_num(id), base_vnum,
+				obj->char_vnum);
 		mudlog(LOG_PLAYERS, "%s", buf);
 		sprintf(buf,
-				"Ho salvato %s come edit lista #%u (base vnum %d)%s.\n\r", obj->name,
-				object_instance_active_list_num(id), base_vnum,
-				updating ? " [update]" : " [nuovo]");
+				"Ho salvato %s come edit lista #%u (base vnum %d, originale %d)%s.\n\r",
+				obj->name, object_instance_active_list_num(id), base_vnum,
+				obj->char_vnum, updating ? " [update]" : " [nuovo]");
 		send_to_char(buf, ch);
+		if(force_original && old_char_vnum != obj->char_vnum) {
+			sprintf(buf, "char_vnum (originale) aggiornato: %d -> %d\n\r",
+					old_char_vnum, obj->char_vnum);
+			send_to_char(buf, ch);
+		}
 		if(procarea_is_reward_vnum(base_vnum) || procarea_obj_is_reward(obj)) {
 			SET_BIT(obj->obj_flags.extra_flags2, ITEM2_PROCAREA_REWARD);
 			send_to_char(

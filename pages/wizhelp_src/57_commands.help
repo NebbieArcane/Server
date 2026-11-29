@@ -1164,7 +1164,7 @@ $c0015File mondo$c0007 (prototipo in objects/):
     Per il loot rolled con bonus usa osave db (sotto).
 
 $c0015Edit MySQL$c0007 (eq editato, senza occupare vnum 34k):
-  osave <oggetto> db [base_vnum|procarea|premio]
+  osave <oggetto> db [base_vnum|procarea|premio] [force|vnum_originale]
 
   - Scrive/aggiorna object_instance (+ affect) e un event create/update.
   - Se l'oggetto ha gia' un instance_id, aggiorna quella riga.
@@ -1175,6 +1175,12 @@ $c0015Edit MySQL$c0007 (eq editato, senza occupare vnum 34k):
   - [base_vnum] = prototipo mondo di partenza (NON un 34k).
     Se omesso, il mud prova a dedurlo da char_vnum / vnum corrente.
     Se non ci riesce, va specificato a mano (es. osave spada db 25010).
+  - Di default $c0015non$c0007 sovrascrive un char_vnum (originale) gia' valido:
+    aggiorna base_vnum / V-number runtime, ma il confronto listino resta
+    sull'originale storico.
+  - [force|originale] = imposta char_vnum = base_vnum (stesso pezzo).
+  - [vnum_originale] = imposta char_vnum a quel vnum (deve esistere, non 34k).
+    Esempio: osave bej db 4201 force   oppure   osave bej db 4201 4201
   - $c0015Premi Dimensione Effimera$c0007 (loot rolled, flag PROCAREA-REWARD):
     osave <oggetto> db procarea   (alias: premio)
     Salva subito dopo il drop con tutti i bonus rolled; source=procarea_loot.
@@ -1198,6 +1204,8 @@ $c0013Esempi$c0007:
   osave spada 12345 12000
   osave spada db
   osave spada db 25010
+  osave bej db 4201 force
+  osave bej db 4201 4201
   osave spada db procarea
 
 $c0013Vedi anche$c0007: OEDIT, OLOAD, SHOW, STAT, dimensione premi

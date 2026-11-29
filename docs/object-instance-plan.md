@@ -103,7 +103,8 @@ Dopo aver toccato `account.hpp`: ricompila (CMake target `account` / `build.sh`)
 
 ## Fase 1
 
-- `osave <obj> db [base_vnum]` / file path invariato.
+- `osave <obj> db [base_vnum] [force|vnum_originale]` / file path invariato.
+  `force` (o un secondo vnum) aggiorna anche `char_vnum` (prototipo listino).
 - Inventorio MySQL: `instance_id` + overlay rent al load (rent vince su possesso).
 - `oload db <id>`, `show instances`, `where instance <id>`, `stat` mostra instance id.
 - Help: OSAVE, OLOAD, SHOW, STAT, WHERE.

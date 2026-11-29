@@ -105,11 +105,21 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 [[nodiscard]] long EditAffectDeltaListinoCost(struct obj_data* obj, int location,
 											  int delta_mod);
 
-/** Costo del solo flag ITEM_IMMUNE (artifact): artifact_cost_xp x class_mult
- *  (mono 100M, bi 150M, tri 200M). Non include artifact_mult 3/2. */
+/**
+ * Costo del solo flag ITEM_IMMUNE (artifact): artifact_cost_xp x class_mult
+ * (mono 100M, bi 150M, tri 200M). Non include artifact_mult 3/2.
+ * Da usare solo se il pezzo non ha altri edit listinabili; rune = alternativa
+ * (EditArtifactFlagListinoRunes), non da sommare al vs-proto.
+ */
 [[nodiscard]] long EditArtifactFlagListinoCost(const struct obj_data* obj);
-/** Rune della riga listino 'artifact' (oggi 100), senza class_mult. */
+/** Rune alternative della riga listino 'artifact' (oggi 100), senza class_mult. */
 [[nodiscard]] int EditArtifactFlagListinoRunes();
+
+/**
+ * true se vs-proto ha gia' costo listino da affect/derent/rune (non dal solo
+ * flag ARTIFACT). Usato per non listinare il flag da solo su pezzi editati.
+ */
+[[nodiscard]] bool ObjectHasListinoEditsAsideFromArtifact(struct obj_data* obj);
 
 /**
  * Applica la scala storage legacy a un ExpValue raw (valore/derent * scale).
