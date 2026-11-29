@@ -95,6 +95,10 @@ Dopo aver toccato `account.hpp`: ricompila (CMake target `account` / `build.sh`)
 - Schema 1.10: `object_instance.source` — `procarea_loot` | `god_edit` | `clan_symbol`.
 - Schema 1.11: `object_instance.dust_*` + extra2 `DUSTED` (polvere vs edit pool).
 - Schema 1.12: `object_instance.dust_spellfail`; comando `odust`.
+- Spellfail nello strip pool (come hit/mana): credit `edit_spellfail`, event
+  `edit_pool_sf` una tantum su instance gia' convertite; dust re-apply `-dust_spellfail`.
+- SF credit/strip solo sotto `min(proto,0)`: togliere malus proto positivo
+  (Lion's Eye / forziere) non vira in pool e non viene ripristinato dallo strip.
 
 ## Fase 0
 

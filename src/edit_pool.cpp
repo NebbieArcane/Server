@@ -59,6 +59,7 @@ struct PoolTotals {
 		hit_regen += o.hit_regen;
 		mana_regen += o.mana_regen;
 		move_regen += o.move_regen;
+		spellfail += o.spellfail;
 	}
 
 	[[nodiscard]] bool empty() const noexcept {
@@ -107,11 +108,23 @@ struct PoolTotals {
 					  proto ? proto->affected : kEmpty);
 }
 
+/**
+ * Bonus SF da pool/dust: solo sotto floor=min(proto,0).
+ * Togliere un malus proto positivo (es. +20→0, Lion's Eye / forziere) non e'
+ * credit edit_spellfail.
+ */
+[[nodiscard]] int spellfail_pool_editable(int proto_sf, int obj_sf) noexcept {
+	const int floor = std::min(proto_sf, 0);
+	return std::max(0, floor - obj_sf);
+}
+
 void attach_spellfail_dust_delta(PoolTotals& d, const struct obj_data* obj,
 								 const struct obj_data* proto) {
 	static const struct obj_affected_type kEmpty[MAX_OBJ_AFFECT] = {};
-	d.spellfail = sum_apply_arr(proto ? proto->affected : kEmpty, APPLY_SPELLFAIL) -
-				  sum_apply_arr(obj ? obj->affected : kEmpty, APPLY_SPELLFAIL);
+	const int proto_sf =
+		sum_apply_arr(proto ? proto->affected : kEmpty, APPLY_SPELLFAIL);
+	const int obj_sf = sum_apply_arr(obj ? obj->affected : kEmpty, APPLY_SPELLFAIL);
+	d.spellfail = spellfail_pool_editable(proto_sf, obj_sf);
 }
 
 void credit_one(sh_int* edit, sh_int* over, int amount, int cap) {
@@ -273,7 +286,7 @@ void credit_one(sh_int* edit, sh_int* over, int amount, int cap) {
 	}
 	detail << "; delta_credit hit=" << d.hit << " mana=" << d.mana
 		   << " move=" << d.move << " hr=" << d.hit_regen << " mr=" << d.mana_regen
-		   << " vr=" << d.move_regen;
+		   << " vr=" << d.move_regen << " sf=" << d.spellfail;
 	return detail.str();
 }
 
@@ -321,6 +334,30 @@ void subtract_dust_from_delta(PoolTotals& d, const PoolTotals& dust) noexcept {
 	d.hit_regen = std::max(0, d.hit_regen - dust.hit_regen);
 	d.mana_regen = std::max(0, d.mana_regen - dust.mana_regen);
 	d.move_regen = std::max(0, d.move_regen - dust.move_regen);
+	/* Spellfail: bonus positivo (proto_SF - obj_SF); dust non va in credit. */
+	d.spellfail = std::max(0, d.spellfail - dust.spellfail);
+}
+
+/**
+ * Credit da aggiungere a tot.
+ * - Prima conversione (no edit_pool): tutto il credit.
+ * - Gia' convertita ma senza edit_pool_sf: solo SF oltre dust (una tantum).
+ * sf_credit_added: true se SF e' entrato nel tot (bonus > 0 accreditato ora).
+ */
+void add_strip_credit(PoolTotals& tot, const PoolTotals& credit, bool already,
+					  bool sf_already_done, bool& sf_credit_added) {
+	sf_credit_added = false;
+	if(!already) {
+		tot.add(credit);
+		sf_credit_added = credit.spellfail > 0;
+		return;
+	}
+	if(!sf_already_done && credit.spellfail > 0) {
+		PoolTotals sf_only;
+		sf_only.spellfail = credit.spellfail;
+		tot.add(sf_only);
+		sf_credit_added = true;
+	}
 }
 
 bool add_apply_mod(struct obj_affected_type* affs, int location, int modifier) {
@@ -357,7 +394,8 @@ bool apply_dust_to_affs(struct obj_affected_type* affs, const PoolTotals& dust) 
 	ok = add_apply_mod(affs, APPLY_HIT_REGEN, dust.hit_regen) && ok;
 	ok = add_apply_mod(affs, APPLY_MANA_REGEN, dust.mana_regen) && ok;
 	ok = add_apply_mod(affs, APPLY_MOVE_REGEN, dust.move_regen) && ok;
-	/* Spellfail non e' ancora nello strip pool: non re-applicare qui o si raddoppia. */
+	/* Spellfail: dust positivo → APPLY piu' negativo (come polvere celeste). */
+	ok = add_apply_mod(affs, APPLY_SPELLFAIL, -dust.spellfail) && ok;
 	return ok;
 }
 
@@ -475,6 +513,42 @@ void emit_login_strip_event(struct obj_data* obj, struct char_data* ch,
 		EvQ::instance_id == instance_id && EvQ::kind == "edit_pool");
 	return !r.empty();
 }
+
+/** true se lo spellfail di questa instance e' gia' stato accreditato/strippato una volta. */
+[[nodiscard]] bool instance_has_edit_pool_sf_event(unsigned long long instance_id) {
+	if(instance_id == 0) {
+		return false;
+	}
+	DB* db = Sql::getMysql();
+	if(!db) {
+		return false;
+	}
+	try {
+		odb::transaction t(db->begin());
+		using EvQ = odb::query<object_instance_event>;
+		auto r = db->query<object_instance_event>(
+			EvQ::instance_id == instance_id && EvQ::kind == "edit_pool_sf");
+		const bool found = !r.empty();
+		t.commit();
+		return found;
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "edit_pool: instance_has_edit_pool_sf_event(%llu): %s",
+			   static_cast<unsigned long long>(instance_id), e.what());
+		return false;
+	}
+}
+
+[[nodiscard]] bool instance_has_edit_pool_sf_event_tx(DB* db,
+													 unsigned long long instance_id) {
+	if(!db || instance_id == 0) {
+		return false;
+	}
+	using EvQ = odb::query<object_instance_event>;
+	auto r = db->query<object_instance_event>(
+		EvQ::instance_id == instance_id && EvQ::kind == "edit_pool_sf");
+	return !r.empty();
+}
 #endif
 
 void walk_objs(struct obj_data* list, PoolTotals& tot, bool strip,
@@ -497,12 +571,19 @@ void walk_objs(struct obj_data* list, PoolTotals& tot, bool strip,
 #endif
 				PoolTotals credit = d;
 				subtract_dust_from_delta(credit, dust);
-				if(!already) {
-					tot.add(credit);
+				bool sf_already_done = false;
+				bool sf_credit_added = false;
+				const bool sf_involved = (d.spellfail != 0 || dust.spellfail != 0);
+#if USE_MYSQL
+				if(obj->db_instance_id) {
+					sf_already_done =
+						instance_has_edit_pool_sf_event(obj->db_instance_id);
 				}
+#endif
+				add_strip_credit(tot, credit, already, sf_already_done, sf_credit_added);
 				if(strip) {
 #if USE_MYSQL
-					if(!already) {
+					if(!already || sf_credit_added) {
 						emit_login_strip_event(obj, owner_for_sync, credit);
 					}
 					else {
@@ -510,6 +591,13 @@ void walk_objs(struct obj_data* list, PoolTotals& tot, bool strip,
 							   "edit_pool: instance %llu already converted, strip "
 							   "only (no re-credit)",
 							   static_cast<unsigned long long>(obj->db_instance_id));
+					}
+					if(sf_involved && !sf_already_done && obj->db_instance_id) {
+						object_instance_append_event(
+							obj->db_instance_id, "edit_pool_sf",
+							sf_credit_added ? "sf strip credit" : "sf strip dust-only",
+							format_strip_detail(obj, credit).c_str(), "edit_pool_login",
+							owner_for_sync);
 					}
 #endif
 					edit_pool_strip_obj(obj, proto);
@@ -554,9 +642,15 @@ void strip_equipped_pool(struct char_data* ch, struct obj_data* obj,
 #endif
 			PoolTotals credit = d;
 			subtract_dust_from_delta(credit, dust);
-			if(!already) {
-				tot.add(credit);
+			bool sf_already_done = false;
+			bool sf_credit_added = false;
+			const bool sf_involved = (d.spellfail != 0 || dust.spellfail != 0);
+#if USE_MYSQL
+			if(obj->db_instance_id) {
+				sf_already_done = instance_has_edit_pool_sf_event(obj->db_instance_id);
 			}
+#endif
+			add_strip_credit(tot, credit, already, sf_already_done, sf_credit_added);
 			for(int a = 0; a < MAX_OBJ_AFFECT; ++a) {
 				if(edit_pool_is_pool_apply(obj->affected[a].location) &&
 				   obj->affected[a].modifier) {
@@ -566,7 +660,7 @@ void strip_equipped_pool(struct char_data* ch, struct obj_data* obj,
 				}
 			}
 #if USE_MYSQL
-			if(!already) {
+			if(!already || sf_credit_added) {
 				emit_login_strip_event(obj, ch, credit);
 			}
 			else {
@@ -574,6 +668,12 @@ void strip_equipped_pool(struct char_data* ch, struct obj_data* obj,
 					   "edit_pool: instance %llu already converted, strip only "
 					   "(no re-credit)",
 					   static_cast<unsigned long long>(obj->db_instance_id));
+			}
+			if(sf_involved && !sf_already_done && obj->db_instance_id) {
+				object_instance_append_event(
+					obj->db_instance_id, "edit_pool_sf",
+					sf_credit_added ? "sf strip credit" : "sf strip dust-only",
+					format_strip_detail(obj, credit).c_str(), "edit_pool_login", ch);
 			}
 #endif
 			edit_pool_strip_obj(obj, proto);
@@ -633,6 +733,7 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 	sel << "SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, edit_mana_regen, "
 		   "edit_move_regen, overedit_hp, overedit_mana, overedit_move, "
 		   "overedit_hp_regen, overedit_mana_regen, overedit_move_regen, "
+		   "edit_spellfail, overedit_spellfail, "
 		   "edit_pool_migrated FROM character_stats WHERE toon_id = "
 		<< toon_id << " LIMIT 1";
 	if(mysql_query(h, sel.str().c_str()) != 0) {
@@ -648,6 +749,8 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 	}
 
 	char_edit_pool_data pool {};
+	sh_int edit_sf = 0;
+	sh_int over_sf = 0;
 	bool created_stub = false;
 	MYSQL_ROW row = mysql_fetch_row(res);
 	if(row) {
@@ -665,6 +768,8 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 			static_cast<sh_int>(row[10] ? std::atoi(row[10]) : 0);
 		pool.overedit_move_regen =
 			static_cast<sh_int>(row[11] ? std::atoi(row[11]) : 0);
+		edit_sf = static_cast<sh_int>(row[12] ? std::atoi(row[12]) : 0);
+		over_sf = static_cast<sh_int>(row[13] ? std::atoi(row[13]) : 0);
 		mysql_free_result(res);
 	}
 	else {
@@ -691,8 +796,13 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 
 	/* Credit anche se gia' migrated (strip boot puo' arrivare dopo un flag spurio). */
 	const char_edit_pool_data before = pool;
+	const sh_int before_sf = edit_sf;
+	const sh_int before_over_sf = over_sf;
 	edit_pool_credit_raw(&pool, t.hit, t.mana, t.move, t.hit_regen, t.mana_regen,
 						 t.move_regen);
+	if(t.spellfail > 0) {
+		credit_one(&edit_sf, &over_sf, t.spellfail, edit_listino_cap_pc("spellfail"));
+	}
 	pool.migrated = 1;
 
 	std::ostringstream upd;
@@ -709,6 +819,8 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 		<< ", overedit_hp_regen=" << pool.overedit_hp_regen
 		<< ", overedit_mana_regen=" << pool.overedit_mana_regen
 		<< ", overedit_move_regen=" << pool.overedit_move_regen
+		<< ", edit_spellfail=" << edit_sf
+		<< ", overedit_spellfail=" << over_sf
 		<< ", edit_pool_migrated=1 WHERE toon_id=" << toon_id;
 	db->execute(upd.str().c_str());
 
@@ -720,19 +832,23 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 			<< pool.overedit_move << " hr=" << pool.edit_hp_regen << "/"
 			<< pool.overedit_hp_regen << " mr=" << pool.edit_mana_regen << "/"
 			<< pool.overedit_mana_regen << " vr=" << pool.edit_move_regen << "/"
-			<< pool.overedit_move_regen << " (edit/over)";
+			<< pool.overedit_move_regen << " sf=" << edit_sf << "/" << over_sf
+			<< " (edit/over)";
 		if(created_stub) {
 			msg << " [stub]";
 		}
 		mudlog(LOG_CHECK, "%s", msg.str().c_str());
 	}
 	/* Log dopo il commit della transazione boot, per non avvelenarla.
-	 * Niente riga se i 12 campi sono invariati (credit zero dopo dust). */
-	if(pending && !pool_values_equal(before, pool)) {
+	 * Niente riga se i campi sono invariati (credit zero dopo dust). */
+	const bool pool_changed = !pool_values_equal(before, pool);
+	const bool sf_changed = (before_sf != edit_sf) || (before_over_sf != over_sf);
+	if(pending && (pool_changed || sf_changed)) {
 		std::ostringstream note;
 		note << "boot credit hit=" << t.hit << " mana=" << t.mana
 			 << " move=" << t.move << " hr=" << t.hit_regen
-			 << " mr=" << t.mana_regen << " vr=" << t.move_regen;
+			 << " mr=" << t.mana_regen << " vr=" << t.move_regen
+			 << " sf=" << t.spellfail;
 		if(created_stub) {
 			note << " stub";
 		}
@@ -741,7 +857,8 @@ void apply_totals_to_stats_sql(DB* db, unsigned long long toon_id,
 		ev.toon_name = toon_name ? toon_name : "";
 		ev.kind = "boot_migrate";
 		ev.note = note.str();
-		ev.detail = edit_pool_format_before_after(before, pool);
+		ev.detail = edit_pool_format_before_after(before, pool, before_sf,
+												  before_over_sf, edit_sf, over_sf);
 		pending->push_back(std::move(ev));
 	}
 }
@@ -792,6 +909,7 @@ bool edit_pool_is_pool_apply(int location) noexcept {
 	case APPLY_HIT_REGEN:
 	case APPLY_MANA_REGEN:
 	case APPLY_MOVE_REGEN:
+	case APPLY_SPELLFAIL:
 		return true;
 	default:
 		return false;
@@ -833,6 +951,8 @@ void edit_pool_accumulate_obj_delta(const struct obj_data* obj,
 /**
  * Su affs[]: toglie pool apply editati e rimette quelli del proto (stesso
  * effetto di edit_pool_strip_obj sul live obj).
+ * SPELLFAIL: non ripristina malus proto positivi (floor=min(proto,0)); il dust
+ * SF viene applicato dopo da apply_dust_to_affs.
  */
 bool restore_proto_pool_affects(struct obj_affected_type* affs,
 								const struct obj_affected_type* proto_affs) {
@@ -850,9 +970,16 @@ bool restore_proto_pool_affects(struct obj_affected_type* affs,
 	if(!proto_affs) {
 		return changed;
 	}
+	int proto_sf = 0;
+	bool had_proto_sf = false;
 	for(int j = 0; j < MAX_OBJ_AFFECT; ++j) {
 		if(!edit_pool_is_pool_apply(proto_affs[j].location) ||
 		   proto_affs[j].modifier == 0) {
+			continue;
+		}
+		if(proto_affs[j].location == APPLY_SPELLFAIL) {
+			proto_sf += proto_affs[j].modifier;
+			had_proto_sf = true;
 			continue;
 		}
 		const int slot = first_free_affect_slot(affs);
@@ -866,6 +993,23 @@ bool restore_proto_pool_affects(struct obj_affected_type* affs,
 		affs[slot].location = proto_affs[j].location;
 		affs[slot].modifier = proto_affs[j].modifier;
 		changed = true;
+	}
+	if(had_proto_sf) {
+		/* Floor: malus proto >0 non torna; resta 0 (poi -dust). */
+		const int floor = std::min(proto_sf, 0);
+		if(floor != 0) {
+			const int slot = first_free_affect_slot(affs);
+			if(slot < 0) {
+				mudlog(LOG_SYSERR,
+					   "edit_pool: no free affect slot to restore proto SPELLFAIL "
+					   "floor=%d",
+					   floor);
+			} else {
+				affs[slot].location = APPLY_SPELLFAIL;
+				affs[slot].modifier = static_cast<short>(floor);
+				changed = true;
+			}
+		}
 	}
 	return changed;
 }
@@ -1101,26 +1245,32 @@ void edit_pool_migrate_char(struct char_data* ch) {
 	 */
 	const bool had_delta = !tot.empty();
 	const char_edit_pool_data before = ch->edit_pool;
+	const sh_int before_sf = ch->edit_spellfail;
+	const sh_int before_over_sf = ch->overedit_spellfail;
 	const bool first = !ch->edit_pool.migrated;
 	if(had_delta) {
 		edit_pool_credit_raw(&ch->edit_pool, tot.hit, tot.mana, tot.move,
 							 tot.hit_regen, tot.mana_regen, tot.move_regen);
+		if(tot.spellfail > 0) {
+			edit_pool_add_delta(ch, EditPoolField::Spellfail, tot.spellfail);
+		}
 		ch->edit_pool.migrated = 1;
 		std::ostringstream msg;
 		msg << "edit_pool: " << GET_NAME(ch)
 			<< (first ? " migrated from eq" : " credited leftover eq")
 			<< " hit=" << tot.hit << " mana=" << tot.mana << " move=" << tot.move
 			<< " hr=" << tot.hit_regen << " mr=" << tot.mana_regen
-			<< " vr=" << tot.move_regen << " → edit " << ch->edit_pool.edit_hp
-			<< "/" << ch->edit_pool.edit_mana << "/" << ch->edit_pool.edit_move
-			<< " regen " << ch->edit_pool.edit_hp_regen << "/"
-			<< ch->edit_pool.edit_mana_regen << "/"
-			<< ch->edit_pool.edit_move_regen << " over "
-			<< ch->edit_pool.overedit_hp << "/" << ch->edit_pool.overedit_mana
-			<< "/" << ch->edit_pool.overedit_move << " regen "
+			<< " vr=" << tot.move_regen << " sf=" << tot.spellfail << " → edit "
+			<< ch->edit_pool.edit_hp << "/" << ch->edit_pool.edit_mana << "/"
+			<< ch->edit_pool.edit_move << " regen " << ch->edit_pool.edit_hp_regen
+			<< "/" << ch->edit_pool.edit_mana_regen << "/"
+			<< ch->edit_pool.edit_move_regen << " over " << ch->edit_pool.overedit_hp
+			<< "/" << ch->edit_pool.overedit_mana << "/"
+			<< ch->edit_pool.overedit_move << " regen "
 			<< ch->edit_pool.overedit_hp_regen << "/"
 			<< ch->edit_pool.overedit_mana_regen << "/"
-			<< ch->edit_pool.overedit_move_regen;
+			<< ch->edit_pool.overedit_move_regen << " sf " << ch->edit_spellfail
+			<< "/" << ch->overedit_spellfail;
 		mudlog(LOG_CHECK, "%s", msg.str().c_str());
 	}
 
@@ -1133,13 +1283,14 @@ void edit_pool_migrate_char(struct char_data* ch) {
 		note << (first ? "migrated from eq" : "credited leftover eq")
 			 << " hit=" << tot.hit << " mana=" << tot.mana
 			 << " move=" << tot.move << " hr=" << tot.hit_regen
-			 << " mr=" << tot.mana_regen << " vr=" << tot.move_regen;
+			 << " mr=" << tot.mana_regen << " vr=" << tot.move_regen
+			 << " sf=" << tot.spellfail;
 		if(!persisted) {
 			note << " persist=FAIL";
 		}
-		const std::string detail =
-			edit_pool_format_before_after(before, ch->edit_spellfail,
-										  ch->overedit_spellfail, *ch);
+		const std::string detail = edit_pool_format_before_after(
+			before, ch->edit_pool, before_sf, before_over_sf, ch->edit_spellfail,
+			ch->overedit_spellfail);
 		edit_pool_log_char(ch, ch, "edit_pool_login", "login_migrate",
 						   note.str().c_str(), detail.c_str());
 	}
@@ -1249,15 +1400,14 @@ void edit_pool_boot_migrate() {
 				extract_obj(proto);
 			}
 
-			const PoolTotals d = delta_affs(affs, proto_affs);
-			const int sf_bonus =
-				sum_apply_arr(proto_affs, APPLY_SPELLFAIL) -
-				sum_apply_arr(affs, APPLY_SPELLFAIL);
+			PoolTotals d = delta_affs(affs, proto_affs);
+			d.spellfail = spellfail_pool_editable(
+				sum_apply_arr(proto_affs, APPLY_SPELLFAIL),
+				sum_apply_arr(affs, APPLY_SPELLFAIL));
 			PoolTotals dust = dust_of_row(row);
 			if((row.extra_flags2 & static_cast<int>(ITEM2_DUSTED)) != 0 &&
-			   row_dust_empty(row) && (!d.empty() || sf_bonus != 0)) {
+			   row_dust_empty(row) && !d.empty()) {
 				dust = d;
-				dust.spellfail = sf_bonus;
 				object_instance upd = row;
 				set_row_dust(upd, dust);
 				db->update(upd);
@@ -1275,15 +1425,20 @@ void edit_pool_boot_migrate() {
 			}
 
 			const bool already = instance_has_edit_pool_event_tx(db, row.id);
+			const bool sf_already_done = instance_has_edit_pool_sf_event_tx(db, row.id);
+			const bool sf_involved = (d.spellfail != 0 || dust.spellfail != 0);
 
 			PoolTotals credit = d;
 			subtract_dust_from_delta(credit, dust);
+			bool sf_credit_added = false;
+			PoolTotals to_owner;
+			add_strip_credit(to_owner, credit, already, sf_already_done, sf_credit_added);
 
 			std::string owner;
 			if(!row.owner_name.null()) {
 				owner = row.owner_name.get();
 			}
-			if(!already) {
+			if(!to_owner.empty()) {
 				if(owner.empty()) {
 					mudlog(LOG_CHECK,
 						   "edit_pool_boot: instance %llu pool delta, no owner "
@@ -1291,10 +1446,10 @@ void edit_pool_boot_migrate() {
 						   static_cast<unsigned long long>(row.id));
 				}
 				else {
-					by_owner[lower_copy(owner)].add(credit);
+					by_owner[lower_copy(owner)].add(to_owner);
 				}
 			}
-			else {
+			else if(already) {
 				mudlog(LOG_CHECK,
 					   "edit_pool_boot: instance %llu already converted, strip "
 					   "only (no re-credit)",
@@ -1318,10 +1473,11 @@ void edit_pool_boot_migrate() {
 				detail << "; -" << pool_loc_label(affs[i].location) << " "
 					   << affs[i].modifier;
 			}
-			if(!already) {
+			if(!already || sf_credit_added) {
 				detail << "; delta_credit hit=" << credit.hit << " mana=" << credit.mana
 					   << " move=" << credit.move << " hr=" << credit.hit_regen
-					   << " mr=" << credit.mana_regen << " vr=" << credit.move_regen;
+					   << " mr=" << credit.mana_regen << " vr=" << credit.move_regen
+					   << " sf=" << credit.spellfail;
 			}
 
 			restore_proto_pool_affects(affs, proto_affs);
@@ -1355,6 +1511,16 @@ void edit_pool_boot_migrate() {
 				std::ostringstream note;
 				note << "credit to " << (owner.empty() ? "?" : owner);
 				object_instance_append_event_tx(db, row.id, "edit_pool",
+												note.str().c_str(),
+												detail.str().c_str(),
+												"edit_pool_boot", nullptr);
+				++events;
+			}
+			if(sf_involved && !sf_already_done) {
+				std::ostringstream note;
+				note << (sf_credit_added ? "sf credit to " : "sf dust-only ")
+					 << (owner.empty() ? "?" : owner);
+				object_instance_append_event_tx(db, row.id, "edit_pool_sf",
 												note.str().c_str(),
 												detail.str().c_str(),
 												"edit_pool_boot", nullptr);

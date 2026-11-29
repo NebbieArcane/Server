@@ -791,12 +791,22 @@ bool object_edit_recovers_listino_malus(const struct obj_data* obj, int location
 		return false;
 	}
 	ObjEditListinoSpec spec;
+	bool pc_pool = false;
 	if(!obj_edit_listino_spec(location, spec)) {
-		return false;
+		/* Pool on_pc: solo se il pezzo ha gia' PAID_MALUS (niente auto-flag). */
+		if(!IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS) ||
+		   !obj_edit_listino_pc_pool_spec(location, spec)) {
+			return false;
+		}
+		pc_pool = true;
 	}
 	const int cur = object_edit_display_current(obj, location);
 	if(!listino_current_is_malus(location, cur)) {
 		return false;
+	}
+	/* Pool: solo azzeramento completo (non si comprano bonus sull'eq). */
+	if(pc_pool) {
+		return target_modifier == 0;
 	}
 	if(location == APPLY_AC || location == APPLY_SPELLFAIL) {
 		/* Piu' basso = meglio (meno malus AC/spellfail). */
@@ -855,16 +865,37 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 		return false;
 	}
 	/*
-	 * Pool HIT/MANA/...: di regola solo sul PG. Eccezione: clear gratis di
-	 * affect nativi gia' presenti sul pezzo (premi Dimensione o proto mondo).
+	 * Pool HIT/MANA/...: di regola solo sul PG. Eccezioni:
+	 * - clear gratis di affect nativi (premi Dimensione / proto mondo);
+	 * - con ITEM2_PAID_MALUS: recupero malus a pagamento (target→0), non acquisto bonus.
 	 */
+	const bool paid_malus = IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS);
+	ObjEditListinoSpec pc_pool_spec {};
+	const bool has_pc_pool =
+		paid_malus && obj_edit_listino_pc_pool_spec(location, pc_pool_spec);
+	const int pool_cur =
+		edit_pool_is_pool_apply(location) ? object_edit_display_current(obj, location)
+										  : 0;
+	const bool pool_malus_now =
+		has_pc_pool && listino_current_is_malus(location, pool_cur);
 	const bool native_pool_clear =
-		clear_slot && (edit_pool_is_pool_apply(location) || location == APPLY_SAVE_ALL);
-	if(edit_pool_location_blocked_on_eq(location) && !native_pool_clear) {
+		clear_slot && (edit_pool_is_pool_apply(location) || location == APPLY_SAVE_ALL) &&
+		!pool_malus_now;
+	const bool paid_pool_malus_recovery =
+		has_pc_pool && pool_malus_now && !clear_slot &&
+		object_edit_recovers_listino_malus(obj, location, target_modifier, false);
+	if(edit_pool_location_blocked_on_eq(location) && !native_pool_clear &&
+	   !paid_pool_malus_recovery) {
+		if(clear_slot && pool_malus_now) {
+			err = "per eliminare un malus pool porta il selettore a 0 (costo listino "
+				  "2× con PAID_MALUS); «Rimuovi slot» gratis non e' disponibile";
+			return false;
+		}
 		err = "campo pool: edit sul personaggio, non sull'oggetto";
 		return false;
 	}
-	if(edit_system_blocked_on_object(location, target_modifier) && !native_pool_clear) {
+	if(edit_system_blocked_on_object(location, target_modifier) && !native_pool_clear &&
+	   !paid_pool_malus_recovery) {
 		err = "campo configurato sul personaggio";
 		return false;
 	}
@@ -918,10 +949,15 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 	}
 
 	ObjEditListinoSpec spec;
-	const bool in_listino = obj_edit_listino_spec(location, spec);
+	bool in_listino = obj_edit_listino_spec(location, spec);
+	if(!in_listino && paid_pool_malus_recovery) {
+		spec = pc_pool_spec;
+		in_listino = true;
+	}
 
 	/* Rimuovi slot: solo effetti positivi (gratis). I malus si tolgono portando a 0.
-	 * HIT/MANA/MOVE/regen/SAVE_ALL nativi sul pezzo: clear gratis (fuori listino). */
+	 * HIT/MANA/MOVE/regen/SAVE_ALL nativi sul pezzo: clear gratis (fuori listino),
+	 * tranne malus con PAID_MALUS (vedi sopra). */
 	if(clear_slot) {
 		const int cur = object_edit_display_current(obj, location);
 		if(native_pool_clear) {
@@ -1327,11 +1363,12 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 	}
 
 	/*
-	 * HIT/MANA/MOVE/regen/SAVE_ALL sul pezzo: fuori listino oggetto (pool PG).
-	 * Espone solo «Rimuovi slot» gratis se presenti — premi Dimensione e anche
-	 * pezzi mondo (es. old sandals MOVE +30).
+	 * HIT/MANA/MOVE/regen/SPELLFAIL/SAVE_ALL sul pezzo: fuori listino oggetto
+	 * (pool PG). Di default «Rimuovi slot» gratis. Con ITEM2_PAID_MALUS e malus
+	 * listino on_pc: recupero a pagamento (target 0, tariffa 2×), non clear gratis.
 	 */
 	{
+		const bool paid_malus_flag = IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS);
 		static const struct {
 			int location;
 			const char* id_reward;
@@ -1351,6 +1388,8 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 			 "Mana regen (nativo Dimensione)", "Mana regen (nativo pezzo)"},
 			{APPLY_MOVE_REGEN, "reward.move_regen", "native.move_regen",
 			 "Move regen (nativo Dimensione)", "Move regen (nativo pezzo)"},
+			{APPLY_SPELLFAIL, "reward.spellfail", "native.spellfail",
+			 "Spellfail (nativo Dimensione)", "Spellfail (nativo pezzo)"},
 			{APPLY_SAVE_ALL, "reward.save_all", "native.save_all",
 			 "Save all (nativo Dimensione)", "Save all (nativo pezzo)"},
 		};
@@ -1360,29 +1399,48 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 			if(occupied_slot < 0 && current_total == 0) {
 				continue;
 			}
+			ObjEditListinoSpec pc_spec {};
+			const bool paid_pool_malus =
+				paid_malus_flag && listino_current_is_malus(rc.location, current_total) &&
+				obj_edit_listino_pc_pool_spec(rc.location, pc_spec);
 			Json j;
 			j["id"] = is_reward ? rc.id_reward : rc.id_native;
 			j["label"] = is_reward ? rc.label_reward : rc.label_native;
 			j["location"] = rc.location;
-			j["step"] = 1;
-			j["min"] = current_total;
-			j["max"] = current_total;
 			j["proto"] = current_total;
 			j["relative"] = false;
 			j["kind"] = "scalar";
-			j["clear_only"] = true;
 			j["has_affect"] = true;
 			j["occupied_slot"] = occupied_slot;
 			j["can_add"] = false;
-			j["can_edit"] = true;
-			j["can_clear_slot"] = true;
 			j["current"] = current_total;
-			j["mxp_per_step"] = 0;
-			j["rune_per_step"] = 0;
-			j["hint"] = is_reward
-							? "Bonus nativo del premio: puoi solo liberare lo slot (gratis)"
-							: "Bonus nativo del pezzo (pool): puoi solo liberare lo slot "
-							  "(gratis), non modificarlo qui";
+			if(paid_pool_malus) {
+				j["step"] = pc_spec.step;
+				j["min"] = 0;
+				j["max"] = 0;
+				j["clear_only"] = false;
+				j["can_edit"] = true;
+				j["can_clear_slot"] = false;
+				j["paid_malus_pool"] = true;
+				json_listino_pricing(j, pc_spec);
+				j["hint"] =
+					"Malus pool su pezzo con PAID_MALUS: porta a 0 (costo listino 2×)";
+			}
+			else {
+				j["step"] = 1;
+				j["min"] = current_total;
+				j["max"] = current_total;
+				j["clear_only"] = true;
+				j["can_edit"] = true;
+				j["can_clear_slot"] = true;
+				j["mxp_per_step"] = 0;
+				j["rune_per_step"] = 0;
+				j["hint"] =
+					is_reward
+						? "Bonus nativo del premio: puoi solo liberare lo slot (gratis)"
+						: "Bonus nativo del pezzo (pool): puoi solo liberare lo slot "
+						  "(gratis), non modificarlo qui";
+			}
 			entries.push_back(j);
 		}
 	}

@@ -66,6 +66,12 @@ struct ObjEditListinoSpec {
 
 /** Voce oggetto numerica (APPLY senza bit) valida per il MUD. */
 [[nodiscard]] bool obj_edit_listino_spec(int location, ObjEditListinoSpec& out) noexcept;
+/**
+ * Voce pool on_pc (HIT/MANA/MOVE/regen/SPELLFAIL): non vendibile sull'eq, ma
+ * usata per prezzare il recupero malus se ITEM2_PAID_MALUS.
+ */
+[[nodiscard]] bool obj_edit_listino_pc_pool_spec(int location,
+												ObjEditListinoSpec& out) noexcept;
 [[nodiscard]] int obj_edit_listino_scalar_count() noexcept;
 [[nodiscard]] bool obj_edit_listino_scalar_at(int index, ObjEditListinoSpec& out) noexcept;
 

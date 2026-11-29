@@ -22,7 +22,7 @@ inline constexpr int kEditPoolMaxMoveRegen = 50;
 
 [[nodiscard]] bool edit_pool_is_pool_apply(int location) noexcept;
 
-/** true se location e' uno dei 6 APPLY migrati sul PG. */
+/** true se location e' un APPLY pool migrato sul PG (hit/mana/move/regen/spellfail). */
 [[nodiscard]] bool edit_pool_location_blocked_on_eq(int location) noexcept;
 
 /**
@@ -35,7 +35,8 @@ void edit_pool_accumulate_obj_delta(const struct obj_data* obj,
 
 /**
  * Porta gli APPLY pool dell'oggetto ai valori del prototipo: toglie l'extra
- * editato (gia' accreditato a parte) e lascia HIT/MANA/MOVE/regen di base.
+ * editato (gia' accreditato a parte) e lascia HIT/MANA/MOVE/regen/SPELLFAIL di
+ * base, poi rimette i dust_* (spellfail come APPLY negativo).
  * Proto nullptr → azzera solo i pool apply (legacy).
  */
 bool edit_pool_strip_obj(struct obj_data* obj, const struct obj_data* proto);

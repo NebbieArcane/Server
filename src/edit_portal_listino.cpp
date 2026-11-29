@@ -79,6 +79,12 @@ std::string g_revision;
 		   !is_pool_apply_loc(e.apply_loc);
 }
 
+/** Pool PG (on_pc): prezzo recupero malus su pezzo con PAID_MALUS. */
+[[nodiscard]] bool is_pc_pool_scalar_row(const EditListinoEntry& e) noexcept {
+	return row_usable_pc(e) && e.apply_loc > 0 && e.apply_bit == 0UL &&
+		   is_pool_apply_loc(e.apply_loc);
+}
+
 [[nodiscard]] long malus_raw(long pos_raw) noexcept {
 	const auto& r = edit_listino_rules_cache();
 	const int den = r.malus_mult_den > 0 ? r.malus_mult_den : 1;
@@ -215,6 +221,26 @@ void unit_rune(const EditListinoEntry& e, int& rune_num, int& rune_den) noexcept
 
 bool obj_edit_listino_spec(int location, ObjEditListinoSpec& out) noexcept {
 	return portal_listino_affect_by_location(location, out);
+}
+
+bool obj_edit_listino_pc_pool_spec(int location, ObjEditListinoSpec& out) noexcept {
+	try {
+		if(location <= 0 || !is_pool_apply_loc(location)) {
+			return false;
+		}
+		const EditListinoEntry* e = edit_listino_find_apply(location, 0UL);
+		if(e == nullptr || !is_pc_pool_scalar_row(*e)) {
+			return false;
+		}
+		fill_scalar_spec(*e, out);
+		/* Solo azzeramento malus: non si comprano bonus pool sull'eq. */
+		out.min_total = 0;
+		out.max_total = 0;
+		return true;
+	}
+	catch(...) {
+		return false;
+	}
 }
 
 int obj_edit_listino_scalar_count() noexcept {

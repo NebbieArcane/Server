@@ -2032,7 +2032,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			"move[$c0014%d$c0005+$c0011%d$c0005]\n"
 			"regen hp/mana/move[$c0014%d$c0005+$c0011%d$c0005/"
 			"$c0014%d$c0005+$c0011%d$c0005/"
-			"$c0014%d$c0005+$c0011%d$c0005] migrated=%d\n"
+			"$c0014%d$c0005+$c0011%d$c0005] "
+			"spellfail[$c0014%d$c0005+$c0011%d$c0005] migrated=%d\n"
 			"$c0005Eq regen (APPLY): hp/mana/move[$c0014%d$c0005/"
 			"$c0014%d$c0005/$c0014%d$c0005] base ghit/gmana/gmove[$c0014%d$c0005/"
 			"$c0014%d$c0005/$c0014%d$c0005]",
@@ -2042,6 +2043,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			k->edit_pool.edit_hp_regen, k->edit_pool.overedit_hp_regen,
 			k->edit_pool.edit_mana_regen, k->edit_pool.overedit_mana_regen,
 			k->edit_pool.edit_move_regen, k->edit_pool.overedit_move_regen,
+			static_cast<int>(k->edit_spellfail),
+			static_cast<int>(k->overedit_spellfail),
 			static_cast<int>(k->edit_pool.migrated),
 			static_cast<int>(k->eq_regen.hit),
 			static_cast<int>(k->eq_regen.mana),

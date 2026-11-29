@@ -64,8 +64,11 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 /**
  * Stima il valore assoluto di un oggetto dagli affect + cost_per_day.
  * Non modifica l'oggetto. obj == nullptr -> {0,0,0}.
+ * allow_on_pc: se true include voci listino on_pc (pool) — solo con
+ * ITEM2_PAID_MALUS, per prezzare la rimozione malus sull'eq.
  */
-[[nodiscard]] ExpValue CheckValueObj(const struct obj_data* obj);
+[[nodiscard]] ExpValue CheckValueObj(const struct obj_data* obj,
+									 bool allow_on_pc = false);
 
 /**
  * Differenza di valore rispetto al prototipo (vnum / char_vnum se PERSONAL).

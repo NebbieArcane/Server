@@ -284,8 +284,17 @@ namespace {
 	return bits;
 }
 
-/* Unita' listino per un solo APPLY: legge edit_listino (cache, fallback default). */
-[[nodiscard]] long AffectSlotValue(int location, int mod) {
+[[nodiscard]] bool listino_row_usable_on_obj(const EditListinoEntry& e,
+											bool allow_on_pc) noexcept {
+	if(!e.mud_supported || !e.enabled) {
+		return false;
+	}
+	return e.on_obj || (allow_on_pc && e.on_pc);
+}
+
+/* Unita' listino per un solo APPLY: legge edit_listino (cache, fallback default).
+ * allow_on_pc: voci pool (on_pc) solo con ITEM2_PAID_MALUS sul pezzo. */
+[[nodiscard]] long AffectSlotValue(int location, int mod, bool allow_on_pc = false) {
 	if(location == APPLY_NONE || location == APPLY_SKIP) {
 		return 0;
 	}
@@ -293,7 +302,7 @@ namespace {
 	if(location == APPLY_WEAPON_SPELL) {
 		const EditListinoEntry* e =
 			edit_listino_find_apply(location, static_cast<unsigned long>(mod));
-		if(e == nullptr || !e->mud_supported || !e->enabled || !e->on_obj) {
+		if(e == nullptr || !listino_row_usable_on_obj(*e, allow_on_pc)) {
 			return 0;
 		}
 		return edit_listino_raw_unit_value(*e);
@@ -307,11 +316,12 @@ namespace {
 				valore += edit_listino_raw_unit_value(*e);
 			}
 		}
+		(void)allow_on_pc;
 		return valore;
 	}
 
 	const EditListinoEntry* e = edit_listino_find_apply(location, 0UL);
-	if(e == nullptr || e->xp == 0 || !e->mud_supported || !e->enabled || !e->on_obj) {
+	if(e == nullptr || e->xp == 0 || !listino_row_usable_on_obj(*e, allow_on_pc)) {
 		return 0;
 	}
 	const long unit = edit_listino_raw_unit_value(*e);
@@ -365,23 +375,25 @@ namespace {
 			const unsigned added =
 				or_affect_bits(edited, loc) & ~or_affect_bits(baseline, loc);
 			if(added != 0) {
-				valore += AffectSlotValue(loc, static_cast<int>(added));
+				valore += AffectSlotValue(loc, static_cast<int>(added), paid_malus);
 			}
 			continue;
 		}
 
 		const long cur = a.count(loc) ? a.at(loc) : 0;
 		const long base = b.count(loc) ? b.at(loc) : 0;
-		if(loc == APPLY_AC) {
+		/* AC / spellfail: piu' basso = meglio (anche pool SF con PAID_MALUS). */
+		if(loc == APPLY_AC || loc == APPLY_SPELLFAIL) {
 			if(cur < base) {
-				valore += AffectSlotValue(loc, static_cast<int>(cur - base));
+				valore +=
+					AffectSlotValue(loc, static_cast<int>(cur - base), paid_malus);
 			}
 			continue;
 		}
 		const long base_eff = paid_malus ? base : std::max(0L, base);
 		const long delta = cur - base_eff;
 		if(delta > 0) {
-			valore += AffectSlotValue(loc, static_cast<int>(delta));
+			valore += AffectSlotValue(loc, static_cast<int>(delta), paid_malus);
 		}
 	}
 	return valore;
@@ -798,14 +810,15 @@ ExpValue ScaleObjExpValue(const ExpValue& raw, long scale) noexcept {
 	};
 }
 
-ExpValue CheckValueObj(const struct obj_data* obj) {
+ExpValue CheckValueObj(const struct obj_data* obj, bool allow_on_pc) {
 	if(obj == nullptr) {
 		return {};
 	}
 
 	long valore = 0;
 	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
-		valore += AffectSlotValue(obj->affected[i].location, obj->affected[i].modifier);
+		valore += AffectSlotValue(obj->affected[i].location,
+								  obj->affected[i].modifier, allow_on_pc);
 	}
 
 	const long dayUnits = static_cast<long>(
@@ -827,9 +840,11 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 		return report;
 	}
 
-	const ExpValue edited = CheckValueObj(obj);
-	const ExpValue base_val = CheckValueObj(baseline);
 	const bool paid_malus = IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS);
+	/* Con PAID_MALUS entrambe le valutazioni includono on_pc (pool) cosi' il
+	 * recupero malus SF/MOVE/... entra nel diff; senza flag restano a 0. */
+	const ExpValue edited = CheckValueObj(obj, paid_malus);
+	const ExpValue base_val = CheckValueObj(baseline, paid_malus);
 
 	if(staff_incremental_absolute) {
 		/* Solo affect aggiunti vs baseline; togliere rolled/proto non e' negativo. */
@@ -845,13 +860,13 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 			ClampNonNegative(static_cast<long>(base_val.rune - edited.rune)));
 	}
 	else if(paid_malus) {
-		/* Recupero malus proto nel costo listino; il pool ignora comunque. */
+		/* Recupero malus proto (anche on_pc/pool) nel costo listino. */
 		report.diff = DiffFromRaw(edited, base_val);
 		report.absolute = edited;
 	}
 	else {
 		/* Senza PAID_MALUS: malus proto/pezzo non gonfiano il diff (es. forziere
-		 * MOVE -30 tolto da dispel). */
+		 * MOVE -30 tolto da dispel); on_pc resta escluso. */
 		report.diff =
 			DiffFromRaw(CheckValueObjNonNegAffects(obj), CheckValueObjNonNegAffects(baseline));
 		report.absolute = edited;
@@ -966,7 +981,8 @@ long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mo
 		return 0;
 	}
 
-	const long raw = AffectSlotValue(location, delta_mod);
+	const bool allow_on_pc = IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS);
+	const long raw = AffectSlotValue(location, delta_mod, allow_on_pc);
 	if(raw <= 0) {
 		return 0;
 	}
