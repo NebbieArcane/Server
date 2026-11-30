@@ -80,8 +80,8 @@ struct ObjEditMalusSplit {
 
 /**
  * Simula affect target → delta costo listino (AnalyzeObjEdit.diff prima/dopo).
- * class_mult e Artifact +50% sono applicati dentro AnalyzeObjEdit (una sola volta).
- * Recupero malus a 0: 2× EditAffectDeltaListinoCost.
+ * class_mult e Artifact +50% (solo se ITEM_IMMUNE) via EditAffectDeltaListinoCost.
+ * Recupero malus a 0: EditAffectDeltaListinoCost(..., apply_malus_tariff=true).
  * Malus che attraversa lo zero fino a bonus: malus→0 (2×) + 0→target (1×);
  * se split_out != nullptr viene riempito.
  * Se other_worn_edited_dam >= 0 e l'edit tocca il dam → tetto 30

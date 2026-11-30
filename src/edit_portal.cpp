@@ -2632,20 +2632,19 @@ struct ToonInventoryEditScan {
 							out["max"] = spec.max_total;
 							out["cap"] = spec.max_total;
 							out["cap_group"] = portal_listino_affect_cap_group(loc);
-							/* Prezzo di uno step su oggetto (mono, artifact 3/2 del listino). */
+							/* Prezzo base di uno step (mono). Artifact ×1.5 solo in quote
+							 * se il pezzo ha ITEM_IMMUNE. */
 							const double step_xp =
 								static_cast<double>(spec.positive_unit_raw) *
 								static_cast<double>(std::abs(spec.step != 0 ? spec.step : 1)) *
-								static_cast<double>(kObjValueStorageScale) *
-								portal_listino_param("artifact_mult", 1.5);
+								static_cast<double>(kObjValueStorageScale);
 							int rn = 0;
 							int rd = 1;
 							int step_pq = 0;
 							if(portal_listino_affect_rune(loc, rn, rd) && rn > 0 && rd > 0) {
 								step_pq = static_cast<int>(std::ceil(
 									static_cast<double>(rn) *
-									static_cast<double>(std::abs(spec.step != 0 ? spec.step : 1)) *
-									portal_listino_param("artifact_mult", 1.5) /
+									static_cast<double>(std::abs(spec.step != 0 ? spec.step : 1)) /
 									static_cast<double>(rd) - 1e-9));
 							}
 							out["mxp_per_step"] = static_cast<long>(step_xp) / 1000000L;

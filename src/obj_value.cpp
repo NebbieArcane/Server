@@ -800,6 +800,41 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	return edit_listino_class_mult(class_count);
 }
 
+/**
+ * +1× listino (scala storage, senza class/artifact) sul tratto di malus AC/SF
+ * recuperato verso 0. DiffFromRaw gia' conta 1×; insieme fanno la tariffa 2×.
+ */
+[[nodiscard]] long LowerIsBetterMalusRecoverySurcharge(
+	const struct obj_data* edited, const struct obj_data* baseline) {
+	if(!edited || !baseline) {
+		return 0;
+	}
+	const auto a = SumAffectsByLocation(edited);
+	const auto b = SumAffectsByLocation(baseline);
+	long surcharge = 0;
+	auto add_loc = [&](int loc) {
+		const long cur = a.count(loc) ? a.at(loc) : 0;
+		const long base = b.count(loc) ? b.at(loc) : 0;
+		/* Malus se > 0; recupero verso max(cur, 0). */
+		if(base <= 0 || cur >= base) {
+			return;
+		}
+		const long toward_zero = base - std::max(cur, 0L);
+		if(toward_zero <= 0) {
+			return;
+		}
+		/* Miglioramento AC/SF: modifier negativo nella AffectSlotValue. */
+		const long raw =
+			AffectSlotValue(loc, static_cast<int>(-toward_zero), false);
+		if(raw > 0) {
+			surcharge += raw * kObjValueStorageScale;
+		}
+	};
+	add_loc(APPLY_AC);
+	add_loc(APPLY_SPELLFAIL);
+	return surcharge;
+}
+
 } // namespace
 
 ExpValue ScaleObjExpValue(const ExpValue& raw, long scale) noexcept {
@@ -872,6 +907,17 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 		report.absolute = edited;
 	}
 
+	/*
+	 * AC/spellfail (sign < 0): AffectSlotValue non applica malus_mult.
+	 * DiffFromRaw conta il recupero a 1×; con PAID_MALUS aggiungiamo +1× sul
+	 * tratto malus→0 cosi' la tariffa totale sul malus e' 2× (allineata al portale).
+	 * Prima di class_mult/artifact cosi' tutti i moltiplicatori restano coerenti.
+	 */
+	if(paid_malus && !staff_incremental_absolute) {
+		report.diff.valore = ClampNonNegative(
+			report.diff.valore + LowerIsBetterMalusRecoverySurcharge(obj, baseline));
+	}
+
 	report.owner_name = ResolveEditOwnerName(obj);
 	report.owner_classes = ResolveOwnerClassCount(report.owner_name);
 	report.class_mult = ClassMultFromCount(report.owner_classes);
@@ -881,9 +927,8 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 										   report.class_mult));
 	}
 
-	/* Edit PG: listino ufficiale + artifact (regola edit_listino, default 3/2),
-	 * indipendente dal flag ITEM_IMMUNE sull'istanza. */
-	if(report.diff.valore > 0) {
+	/* +50% artifact solo se il pezzo e' (o diventa) ITEM_IMMUNE. */
+	if(report.diff.valore > 0 && IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
 		const auto& rules = edit_listino_rules_cache();
 		const int den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
 		report.diff.valore =
@@ -975,7 +1020,8 @@ ObjEditAnalysis AnalyzeObjEdit(struct obj_data* obj) {
 	return report;
 }
 
-long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mod) {
+long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mod,
+								bool apply_malus_tariff, bool pending_artifact) {
 	if(obj == nullptr || location == APPLY_NONE || location == APPLY_SKIP ||
 	   delta_mod == 0) {
 		return 0;
@@ -996,10 +1042,15 @@ long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mo
 			std::llround(static_cast<double>(scaled) * mult));
 	}
 
-	/* Artifact sul listino edit (regola edit_listino, default 3/2), anche se
-	 * il pezzo non ha ancora ITEM_IMMUNE. */
-	if(scaled > 0) {
-		const auto& rules = edit_listino_rules_cache();
+	const auto& rules = edit_listino_rules_cache();
+	if(apply_malus_tariff && scaled > 0) {
+		const int mden = rules.malus_mult_den > 0 ? rules.malus_mult_den : 1;
+		scaled = (scaled * rules.malus_mult_num) / mden;
+	}
+
+	const bool use_artifact =
+		pending_artifact || IS_OBJ_STAT(obj, ITEM_IMMUNE);
+	if(use_artifact && scaled > 0) {
 		const int den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
 		scaled = (scaled * rules.artifact_mult_num) / den;
 	}

@@ -73,7 +73,7 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 /**
  * Differenza di valore rispetto al prototipo (vnum / char_vnum se PERSONAL).
  * Unita': valore/derent in scala storage (* kObjValueStorageScale), rune raw.
- * Listino edit: valore aumentato sempre del 50% (tariffa artifact, come editpool).
+ * Listino edit: +50% artifact solo se il pezzo ha ITEM_IMMUNE (o pending in quote).
  */
 [[nodiscard]] ExpValue CheckDiffValue(struct obj_data* obj);
 
@@ -100,13 +100,16 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 [[nodiscard]] ObjEditAnalysis AnalyzeProcareaStaffEdit(struct obj_data* obj);
 
 /**
- * Costo listino (scala storage, come diff.valore) di un singolo delta affect
- * sull'oggetto: AffectSlotValue * scale * class_mult * 1.5 artifact
- * (sempre, come editpool / AnalyzeObjEditAgainst).
+ * Costo listino unificato (scala storage, come diff.valore).
+ * base = AffectSlotValue * scale * class_mult;
+ * se apply_malus_tariff: × malus_mult (recupero malus, tipicamente 2);
+ * se artifact (ITEM_IMMUNE sull'obj oppure pending_artifact): × artifact_mult.
  * delta_mod: quantita' numerica oppure bitmask aggiunta (bitfield APPLY_*).
  */
 [[nodiscard]] long EditAffectDeltaListinoCost(struct obj_data* obj, int location,
-											  int delta_mod);
+											  int delta_mod,
+											  bool apply_malus_tariff = false,
+											  bool pending_artifact = false);
 
 /**
  * Costo del solo flag ITEM_IMMUNE (artifact): artifact_cost_xp x class_mult

@@ -8718,9 +8718,9 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 
 /**
  * Costo sulle unita' applicate:
- * - listino ufficiale + sempre x1.5 artifact (edit PG indelebile)
- * - XP: (listino x 1.5 x mult) / n_classi
- * - rune: ceil(listino x 1.5 x mult)  - solo x mult, no /n_classi, sempre eccesso
+ * - listino ufficiale + x1.5 artifact solo se ITEM_IMMUNE sul pezzo
+ * - XP: (listino x artifact_mult? x mult) / n_classi
+ * - rune: ceil(listino x artifact_mult? x mult)  - solo x mult, no /n_classi
  * mult: mono 1.0, bi kObjValueClassMultBi, tri kObjValueClassMultTri.
  */
 std::pair<long, int> editpool_cost_for_units_n(EditPoolField field, int units,

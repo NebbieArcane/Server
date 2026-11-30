@@ -387,8 +387,8 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 }
 
 /**
- * Cap listino = bonus *oltre* il prototipo (stats +3, armor −40, hit/dam +2, …).
- * Tutti gli scalar del listino oggetto usano questo modello.
+ * Cap listino pezzo = totale assoluto (stats +3, armor −40, hit/dam +2, …).
+ * Il proto non sposta la finestra: da un malus si puo' arrivare al cap pieno.
  */
 [[nodiscard]] static bool listino_uses_proto_relative_range(int location) noexcept {
 	ObjEditListinoSpec spec;
@@ -479,47 +479,47 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 	const int delta = target_modifier - proto_val;
 	const int abs_step = std::abs(spec.step) > 0 ? std::abs(spec.step) : 1;
 
+	/*
+	 * Cap pezzo assoluto (cap_obj): il totale sul pezzo deve restare nel range
+	 * listino [min_total, max_total], non "extra oltre proto". Cosi' un proto
+	 * AC +10 puo' scendere a −40, e un malus INT −3 puo' salire fino a +3.
+	 * Non si puo' peggiorare rispetto al proto (delta dal lato sbagliato).
+	 */
 	if(spec.min_total < 0) {
-		/* Armor/spellfail: extra da min_total…0 (es. −40…0) oltre il proto.
-		 * Il valore proto non consuma il tetto (delta puro). */
-		if(delta > 0 || delta < spec.min_total) {
-			err = std::string("extra fuori listino per ") + spec.label + " (consentito "
-				  + std::to_string(spec.min_total) + "…0 oltre proto "
-				  + std::to_string(proto_val) + "; richiesto extra "
-				  + std::to_string(delta) + ", totale " + std::to_string(target_modifier)
-				  + ")";
+		/* Armor/spellfail: pavimento assoluto min_total (es. −40), tetto = proto. */
+		if(target_modifier < spec.min_total || target_modifier > proto_val) {
+			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
+				  + std::to_string(spec.min_total) + "…" + std::to_string(proto_val)
+				  + " assoluti, proto " + std::to_string(proto_val) + "; richiesto "
+				  + std::to_string(target_modifier) + ")";
 			return false;
 		}
 	}
-	else if(spec.location == APPLY_HITROLL || spec.location == APPLY_DAMROLL ||
-			spec.location == APPLY_SPELLPOWER || spec.location == APPLY_HITNDAM ||
-			spec.location == APPLY_HITNSP) {
+	else {
 		/*
-		 * Combat: il tetto listino " +2 oltre proto" vale solo per la quota [delta]
-		 * (wiz/portale). I [trasferimento] broker sono un budget a parte (+2) e
-		 * possono far superare +2 vs proto. Soft-max = edit+broker; i tetti wiz
-		 * veri (HR<=2, dam+sp<=2) sono in enforce_piece_combat_wiz_caps.
+		 * Stats / combat e altri scalar a segno +: tetto pezzo assoluto max_total
+		 * (es. +3, +2). Soft-max 2× solo per combat (margine broker); i tetti wiz
+		 * effettivi restano in enforce_piece_combat_wiz_caps.
 		 */
-		const int soft_max = spec.max_total * 2;
-		if(delta < spec.min_total || delta > soft_max) {
-			err = std::string("extra fuori listino per ") + spec.label + " (consentito +"
-				  + std::to_string(spec.min_total) + "…+" + std::to_string(soft_max)
-				  + " oltre proto " + std::to_string(proto_val)
-				  + " incl. trasferimenti; richiesto extra +" + std::to_string(delta)
-				  + ", totale " + std::to_string(target_modifier) + ")";
+		const bool combat = spec.location == APPLY_HITROLL ||
+							spec.location == APPLY_DAMROLL ||
+							spec.location == APPLY_SPELLPOWER ||
+							spec.location == APPLY_HITNDAM ||
+							spec.location == APPLY_HITNSP;
+		const int abs_hi = combat ? (spec.max_total * 2) : spec.max_total;
+		const int abs_lo = std::min(proto_val, spec.min_total);
+		if(target_modifier > abs_hi || target_modifier < abs_lo) {
+			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
+				  + std::to_string(abs_lo) + "…" + std::to_string(abs_hi)
+				  + " assoluti" +
+				  (combat ? (", cap edit " + std::to_string(spec.max_total)) : "") +
+				  ", proto " + std::to_string(proto_val) + "; richiesto " +
+				  std::to_string(target_modifier) + ")";
 			return false;
 		}
-	}
-	else if(delta < spec.min_total || delta > spec.max_total) {
-		err = std::string("extra fuori listino per ") + spec.label + " (consentito +"
-			  + std::to_string(spec.min_total) + "…+" + std::to_string(spec.max_total)
-			  + " oltre proto " + std::to_string(proto_val) + "; richiesto extra +"
-			  + std::to_string(delta) + ", totale " + std::to_string(target_modifier)
-			  + ")";
-		return false;
 	}
 
-	if((std::abs(delta) % abs_step) != 0) {
+	if(delta != 0 && (std::abs(delta) % abs_step) != 0) {
 		err = std::string("step non allineato per ") + spec.label + " (step "
 			  + std::to_string(spec.step) + ")";
 		return false;
@@ -1351,6 +1351,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["occupied_slot"] = occupied_slot;
 		j["can_add"] = can_edit && !has_affect;
 		j["can_edit"] = can_edit;
+		j["current"] = current_total;
 		j["value_floor"] = object_edit_apply_floor(obj, spec.location);
 		{
 			/* Solo bonus positivi: «Rimuovi slot» gratis. Malus → selettore a 0. */
@@ -2099,9 +2100,9 @@ bool object_quote_affect_target(struct obj_data* obj, int location, int target_m
 		pq = 0;
 		if(!clear_slot &&
 		   object_edit_malus_crosses_to_bonus(location, cur, target_modifier)) {
-			const long malus_unit =
-				EditAffectDeltaListinoCost(obj, location, 0 - cur);
-			const long malus_xp = (malus_unit > 0) ? (malus_unit * 2) : 0L;
+			/* Malus→0 a tariffa 2× (helper); 0→bonus a 1×. Artifact solo se flag. */
+			const long malus_xp = EditAffectDeltaListinoCost(
+				obj, location, 0 - cur, /*apply_malus_tariff=*/true);
 
 			struct obj_data* mid = portal_clone_obj_state(obj);
 			if(!mid) {
@@ -2119,14 +2120,15 @@ bool object_quote_affect_target(struct obj_data* obj, int location, int target_m
 				return false;
 			}
 			portal_force_paid_malus(mid);
-			const long bonus_xp =
-				EditAffectDeltaListinoCost(mid, location, target_modifier);
+			/* mid e' a 0: target_modifier e' il delta numerico del bonus. */
+			const long bonus_xp = EditAffectDeltaListinoCost(
+				mid, location, target_modifier, /*apply_malus_tariff=*/false);
 			extract_obj(mid);
 
-			xp_raw = malus_xp + std::max(0L, bonus_xp);
+			xp_raw = std::max(0L, malus_xp) + std::max(0L, bonus_xp);
 			if(split_out) {
 				split_out->active = true;
-				split_out->malus_xp_raw = malus_xp;
+				split_out->malus_xp_raw = std::max(0L, malus_xp);
 				split_out->bonus_xp_raw = std::max(0L, bonus_xp);
 				split_out->from = cur;
 				split_out->to = target_modifier;
@@ -2137,8 +2139,8 @@ bool object_quote_affect_target(struct obj_data* obj, int location, int target_m
 		}
 
 		const int delta_mod = target_modifier - cur;
-		const long unit = EditAffectDeltaListinoCost(obj, location, delta_mod);
-		xp_raw = (unit > 0) ? (unit * 2) : 0L;
+		xp_raw = EditAffectDeltaListinoCost(obj, location, delta_mod,
+										   /*apply_malus_tariff=*/true);
 		extract_obj(clone);
 		extract_obj(frozen_baseline);
 		return true;
