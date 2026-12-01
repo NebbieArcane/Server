@@ -2975,6 +2975,9 @@ const char* immunity_names[] = {
 	"+2",
 	"+3",
 	"+4",
+	"RADIANT",
+	"PSYCHIC",
+	"THUNDER",
 	"\n"
 };
 

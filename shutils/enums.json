@@ -3661,6 +3661,18 @@
 			"IMM_PLUS4": {
 				"value": 131072,
 				"comment": ""
+			},
+			"IMM_RADIANT": {
+				"value": 262144,
+				"comment": "sacred/light damage (D&D radiant)"
+			},
+			"IMM_PSYCHIC": {
+				"value": 524288,
+				"comment": "mental/psionic damage"
+			},
+			"IMM_THUNDER": {
+				"value": 1048576,
+				"comment": "sonic/shockwave damage"
 			}
 		},
 		"e_hate_type": {

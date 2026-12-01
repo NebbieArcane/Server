@@ -1,5 +1,5 @@
 /* GENERATED FILE DO NOT TOUCH
- * Generated from /Users/tyche/Github/Server/shutils/enums.json by code_generator.php */
+ * Generated from /Users/corrado/Github/Server/shutils/enums.json by code_generator.php */
 /*ALARMUD* (Do not remove *ALARMUD*, used to automagically manage these lines
  *ALARMUD* AlarMUD 2.0
  *ALARMUD* See COPYING for licence information
@@ -116,6 +116,9 @@ Bitvector for 'affected_by'*/
 	constexpr unsigned long IMM_PLUS2                                    =32768;
 	constexpr unsigned long IMM_PLUS3                                    =65536;
 	constexpr unsigned long IMM_PLUS4                                    =131072;
+	constexpr unsigned long IMM_RADIANT                                  =262144; /*sacred/light damage (D&D radiant)*/
+	constexpr unsigned long IMM_PSYCHIC                                  =524288; /*mental/psionic damage*/
+	constexpr unsigned long IMM_THUNDER                                  =1048576; /*sonic/shockwave damage*/
 // Flag type: E_ITEM2_FLAG -- start
 /*
 Bitvector for 'extra_flags2'*/

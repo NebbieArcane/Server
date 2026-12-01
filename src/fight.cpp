@@ -6673,11 +6673,23 @@ int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
 	case SPELL_COLOUR_SPRAY:
 	case SPELL_GAS_BREATH:
 	case SPELL_METEOR_SWARM:
-	case SPELL_SUNRAY:
 	case SPELL_DISINTEGRATE:
 	case SKILL_DISINTEGRATE:
 	case TYPE_GENERIC_ENERGY:
 		Our_Bit = IMM_ENERGY;
+		break;
+
+	case SPELL_SUNRAY:
+		Our_Bit = IMM_RADIANT;
+		break;
+
+	case SKILL_PSYCHIC_CRUSH:
+	case SKILL_ULTRA_BLAST:
+		Our_Bit = IMM_PSYCHIC;
+		break;
+
+	case SPELL_EARTHQUAKE:
+		Our_Bit = IMM_THUNDER;
 		break;
 
 	case SPELL_ENERGY_DRAIN:

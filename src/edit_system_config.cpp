@@ -166,6 +166,10 @@ void build_defaults() {
 		{IMM_PLUS2, "plus2", "Weapon +2 (solo mob)"},
 		{IMM_PLUS3, "plus3", "Weapon +3 (solo mob)"},
 		{IMM_PLUS4, "plus4", "Weapon +4 (solo mob)"},
+		/* Nuovi dam_type: wiring combat ok; listino/portale ancora off. */
+		{IMM_RADIANT, "radiant", "Radiant"},
+		{IMM_PSYCHIC, "psychic", "Psychic"},
+		{IMM_THUNDER, "thunder", "Thunder"},
 	};
 	for(const auto& r : resist) {
 		Entry e;
@@ -173,9 +177,10 @@ void build_defaults() {
 		e.kind = "resistance";
 		e.damage_type = r.bit;
 		e.target = EditSystemTarget::Object;
-		/* PLUS* non sono edit PG; restano in config staff ma off di default. */
+		/* PLUS* e nuovi tipi: in config staff ma off di default. */
 		e.enabled = !(r.bit == IMM_PLUS1 || r.bit == IMM_PLUS2 || r.bit == IMM_PLUS3 ||
-					  r.bit == IMM_PLUS4);
+					  r.bit == IMM_PLUS4 || r.bit == IMM_RADIANT || r.bit == IMM_PSYCHIC ||
+					  r.bit == IMM_THUNDER);
 		e.label = r.label;
 		g_entries.push_back(e);
 	}
