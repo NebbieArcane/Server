@@ -1931,15 +1931,7 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 						{
 							row++;
 						}
-
-						check = 1;
-						if(i > 0)
-						{
-							for(a = 1; a <= i; a++)
-							{
-								check *= 2;
-							}
-						}
+						check = static_cast<int>(immunity_bit_at(i));
 						sprintf(buf, "%-10u : %s", check, affected_bits2[i]);
 						send_to_char(buf, ch);
 					}
@@ -2043,22 +2035,14 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				if(ch->term == VT100)
 				{
 					row = 0;
-					for(i = 0; i < 18; i++)
+					for(i = 0; i < immunity_flag_count(); i++)
 					{
 						EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
 						if(i & 1)
 						{
 							row++;
 						}
-
-						check = 1;
-						if(i > 0)
-						{
-							for(a = 1; a <= i; a++)
-							{
-								check *= 2;
-							}
-						}
+						check = static_cast<int>(immunity_bit_at(i));
 						sprintf(buf, "%-6u :   %s", check, immunity_names[i]);
 						send_to_char(buf, ch);
 					}
@@ -2071,20 +2055,12 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 					char buf2[255];
 					int x = 0;
 
-					for(i = 0; i < 18; i++)
+					for(i = 0; i < immunity_flag_count(); i++)
 					{
-						check = 1;
+						check = static_cast<int>(immunity_bit_at(i));
 						snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
 						strcat(buf2, "s%-6u : %s\n\r");
 						boost::format fmt2 (buf2);
-
-						if(i > 0)
-						{
-							for(a = 1; a <= i; a++)
-							{
-								check *= 2;
-							}
-						}
 
 						if(i & 1)
 						{
@@ -2118,15 +2094,7 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 						{
 							row++;
 						}
-
-						check = 1;
-						if(i > 0)
-						{
-							for(a = 1; a <= i; a++)
-							{
-								check *= 2;
-							}
-						}
+						check = static_cast<int>(immunity_bit_at(i));
 						sprintf(buf, "%-10u : %s", check, affected_bits2[i]);
 						send_to_char(buf, ch);
 					}

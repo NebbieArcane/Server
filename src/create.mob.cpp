@@ -36,7 +36,6 @@
 
 namespace Alarmud {
 
-
 #define MOB_MAIN_MENU         0
 #define CHANGE_MOB_NAME       1
 #define CHANGE_MOB_SHORT      2
@@ -1289,7 +1288,7 @@ void ChangeMobRace(struct char_data* ch, const char* arg, int type) {
 }
 
 void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
+	int i, check=0, row, update;
 	char buf[255];
 
 	if(type != ENTER_CHECK) {
@@ -1304,14 +1303,10 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
 	update = atoi(arg);
 	update--;
 	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 17) {
+		if(update < 0 || update >= immunity_flag_count()) {
 			return;
 		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
+		i = static_cast<int>(immunity_bit_at(update));
 
 		if(IS_SET(ch->specials.mobedit->immune, i)) {
 			REMOVE_BIT(ch->specials.mobedit->immune, i);
@@ -1328,20 +1323,14 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
         send_to_char(buf, ch);
 
         row = 0;
-        for(i = 0; i < 18; i++)
+        for(i = 0; i < immunity_flag_count(); i++)
         {
             EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
             if(i & 1)
             {
                 row++;
             }
-
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
+            check = static_cast<int>(immunity_bit_at(i));
             sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->immune & (check)) ? "X" : " "), immunity_names[i]);
             send_to_char(buf, ch);
         }
@@ -1357,18 +1346,13 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
 
         send_to_char("\n\rMobile Resistances Flags:\n\r\n\r", ch);
 
-        for(i = 0; i < 18; i++)
+        for(i = 0; i < immunity_flag_count(); i++)
         {
-            check = 1;
+            check = static_cast<int>(immunity_bit_at(i));
             snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
             strcat(buf2, "s%-2d [%s] %s\n\r");
             boost::format fmt2 (buf2);
 
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
 
             if(i & 1)
             {
@@ -1395,7 +1379,7 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
+	int i, check=0, row, update;
 	char buf[255];
 
 	if(type != ENTER_CHECK) {
@@ -1410,14 +1394,10 @@ void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
 	update = atoi(arg);
 	update--;
 	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 17) {
+		if(update < 0 || update >= immunity_flag_count()) {
 			return;
 		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
+		i = static_cast<int>(immunity_bit_at(update));
 
 		if(IS_SET(ch->specials.mobedit->M_immune, i)) {
 			REMOVE_BIT(ch->specials.mobedit->M_immune, i);
@@ -1434,20 +1414,14 @@ void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
         send_to_char(buf, ch);
 
         row = 0;
-        for(i = 0; i < 18; i++)
+        for(i = 0; i < immunity_flag_count(); i++)
         {
             EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
             if(i & 1)
             {
                 row++;
             }
-
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
+            check = static_cast<int>(immunity_bit_at(i));
             sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->M_immune & (check)) ? "X" : " "), immunity_names[i]);
             send_to_char(buf, ch);
         }
@@ -1463,18 +1437,13 @@ void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
 
         send_to_char("\n\rMobile Immunities Flags:\n\r\n\r", ch);
 
-        for(i = 0; i < 18; i++)
+        for(i = 0; i < immunity_flag_count(); i++)
         {
-            check = 1;
+            check = static_cast<int>(immunity_bit_at(i));
             snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
             strcat(buf2, "s%-2d [%s] %s\n\r");
             boost::format fmt2 (buf2);
 
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
 
             if(i & 1)
             {
@@ -1501,7 +1470,7 @@ void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
+	int i, check=0, row, update;
 	char buf[255];
 
 	if(type != ENTER_CHECK)
@@ -1514,14 +1483,10 @@ void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
 	update = atoi(arg);
 	update--;
 	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 17) {
+		if(update < 0 || update >= immunity_flag_count()) {
 			return;
 		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
+		i = static_cast<int>(immunity_bit_at(update));
 
 		if(IS_SET(ch->specials.mobedit->susc, i)) {
 			REMOVE_BIT(ch->specials.mobedit->susc, i);
@@ -1538,20 +1503,14 @@ void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
         send_to_char(buf, ch);
 
         row = 0;
-        for(i = 0; i < 18; i++)
+        for(i = 0; i < immunity_flag_count(); i++)
         {
             EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
             if(i & 1)
             {
                 row++;
             }
-
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
+            check = static_cast<int>(immunity_bit_at(i));
             sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->susc & (check)) ? "X" : " "), immunity_names[i]);
             send_to_char(buf, ch);
         }
@@ -1567,18 +1526,13 @@ void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
 
         send_to_char("\n\rMobile Susceptibilities Flags:\n\r\n\r", ch);
 
-        for(i = 0; i < 18; i++)
+        for(i = 0; i < immunity_flag_count(); i++)
         {
-            check = 1;
+            check = static_cast<int>(immunity_bit_at(i));
             snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
             strcat(buf2, "s%-2d [%s] %s\n\r");
             boost::format fmt2 (buf2);
 
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
 
             if(i & 1)
             {
