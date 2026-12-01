@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 
 namespace odb {
 class database;
@@ -40,6 +41,21 @@ inline constexpr std::size_t kObjInstMaxName = 128;
 inline constexpr std::size_t kObjInstMaxShort = 128;
 inline constexpr std::size_t kObjInstMaxDesc = 256;
 inline constexpr std::size_t kObjInstMaxAction = 256;
+
+/**
+ * Suffisso description edit (EditAffectBroker rinomina / portale):
+ * se il testo non dice gia' dove sta l'oggetto.
+ */
+inline constexpr const char* kObjEditGroundSuffix = " e' qui per terra.";
+
+/**
+ * Description finale unica (Soraya rinomina + portale):
+ * maiuscola sulla prima lettera visibile; se non finisce con .!? e non
+ * indica gia' il luogo, appende kObjEditGroundSuffix.
+ * body puo' contenere $c; se plain e' vuoto si ricava togliendo i colori.
+ */
+[[nodiscard]] std::string object_edit_finalize_description(
+	const std::string& body, std::string_view plain = {});
 
 /**
  * Controlla name / short / description / action vs limiti persistenza.

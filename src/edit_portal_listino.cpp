@@ -537,8 +537,7 @@ portal_pool_quote portal_pool_quote_paid(EditPoolField field, int units, int n_c
 	const auto [xp, pq] = editpool_cost_for_units_n(field, units, std::max(1, n_classes));
 	q.xp_raw = std::max(0L, xp);
 	q.pq = std::max(0, pq);
-	q.mxp = q.xp_raw / 1000000L;
-	q.mxp_frac = (q.xp_raw % 1000000L) / 10000L;
+	mxp_parts_from_xp(q.xp_raw, q.mxp, q.mxp_frac);
 	return q;
 }
 

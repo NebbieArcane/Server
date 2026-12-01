@@ -1776,11 +1776,13 @@ constexpr int kLabGiveQtyMax = 20;
 	j["owner_name"] = a.owner_name;
 	j["owner_classes"] = a.owner_classes;
 	j["class_mult"] = a.class_mult;
-	j["diff_xp_mega"] = static_cast<long long>(a.diff.valore / 1000000L);
-	j["diff_xp_frac"] = static_cast<long long>(
-		(a.diff.valore - static_cast<long long>(j["diff_xp_mega"].get<long long>()) *
-							 1000000L) /
-		10000L);
+	{
+		long mxp_w = 0;
+		long mxp_f = 0;
+		mxp_parts_from_xp(a.diff.valore, mxp_w, mxp_f);
+		j["diff_xp_mega"] = mxp_w;
+		j["diff_xp_frac"] = mxp_f;
+	}
 	j["diff_xp_raw"] = a.diff.valore;
 	j["diff_rune"] = a.diff.rune;
 	j["diff_derent_mega"] = static_cast<long long>(a.diff.derent / 1000000L);
@@ -1835,9 +1837,11 @@ void portal_set_obj_string(char*& field, const std::string& value) {
 		has_short
 			? std::string(req.value("short_desc", req.value("short", "")))
 			: std::string(obj->short_description ? obj->short_description : "");
-	const std::string new_long =
+	/* Long: stesso helper di Soraya (maiuscola + " e' qui per terra." se serve). */
+	std::string new_long =
 		has_long
-			? std::string(req.value("description", req.value("long_desc", "")))
+			? object_edit_finalize_description(
+				  std::string(req.value("description", req.value("long_desc", ""))))
 			: std::string(obj->description ? obj->description : "");
 
 	if(!portal_text_field_ok(new_name, kObjEditTextNameMax, "name", err) ||
@@ -1882,8 +1886,7 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	portal_pool_quote q;
 	q.xp_raw = xp_raw;
 	q.pq = pq;
-	q.mxp = xp_raw / 1000000L;
-	q.mxp_frac = (xp_raw % 1000000L) / 10000L;
+	mxp_parts_from_xp(xp_raw, q.mxp, q.mxp_frac);
 	return quote_from_pool(q);
 }
 
@@ -2471,8 +2474,13 @@ struct ToonInventoryEditScan {
 
 	out["ok"] = true;
 	out["edited_pieces"] = edited_pieces;
-	out["available_mxp"] = avail_clamped / 1000000L;
-	out["available_mxp_frac"] = (avail_clamped % 1000000L) / 10000L;
+	{
+		long mxp_w = 0;
+		long mxp_f = 0;
+		mxp_parts_from_xp(avail_clamped, mxp_w, mxp_f);
+		out["available_mxp"] = mxp_w;
+		out["available_mxp_frac"] = mxp_f;
+	}
 	out["rune"] = rune;
 	out["gold"] = gold;
 	out["bank_gold"] = bank_gold;
@@ -2647,7 +2655,14 @@ struct ToonInventoryEditScan {
 									static_cast<double>(std::abs(spec.step != 0 ? spec.step : 1)) /
 									static_cast<double>(rd) - 1e-9));
 							}
-							out["mxp_per_step"] = static_cast<long>(step_xp) / 1000000L;
+							{
+								long mxp_w = 0;
+								long mxp_f = 0;
+								mxp_parts_from_xp(static_cast<long long>(step_xp), mxp_w,
+												  mxp_f);
+								out["mxp_per_step"] = mxp_w;
+								out["mxp_frac_per_step"] = mxp_f;
+							}
 							out["pq_per_step"] = step_pq;
 						}
 					}
@@ -2756,8 +2771,13 @@ struct ToonInventoryEditScan {
 			d["exp"] = exp;
 			d["rune"] = rune;
 			d["available_xp"] = available_xp;
-			d["available_mxp"] = available_xp / 1000000L;
-			d["available_mxp_frac"] = (available_xp % 1000000L) / 10000L;
+			{
+				long mxp_w = 0;
+				long mxp_f = 0;
+				mxp_parts_from_xp(available_xp, mxp_w, mxp_f);
+				d["available_mxp"] = mxp_w;
+				d["available_mxp_frac"] = mxp_f;
+			}
 			d["prince_reserve_mxp"] = prince_reserve / 1000000L;
 			d["pool"] = pool_to_json(pool);
 			d["resistances"] = resistances;
@@ -3310,12 +3330,17 @@ struct ToonInventoryEditScan {
 					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
 					ObjectHasListinoEditsAsideFromArtifact(obj);
 				const bool charge = target && !current && !waive;
-				const long xp_raw = charge ? EditArtifactFlagListinoCost(obj) : 0L;
+				const int n_cls = std::max(1, class_count_for_toon(toon_id));
+				const long xp_raw =
+					charge ? ApplyListinoXpClassSplit(EditArtifactFlagListinoCost(obj),
+													  n_cls)
+						   : 0L;
 				const int art_runes = charge ? EditArtifactFlagListinoRunes() : 0;
 				Json d = quote_xp_json(xp_raw, 0);
 				d["location"] = 0;
 				d["flag"] = "artifact";
 				d["payment_model"] = "object";
+				d["n_classes"] = n_cls;
 				d["rune_listino"] = art_runes;
 				d["waive_artifact_fee"] = waive ? 1 : 0;
 				d["target_modifier"] = target;
@@ -3398,11 +3423,20 @@ struct ToonInventoryEditScan {
 				}
 			}
 
-			Json d = quote_xp_json(xp_raw, pq);
+			const int n_cls = std::max(1, class_count_for_toon(toon_id));
+			/* Listino pieno (class_mult); addebito Esattore = / n_classi. Rune sul totale. */
+			const long xp_pay = ApplyListinoXpClassSplit(xp_raw, n_cls);
+			const long malus_pay =
+				ApplyListinoXpClassSplit(malus_split.malus_xp_raw, n_cls);
+			const long bonus_pay =
+				ApplyListinoXpClassSplit(malus_split.bonus_xp_raw, n_cls);
+			Json d = quote_xp_json(xp_pay, pq);
 			d["location"] = location;
 			/* Prezzo rune alternativo (listino): lo slider % rune lo usa al posto
 			 * della conversione 1 MXP = 1 rune. pq resta rent aggiuntivo. */
 			d["payment_model"] = "object";
+			d["n_classes"] = n_cls;
+			d["xp_listino_total"] = xp_raw;
 			d["rune_listino"] = object_listino_rune_for_quote(
 				location, xp_raw,
 				(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
@@ -3426,22 +3460,30 @@ struct ToonInventoryEditScan {
 					: 0;
 			if(malus_split.active) {
 				d["malus_split"] = 1;
-				d["malus_part"] = quote_xp_json(malus_split.malus_xp_raw, 0);
+				d["malus_part"] = quote_xp_json(malus_pay, 0);
 				d["malus_part"]["from"] = malus_split.from;
 				d["malus_part"]["to"] = 0;
 				d["malus_part"]["note"] = "Recupero malus a 0 (tariffa 2x)";
-				d["bonus_part"] = quote_xp_json(malus_split.bonus_xp_raw, 0);
+				d["malus_part"]["payment_model"] = "object";
+				d["malus_part"]["xp_listino_total"] = malus_split.malus_xp_raw;
+				d["malus_part"]["rune_listino"] = object_listino_rune_for_quote(
+					location, malus_split.malus_xp_raw, 0UL);
+				d["bonus_part"] = quote_xp_json(bonus_pay, 0);
 				d["bonus_part"]["from"] = 0;
 				d["bonus_part"]["to"] = malus_split.to;
 				d["bonus_part"]["note"] = "Bonus oltre lo zero (listino 1x)";
+				d["bonus_part"]["payment_model"] = "object";
+				d["bonus_part"]["xp_listino_total"] = malus_split.bonus_xp_raw;
+				d["bonus_part"]["rune_listino"] = object_listino_rune_for_quote(
+					location, malus_split.bonus_xp_raw, 0UL);
 			}
 			if(clear_slot) {
 				d["note"] = "Rimuovi slot: libera lo slot (gratis, listino)";
 			}
 			else if(malus_split.active) {
 				d["note"] =
-					"Spezzato: malus→0 a tariffa 2×, poi 0→bonus a listino 1× "
-					"(due apply in sequenza; baseline dopo il recupero)";
+					"1) malus→0 a 2x = nuovo snapshot PAID-MALUS\n"
+					"2) bonus a 1x su quel baseline";
 			}
 			else if(d["will_set_paid_malus"] == 1 && xp_raw > 0) {
 				d["note"] =
@@ -3587,8 +3629,11 @@ struct ToonInventoryEditScan {
 				const bool waive =
 					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
 					ObjectHasListinoEditsAsideFromArtifact(obj);
+				const int n_cls_art = std::max(1, class_count_for_toon(target_toon_id));
 				const long quote_xp =
-					waive ? 0L : EditArtifactFlagListinoCost(obj);
+					waive ? 0L
+						  : ApplyListinoXpClassSplit(EditArtifactFlagListinoCost(obj),
+													 n_cls_art);
 				const int quote_rune_listino =
 					waive ? 0 : EditArtifactFlagListinoRunes();
 				int xp_cost = 0;
@@ -3707,12 +3752,14 @@ struct ToonInventoryEditScan {
 													 target_modifier));
 			extract_obj(obj);
 
-			/* Pagamento sul totale quote (anche se spezzato in due apply). */
+			/* Pagamento Esattore: listino / n_classi; rune dal totale listino. */
+			const int n_cls_pay = std::max(1, class_count_for_toon(target_toon_id));
+			const long quote_xp_pay = ApplyListinoXpClassSplit(quote_xp, n_cls_pay);
 			int xp_cost = 0;
 			int rune_cost = 0;
 			std::string pay_resolve_err;
-			if(!resolve_object_edit_payment(pay_xp, pay_rune, quote_xp, quote_pq, xp_cost,
-										   rune_cost, pay_resolve_err,
+			if(!resolve_object_edit_payment(pay_xp, pay_rune, quote_xp_pay, quote_pq,
+										   xp_cost, rune_cost, pay_resolve_err,
 										   object_listino_rune_for_quote(
 											   location, quote_xp,
 											   (location == APPLY_IMMUNE ||
@@ -3723,7 +3770,7 @@ struct ToonInventoryEditScan {
 				extract_obj(after);
 				return fail_affect(pay_resolve_err.c_str(), 402);
 			}
-			const int quote_xp_i = static_cast<int>(std::max(0L, quote_xp));
+			const int quote_xp_i = static_cast<int>(std::max(0L, quote_xp_pay));
 			const bool affect_is_paid = (quote_xp_i > 0) || (quote_pq > 0) ||
 										(xp_cost > 0) || (rune_cost > 0);
 

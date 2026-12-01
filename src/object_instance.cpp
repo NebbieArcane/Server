@@ -4955,6 +4955,8 @@ void object_instance_boot_migrate() {
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
 #include "autoenums.hpp"
 #include "comm.hpp"
 #include "db.hpp"
@@ -5127,6 +5129,141 @@ std::string object_instance_strip_ed_tokens(const char* keywords) {
 		out.append(start, p);
 	}
 	return out;
+}
+
+namespace {
+
+[[nodiscard]] std::string edit_desc_strip_colors(const std::string& s) {
+	std::string out;
+	out.reserve(s.size());
+	for(std::size_t i = 0; i < s.size();) {
+		if(s[i] == '$') {
+			std::size_t digits = 0;
+			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
+				digits = i + 2;
+			}
+			else if(i + 2 < s.size() && s[i + 1] == '$' &&
+					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
+				digits = i + 3;
+			}
+			if(digits != 0 && digits + 3 < s.size() &&
+			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
+				i = digits + 4;
+				continue;
+			}
+		}
+		out.push_back(s[i]);
+		++i;
+	}
+	return out;
+}
+
+[[nodiscard]] std::vector<std::string> edit_desc_words(std::string_view plain) {
+	std::vector<std::string> words;
+	std::string cur;
+	for(const char c : plain) {
+		const unsigned char uc = static_cast<unsigned char>(c);
+		if(std::isalpha(uc) || c == '\'') {
+			cur.push_back(static_cast<char>(std::tolower(uc)));
+		}
+		else if(!cur.empty()) {
+			words.push_back(cur);
+			cur.clear();
+		}
+	}
+	if(!cur.empty()) {
+		words.push_back(cur);
+	}
+	return words;
+}
+
+[[nodiscard]] bool edit_desc_states_place(std::string_view plain) {
+	static constexpr std::string_view kSingle[] = {
+		"qui", "qua", "li'", "la'", "giace", "giacciono", "riposa", "riposano",
+	};
+	static constexpr std::string_view kPrefix[] = {
+		"abbandonat", "smarrit", "dimenticat",
+	};
+	static constexpr std::string_view kPairs[][2] = {
+		{"per", "terra"}, {"a", "terra"}, {"sul", "pavimento"},
+		{"sul", "terreno"}, {"al", "suolo"},
+	};
+	const auto words = edit_desc_words(plain);
+	for(std::size_t i = 0; i < words.size(); ++i) {
+		const std::string_view w = words[i];
+		for(const auto cue : kSingle) {
+			if(w == cue) {
+				return true;
+			}
+		}
+		for(const auto pre : kPrefix) {
+			if(w.size() > pre.size() && w.compare(0, pre.size(), pre) == 0) {
+				return true;
+			}
+		}
+		if(i + 1 < words.size()) {
+			for(const auto& pair : kPairs) {
+				if(w == pair[0] && words[i + 1] == pair[1]) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void edit_desc_capitalize_first_visible(std::string& text) {
+	std::size_t i = 0;
+	while(i < text.size()) {
+		if(text[i] == '$') {
+			std::size_t j = i + 1;
+			if(j < text.size() && text[j] == '$') {
+				++j;
+			}
+			if(j < text.size() && (text[j] == 'c' || text[j] == 'C') &&
+			   j + 5 <= text.size()) {
+				i = j + 5;
+				continue;
+			}
+		}
+		const unsigned char uc = static_cast<unsigned char>(text[i]);
+		if(std::isalpha(uc)) {
+			text[i] = static_cast<char>(std::toupper(uc));
+			return;
+		}
+		if(!std::isspace(uc)) {
+			return;
+		}
+		++i;
+	}
+}
+
+} // namespace
+
+std::string object_edit_finalize_description(const std::string& body,
+											 std::string_view plain) {
+	std::string out = body;
+	edit_desc_capitalize_first_visible(out);
+	std::string plain_buf;
+	if(plain.empty()) {
+		plain_buf = edit_desc_strip_colors(body);
+		plain = plain_buf;
+	}
+	while(!plain.empty() &&
+		  std::isspace(static_cast<unsigned char>(plain.back()))) {
+		plain.remove_suffix(1);
+	}
+	if(!plain.empty() &&
+	   (plain.back() == '.' || plain.back() == '!' || plain.back() == '?')) {
+		return out;
+	}
+	if(edit_desc_states_place(plain)) {
+		return out + ".";
+	}
+	return out + kObjEditGroundSuffix;
 }
 
 } // namespace Alarmud

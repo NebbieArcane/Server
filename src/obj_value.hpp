@@ -112,8 +112,17 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 											  bool pending_artifact = false);
 
 /**
+ * Ripartizione XP listino come Esattore / editpool (regola xp_split_by_classes):
+ * addebito = totale / n_classi. Rune non si ripartiscono.
+ */
+[[nodiscard]] long ApplyListinoXpClassSplit(long xp_total, int n_classes) noexcept;
+/** Inverso di ApplyListinoXpClassSplit: da addebito a totale listino (per rune). */
+[[nodiscard]] long ListinoXpTotalFromPay(long xp_pay, int n_classes) noexcept;
+
+/**
  * Costo del solo flag ITEM_IMMUNE (artifact): artifact_cost_xp x class_mult
  * (mono 100M, bi 150M, tri 200M). Non include artifact_mult 3/2.
+ * Non applica ancora / n_classi: usare ApplyListinoXpClassSplit in quote/apply.
  * Da usare solo se il pezzo non ha altri edit listinabili; rune = alternativa
  * (EditArtifactFlagListinoRunes), non da sommare al vs-proto.
  */

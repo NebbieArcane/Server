@@ -360,7 +360,7 @@ constexpr int kRenameRuneCost = 1;
 constexpr std::size_t kRenameMaxKeywords = 80;
 constexpr std::size_t kRenameMaxShort = 120;
 constexpr std::size_t kRenameMaxDesc = 240;
-constexpr const char* kRenameGroundSuffix = " e' qui per terra.";
+/* Suffisso description: kObjEditGroundSuffix (object_instance.hpp), helper unico. */
 /* Colori rinomina: il PG li scrive nel say ($cMBFG); qui solo prezzi e limiti. */
 constexpr long kRenameColorBaseCoins = 100000L;
 /* Ogni colore distinto costa di piu': 1o=base, 2o=base+10%, 3o=base+20%, ...
@@ -587,91 +587,6 @@ constexpr std::size_t kBlasphemyMaxDistance = 3;
 	return rename_blasphemy_hit(words, allowed);
 }
 
-/** Parole della description in minuscolo (lettere e apostrofi, es. "li'"). */
-[[nodiscard]] std::vector<std::string> rename_desc_words(std::string_view plain) {
-	std::vector<std::string> words;
-	std::string cur;
-	for(const char c : plain) {
-		const unsigned char uc = static_cast<unsigned char>(c);
-		if(std::isalpha(uc) || c == '\'') {
-			cur.push_back(static_cast<char>(std::tolower(uc)));
-		}
-		else if(!cur.empty()) {
-			words.push_back(cur);
-			cur.clear();
-		}
-	}
-	if(!cur.empty()) {
-		words.push_back(cur);
-	}
-	return words;
-}
-
-/**
- * true se la frase dice gia' dove sta l'oggetto (qui, per terra, giace,
- * smarrito...): parole intere, maiuscole/minuscole indifferenti.
- */
-[[nodiscard]] bool rename_desc_states_place(std::string_view plain) {
-	static constexpr std::string_view kSingle[] = {
-		"qui", "qua", "li'", "la'", "giace", "giacciono", "riposa", "riposano",
-	};
-	static constexpr std::string_view kPrefix[] = {
-		"abbandonat", "smarrit", "dimenticat",
-	};
-	static constexpr std::string_view kPairs[][2] = {
-		{"per", "terra"}, {"a", "terra"}, {"sul", "pavimento"},
-		{"sul", "terreno"}, {"al", "suolo"},
-	};
-	const auto words = rename_desc_words(plain);
-	for(std::size_t i = 0; i < words.size(); ++i) {
-		const std::string_view w = words[i];
-		for(const auto cue : kSingle) {
-			if(w == cue) {
-				return true;
-			}
-		}
-		for(const auto pre : kPrefix) {
-			if(w.size() > pre.size() && w.compare(0, pre.size(), pre) == 0) {
-				return true;
-			}
-		}
-		if(i + 1 < words.size()) {
-			for(const auto& pair : kPairs) {
-				if(w == pair[0] && words[i + 1] == pair[1]) {
-					return true;
-				}
-			}
-		}
-	}
-	return false;
-}
-
-/** Maiuscola sulla prima lettera visibile (salta i codici $c / $$c). */
-void capitalize_first_visible(std::string& text) {
-	std::size_t i = 0;
-	while(i < text.size()) {
-		if(text[i] == '$') {
-			std::size_t j = i + 1;
-			if(j < text.size() && text[j] == '$') {
-				++j;
-			}
-			if(j < text.size() && (text[j] == 'c' || text[j] == 'C') && j + 5 <= text.size()) {
-				i = j + 5;
-				continue;
-			}
-		}
-		const unsigned char uc = static_cast<unsigned char>(text[i]);
-		if(std::isalpha(uc)) {
-			text[i] = static_cast<char>(std::toupper(uc));
-			return;
-		}
-		if(!std::isspace(uc)) {
-			return;
-		}
-		++i;
-	}
-}
-
 /** Testo detto nel say con i colori gia' dentro (short/description). */
 struct SaidColorText {
 	std::string colored;   /* testo normalizzato con i codici $c */
@@ -820,28 +735,6 @@ struct SaidColorText {
 	return true;
 }
 
-/**
- * Description finale: maiuscola iniziale, poi
- * - finisce gia' con . ! ? -> com'e';
- * - dice gia' dove sta (qui, per terra, smarrito...) -> aggiungo solo ".";
- * - altrimenti -> aggiungo " e' qui per terra.".
- */
-[[nodiscard]] std::string said_desc_final(const std::string& body, std::string_view plain) {
-	std::string out = body;
-	capitalize_first_visible(out);
-	std::string_view p = plain;
-	while(!p.empty() && std::isspace(static_cast<unsigned char>(p.back()))) {
-		p.remove_suffix(1);
-	}
-	if(!p.empty() && (p.back() == '.' || p.back() == '!' || p.back() == '?')) {
-		return out;
-	}
-	if(rename_desc_states_place(p)) {
-		return out + ".";
-	}
-	return out + kRenameGroundSuffix;
-}
-
 /** Limiti description colorata dal say: una parola, un colore, niente blink. */
 [[nodiscard]] bool said_desc_ok(const SaidColorText& said, std::string& err) {
 	if(said.blink) {
@@ -856,7 +749,7 @@ struct SaidColorText {
 		err = "Nella description puoi usare un solo colore.";
 		return false;
 	}
-	const std::string fin = said_desc_final(said.colored, said.plain);
+	const std::string fin = object_edit_finalize_description(said.colored, said.plain);
 	if(fin.size() > kObjInstMaxDesc) {
 		std::ostringstream os;
 		os << "Con i colori la description e' troppo lunga (" << fin.size() << " / max "
@@ -1688,7 +1581,7 @@ void rename_mounted_item(obj_data* obj, int aff, int val_orig, const ColorPalett
 	}
 
 	set_obj_cstr(obj->short_description, short_desc);
-	set_obj_cstr(obj->description, short_desc + " e' qui per terra.");
+	set_obj_cstr(obj->description, object_edit_finalize_description(short_desc));
 }
 
 void consolidate_weapon_hnd(struct obj_data* obj) {
@@ -5581,10 +5474,10 @@ void apply_rename_desc_text(char_data* ch, char_data* mob, EditBrokerPending& pe
 		out_short = pending.rename_short_raw;
 	}
 	if(pending.rename_desc_raw.empty()) {
-		out_desc = said_desc_final(ds, ds);
+		out_desc = object_edit_finalize_description(ds, ds);
 	}
 	else {
-		out_desc = said_desc_final(pending.rename_desc_raw, ds);
+		out_desc = object_edit_finalize_description(pending.rename_desc_raw, ds);
 	}
 	return true;
 }
@@ -5608,7 +5501,8 @@ void show_rename_partial_preview(char_data* ch, char_data* mob,
 		os << "  Short: " << pending.rename_short_raw << "$c0007\n\r";
 	}
 	if(!pending.rename_desc_raw.empty()) {
-		os << "  Description: " << said_desc_final(pending.rename_desc_raw, pending.rename_desc)
+		os << "  Description: "
+		   << object_edit_finalize_description(pending.rename_desc_raw, pending.rename_desc)
 		   << "$c0007\n\r";
 	}
 	send_to_char(os.str().c_str(), ch);

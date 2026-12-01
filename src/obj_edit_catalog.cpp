@@ -146,10 +146,26 @@ static void json_listino_pricing(Json& j, const ObjEditListinoSpec& spec) {
 	const int abs_step = std::abs(spec.step) > 0 ? std::abs(spec.step) : 1;
 	const long raw =
 		spec.positive_unit_raw * static_cast<long>(abs_step) * kObjValueStorageScale;
+	long mxp_w = 0;
+	long mxp_f = 0;
+	mxp_parts_from_xp(raw, mxp_w, mxp_f);
 	j["xp_raw_per_step"] = raw;
-	j["mxp_per_step"] = raw / 1000000L;
-	j["mxp_frac_per_step"] = (raw % 1000000L) / 10000L;
-	j["rune_per_step"] = raw / kObjEditRunePerMegaXp;
+	j["mxp_per_step"] = mxp_w;
+	j["mxp_frac_per_step"] = mxp_f;
+	int rn = 0;
+	int rd = 1;
+	long rune_step = 0;
+	if(portal_listino_affect_rune(spec.location, rn, rd) && rn > 0 && rd > 0 &&
+	   spec.positive_unit_raw > 0) {
+		const double xp_unit =
+			static_cast<double>(spec.positive_unit_raw) *
+			static_cast<double>(kObjValueStorageScale);
+		rune_step = static_cast<long>(std::ceil(
+			static_cast<double>(raw) * static_cast<double>(rn) /
+				(static_cast<double>(rd) * xp_unit) -
+			1e-9));
+	}
+	j["rune_per_step"] = std::max(0L, rune_step);
 	j["unit_raw"] = spec.positive_unit_raw;
 	j["step_abs"] = abs_step;
 }
@@ -480,33 +496,42 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 	const int abs_step = std::abs(spec.step) > 0 ? std::abs(spec.step) : 1;
 
 	/*
-	 * Cap pezzo assoluto (cap_obj): il totale sul pezzo deve restare nel range
-	 * listino [min_total, max_total], non "extra oltre proto". Cosi' un proto
-	 * AC +10 puo' scendere a −40, e un malus INT −3 puo' salire fino a +3.
-	 * Non si puo' peggiorare rispetto al proto (delta dal lato sbagliato).
+	 * Cap pezzo: per AC/spellfail (min_total < 0) il tetto edit e' un extra
+	 * oltre proto (es. AC −40 di delta → proto −5 puo' arrivare a −45).
+	 * Per stats/combat a segno + resta un tetto assoluto max_total, con soft
+	 * combat. Non si puo' peggiorare rispetto al proto.
 	 */
 	if(spec.min_total < 0) {
-		/* Armor/spellfail: pavimento assoluto min_total (es. −40), tetto = proto. */
-		if(target_modifier < spec.min_total || target_modifier > proto_val) {
+		/* Armor/spellfail: pavimento = proto + min_total (extra max |min|). */
+		const int abs_floor = proto_val + spec.min_total;
+		if(target_modifier < abs_floor || target_modifier > proto_val) {
 			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
-				  + std::to_string(spec.min_total) + "…" + std::to_string(proto_val)
-				  + " assoluti, proto " + std::to_string(proto_val) + "; richiesto "
+				  + std::to_string(abs_floor) + "…" + std::to_string(proto_val)
+				  + " = proto " + std::to_string(proto_val) + " + extra "
+				  + std::to_string(spec.min_total) + "; richiesto "
 				  + std::to_string(target_modifier) + ")";
 			return false;
 		}
 	}
 	else {
 		/*
-		 * Stats / combat e altri scalar a segno +: tetto pezzo assoluto max_total
-		 * (es. +3, +2). Soft-max 2× solo per combat (margine broker); i tetti wiz
-		 * effettivi restano in enforce_piece_combat_wiz_caps.
+		 * Stats / combat a segno +: non peggiorare sotto proto; tetto assoluto
+		 * listino max_total (es. stats +3). Combat: soft-max 2× per margine
+		 * broker, e comunque proto+max_total per premi con baseline create alta
+		 * (es. hit-n-dam create +4 puo' salire a +6 = +2 edit). I tetti edit
+		 * effettivi restano in enforce_piece_combat_wiz_caps (delta vs baseline).
 		 */
 		const bool combat = spec.location == APPLY_HITROLL ||
 							spec.location == APPLY_DAMROLL ||
 							spec.location == APPLY_SPELLPOWER ||
 							spec.location == APPLY_HITNDAM ||
 							spec.location == APPLY_HITNSP;
-		const int abs_hi = combat ? (spec.max_total * 2) : spec.max_total;
+		int abs_hi = spec.max_total;
+		if(combat) {
+			const int soft_broker = spec.max_total * 2;
+			const int edit_headroom = proto_val + spec.max_total;
+			abs_hi = std::max(soft_broker, edit_headroom);
+		}
 		const int abs_lo = std::min(proto_val, spec.min_total);
 		if(target_modifier > abs_hi || target_modifier < abs_lo) {
 			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
@@ -626,6 +651,49 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 	return true;
 }
 
+/**
+ * Bitvector -> nomi mud separati da virgola (FIRE, BLUNT, DETECT-INVISIBLE).
+ * Usa solo le tabelle constants (niente label listino IT/EN).
+ */
+[[nodiscard]] static std::string format_portal_bit_names(unsigned long bits,
+														 const char* names[]) {
+	if(!names || bits == 0UL) {
+		return bits == 0UL ? std::string() : std::to_string(bits);
+	}
+	std::string out;
+	for(unsigned long bit = 1UL; bit != 0UL; bit <<= 1) {
+		if((bits & bit) == 0UL) {
+			continue;
+		}
+		char one[MAX_STRING_LENGTH];
+		one[0] = '\0';
+		sprintbit(bit, names, one);
+		std::string token = one;
+		while(!token.empty() &&
+			  (token.back() == ' ' || token.back() == '|' || token.back() == ',')) {
+			token.pop_back();
+		}
+		while(!token.empty() &&
+			  (token.front() == ' ' || token.front() == '|' || token.front() == ',')) {
+			token.erase(token.begin());
+		}
+		if(token.empty()) {
+			token = std::to_string(bit);
+		}
+		if(!out.empty()) {
+			out += ", ";
+		}
+		out += token;
+	}
+	if(out.empty()) {
+		char buf[MAX_STRING_LENGTH];
+		buf[0] = '\0';
+		sprintbit(bits, names, buf);
+		return buf;
+	}
+	return out;
+}
+
 /** Etichetta umana per modifier (bitvector spell/immune, nomi spell, ecc.). */
 [[nodiscard]] static std::string format_portal_affect_modifier(int loc, int mod) {
 	char buf[MAX_STRING_LENGTH];
@@ -634,14 +702,11 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 	case APPLY_M_IMMUNE:
 	case APPLY_IMMUNE:
 	case APPLY_SUSC:
-		sprintbit(static_cast<unsigned long>(mod), immunity_names, buf);
-		return buf;
+		return format_portal_bit_names(static_cast<unsigned long>(mod), immunity_names);
 	case APPLY_SPELL:
-		sprintbit(static_cast<unsigned long>(mod), affected_bits, buf);
-		return buf;
+		return format_portal_bit_names(static_cast<unsigned long>(mod), affected_bits);
 	case APPLY_AFF2:
-		sprintbit(static_cast<unsigned long>(mod), affected_bits2, buf);
-		return buf;
+		return format_portal_bit_names(static_cast<unsigned long>(mod), affected_bits2);
 	case APPLY_WEAPON_SPELL:
 	case APPLY_EAT_SPELL:
 		if(mod >= 1 && spells[mod - 1] && *spells[mod - 1] && *spells[mod - 1] != '\n') {
@@ -691,6 +756,7 @@ Json object_affect_slots_json(const struct obj_data* obj) {
 			if(loc > APPLY_NONE) {
 				char buf[MAX_STRING_LENGTH];
 				sprinttype(loc, apply_types, buf);
+				/* apply_types: RESISTANCE / IMMUNITY / SPELL AFFECT … */
 				s["location_name"] = buf;
 			}
 			s["modifier"] = mod;
@@ -1458,19 +1524,19 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		long mxp;
 		long rune;
 	} listino_resists[] = {
-		/* Resistenze Spells */
-		{IMM_ACID, "acid", "Res. Acid", 75, 90},
-		{IMM_ELEC, "elec", "Res. Electricity", 150, 180},
-		{IMM_FIRE, "fire", "Res. Fire", 100, 120},
-		{IMM_COLD, "cold", "Res. Cold", 75, 90},
-		{IMM_ENERGY, "energy", "Res. Energy", 150, 180},
-		{IMM_DRAIN, "drain", "Res. Drain", 30, 35},
-		{IMM_HOLD, "hold", "Res. Hold", 75, 90},
-		{IMM_POISON, "poison", "Res. Poison", 30, 35},
-		/* Resistenze ai Fisici */
-		{IMM_SLASH, "slash", "Res. Slash", 150, 200},
-		{IMM_PIERCE, "pierce", "Res. Pierce", 150, 200},
-		{IMM_BLUNT, "blunt", "Res. Blunt", 300, 400},
+		/* Spell resistances */
+		{IMM_ACID, "acid", "Acid Resistance", 75, 90},
+		{IMM_ELEC, "elec", "Electricity Resistance", 150, 180},
+		{IMM_FIRE, "fire", "Fire Resistance", 100, 120},
+		{IMM_COLD, "cold", "Cold Resistance", 75, 90},
+		{IMM_ENERGY, "energy", "Energy Resistance", 150, 180},
+		{IMM_DRAIN, "drain", "Drain Resistance", 30, 35},
+		{IMM_HOLD, "hold", "Hold Resistance", 75, 90},
+		{IMM_POISON, "poison", "Poison Resistance", 30, 35},
+		/* Physical resistances */
+		{IMM_SLASH, "slash", "Slash Resistance", 150, 200},
+		{IMM_PIERCE, "pierce", "Pierce Resistance", 150, 200},
+		{IMM_BLUNT, "blunt", "Blunt Resistance", 300, 400},
 	};
 	for(const auto& r : listino_resists) {
 		if(!edit_system_resistance_enabled(r.bit)) {
@@ -1508,9 +1574,9 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		long mxp;
 		long rune;
 	} listino_immunities[] = {
-		{IMM_DRAIN, "drain", "Imm. Drain", 100, 100},
-		{IMM_CHARM, "charm", "Imm. Charm", 60, 60},
-		{IMM_POISON, "poison", "Imm. Poison", 100, 100},
+		{IMM_DRAIN, "drain", "Drain Immunity", 100, 100},
+		{IMM_CHARM, "charm", "Charm Immunity", 60, 60},
+		{IMM_POISON, "poison", "Poison Immunity", 100, 100},
 	};
 	for(const auto& r : listino_immunities) {
 		const int bits = object_m_immune_current_bits(obj);
@@ -1600,7 +1666,13 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["can_edit"] = !is_artifact;
 		j["can_remove"] = false;
 		j["xp_raw"] = art_xp;
-		j["mxp"] = art_xp / 1000000L;
+		{
+			long mxp_w = 0;
+			long mxp_f = 0;
+			mxp_parts_from_xp(art_xp, mxp_w, mxp_f);
+			j["mxp"] = mxp_w;
+			j["mxp_frac"] = mxp_f;
+		}
 		j["waive_artifact_fee"] = waive ? 1 : 0;
 		/* Max rune alternative (slider), non un costo extra obbligatorio. */
 		const int art_runes =
@@ -1664,7 +1736,13 @@ static void catalog_apply_listino_bit_prices(Json& j, int location, unsigned lon
 										  static_cast<double>(kObjValueStorageScale));
 	const long xp = static_cast<long>(
 		std::llround(static_cast<double>(spec.positive_unit_raw) * scale));
-	j["mxp_per_step"] = xp / 1000000L;
+	{
+		long mxp_w = 0;
+		long mxp_f = 0;
+		mxp_parts_from_xp(xp, mxp_w, mxp_f);
+		j["mxp_per_step"] = mxp_w;
+		j["mxp_frac_per_step"] = mxp_f;
+	}
 	int rn = 0;
 	int rd = 1;
 	if(portal_listino_affect_rune_bit(location, bit, rn, rd) && rn > 0 && rd > 0) {

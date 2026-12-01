@@ -46,6 +46,15 @@ inline constexpr int kObjEditMaxSpellfailEditableTotal = 100;
 inline constexpr long kObjEditRunePerMegaXp = 1000000L;
 /** Conversione MXP -> rune nel portale (1 MXP listino = 1e6 XP raw). */
 inline constexpr long kEditPoolPqPerMegaXp = 1000000L;
+/**
+ * Parti MXP da XP raw, senza arrotondare:
+ * mega = milioni interi, frac = resto XP (0..999999), es. 16875000 → 16 + 875000.
+ */
+inline void mxp_parts_from_xp(long long xp_raw, long& mega, long& frac) noexcept {
+	const long long xp = xp_raw < 0 ? 0LL : xp_raw;
+	mega = static_cast<long>(xp / 1000000LL);
+	frac = static_cast<long>(xp % 1000000LL);
+}
 /** Max lunghezza campi testo oggetto (VARCHAR inventorio/istanza). */
 inline constexpr int kObjEditTextNameMax = 128;
 inline constexpr int kObjEditTextShortMax = 128;

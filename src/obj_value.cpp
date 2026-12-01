@@ -1032,6 +1032,24 @@ ObjEditAnalysis AnalyzeObjEdit(struct obj_data* obj) {
 	return report;
 }
 
+long ApplyListinoXpClassSplit(long xp_total, int n_classes) noexcept {
+	const auto& rules = edit_listino_rules_cache();
+	const int n = std::max(1, n_classes);
+	if(!rules.xp_split_by_classes || n <= 1 || xp_total <= 0) {
+		return std::max(0L, xp_total);
+	}
+	return std::max(0L, xp_total / static_cast<long>(n));
+}
+
+long ListinoXpTotalFromPay(long xp_pay, int n_classes) noexcept {
+	const auto& rules = edit_listino_rules_cache();
+	const int n = std::max(1, n_classes);
+	if(!rules.xp_split_by_classes || n <= 1 || xp_pay <= 0) {
+		return std::max(0L, xp_pay);
+	}
+	return std::max(0L, xp_pay * static_cast<long>(n));
+}
+
 long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mod,
 								bool apply_malus_tariff, bool pending_artifact) {
 	if(obj == nullptr || location == APPLY_NONE || location == APPLY_SKIP ||
