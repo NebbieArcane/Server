@@ -82,9 +82,30 @@ static const char* ObjApplyTypeName(int location) {
 	return "UNKNOWN";
 }
 
+/** Bit mutuamente esclusivi: solo i livelli +1..+4 delle tabelle immunity. */
+static unsigned long ObjApplyBitExclusive(int location) {
+	if(location == APPLY_IMMUNE || location == APPLY_SUSC || location == APPLY_M_IMMUNE) {
+		return EditorImmunityLevelMask();
+	}
+	return 0UL;
+}
+
+/** Modificatore leggibile: nomi dei bit per gli apply a bitmask, "nessuno" se 0. */
+static std::string ObjApplyModText(int location, long mod) {
+	if(ApplyModifierBitNames(location) != nullptr) {
+		return (mod == 0) ? std::string("nessuno") : FormatApplyModifierText(location, mod);
+	}
+	return std::to_string(mod);
+}
+
 static void FormatObjAffectSummary(char* buf, std::size_t buflen, int location, int modifier) {
 	if(location == APPLY_NONE && modifier == 0) {
 		std::snprintf(buf, buflen, "NONE");
+		return;
+	}
+	if(ApplyModifierBitNames(location) != nullptr) {
+		std::snprintf(buf, buflen, "%s %s", ObjApplyTypeName(location),
+					  ObjApplyModText(location, modifier).c_str());
 		return;
 	}
 	if(modifier >= 0) {
@@ -95,9 +116,38 @@ static void FormatObjAffectSummary(char* buf, std::size_t buflen, int location, 
 	}
 }
 
+static const char* kBitMenuNote =
+	"Numero = attiva/disattiva il bit. Invio a vuoto = conferma.\n\r";
+static const char* kBitMenuNoteExclusive =
+	"Numero = attiva/disattiva il bit. Invio a vuoto = conferma.\n\r"
+	"I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r";
+
+/** Mostra il menu a bit del modificatore dell'affect (nessun nuovo stato CON_*). */
+static void ObjShowAffectBitMenu(struct char_data* ch, int affect, int location, int modifier) {
+	const char** names = ApplyModifierBitNames(location);
+	if(names == nullptr) {
+		return;
+	}
+	char title[128];
+	std::snprintf(title, sizeof(title), "Affect #%d %s - bit:", affect,
+				  ObjApplyTypeName(location));
+	EditorShowBitMenu(ch, title, static_cast<unsigned long>(static_cast<unsigned>(modifier)),
+					  names,
+					  ObjApplyBitExclusive(location) != 0UL ? kBitMenuNoteExclusive
+															: kBitMenuNote);
+}
+
+static void ObjSendAffectBitPrompt(struct char_data* ch, int affect, int location) {
+	char prompt[256];
+	std::snprintf(prompt, sizeof(prompt),
+				  "\n\rAffect #%d %s - Numero per attivare/disattivare, invio per confermare: ",
+				  affect, ObjApplyTypeName(location));
+	EditorPrompt(ch, prompt);
+}
+
 static void SendObjAffectSlotList(struct char_data* ch) {
-	char line[128];
-	char summary[64];
+	char line[320];
+	char summary[256];
 	struct obj_data* obj = ch->specials.objedit;
 	for(int i = 0; i < MAX_OBJ_AFFECT; i++) {
 		FormatObjAffectSummary(summary, sizeof(summary),
@@ -286,6 +336,12 @@ static const char* ObjLookupTypeName(int type, const char** names) {
 static void FormatObjValueDecoded(char* buf, std::size_t buflen, int type_flag, int idx, int value) {
 	buf[0] = '\0';
 	const char* name = nullptr;
+	if(const char** bit_names = ObjValueBitNames(type_flag, idx)) {
+		if(value != 0) {
+			std::snprintf(buf, buflen, " (%s)", FormatBitNamesFromMod(value, bit_names).c_str());
+		}
+		return;
+	}
 	if(type_flag == ITEM_WEAPON && idx == 3) {
 		name = ObjLookupTypeName(value, aszWeaponType);
 	}
@@ -307,6 +363,22 @@ static void FormatObjValueDecoded(char* buf, std::size_t buflen, int type_flag, 
 }
 
 
+
+/** Menu a bit per i value-flag (trap, lock, liquid). */
+static void ObjShowValueBitMenu(struct char_data* ch, int type_flag, int idx) {
+	const char** names = ObjValueBitNames(type_flag, idx);
+	if(names == nullptr) {
+		return;
+	}
+	char title[160];
+	std::snprintf(title, sizeof(title), "Object value #%d (%s):", idx + 1,
+				  ObjValueLabel(type_flag, idx));
+	EditorShowBitMenu(ch, title,
+					  static_cast<unsigned long>(
+						  static_cast<unsigned>(ch->specials.objedit->obj_flags.value[idx])),
+					  names, kBitMenuNote);
+	EditorPrompt(ch, "--> ");
+}
 
 const char* obj_edit_menu = "    1) Name                    2) Short description\n\r"
 							"    3) Description             4) Type\n\r"
@@ -772,20 +844,21 @@ std::string ObjEditSessionDiff(const ObjEditSnapshot& snap, const struct obj_dat
 	for(const auto& [loc, mod] : now) {
 		const auto it = before.find(loc);
 		if(it == before.end()) {
-			std::snprintf(buf, sizeof(buf), "  + %s by %ld (aggiunto)\n\r",
-						  ObjApplyTypeName(loc), mod);
+			std::snprintf(buf, sizeof(buf), "  + %s by %s (aggiunto)\n\r",
+						  ObjApplyTypeName(loc), ObjApplyModText(loc, mod).c_str());
 			out += buf;
 		}
 		else if(it->second != mod) {
-			std::snprintf(buf, sizeof(buf), "  %s %ld -> %ld\n\r", ObjApplyTypeName(loc),
-						  it->second, mod);
+			std::snprintf(buf, sizeof(buf), "  %s %s -> %s\n\r", ObjApplyTypeName(loc),
+						  ObjApplyModText(loc, it->second).c_str(),
+						  ObjApplyModText(loc, mod).c_str());
 			out += buf;
 		}
 	}
 	for(const auto& [loc, mod] : before) {
 		if(now.find(loc) == now.end()) {
-			std::snprintf(buf, sizeof(buf), "  - %s by %ld (rimosso)\n\r",
-						  ObjApplyTypeName(loc), mod);
+			std::snprintf(buf, sizeof(buf), "  - %s by %s (rimosso)\n\r",
+						  ObjApplyTypeName(loc), ObjApplyModText(loc, mod).c_str());
 			out += buf;
 		}
 	}
@@ -1845,8 +1918,8 @@ void ChangeObjAffects(struct char_data* ch, const char* arg, int type) {
 
 void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 	int update,affect = 1, row = 0, i, a = 0, column = 0;
-	unsigned check;
 	char buf[1024];
+	bool bit_mode = false;
 
 	switch(ch->specials.oedit) {
 	case CHANGE_OBJ_AFFECT1:
@@ -1919,68 +1992,14 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				break;
 
 			case APPLY_AFF2:
-				send_to_char("\n\rNote: Modifier should be ADDED together from this "
-								"list of affection flags 2.\n\r", ch);
-				if(ch->term == VT100)
-				{
-					row = 0;
-					for(i = 0; *affected_bits2[i] != '\n'; i++)
-					{
-						EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-						if(i & 1)
-						{
-							row++;
-						}
-						check = static_cast<int>(immunity_bit_at(i));
-						sprintf(buf, "%-10u : %s", check, affected_bits2[i]);
-						send_to_char(buf, ch);
-					}
-					send_to_char("\n\r\n\r", ch);
-				}
-				else
-				{
-					string sb;
-					boost::format fmt ("    %-10u : %s");
-					char buf2[255];
-					int x = 0, column = 0;
-
-					send_to_char("\n\r", ch);
-
-					for(i = 0; *affected_bits2[i] != '\n'; i++)
-					{
-						check = 1;
-						snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-						strcat(buf2, "s%-10u : %s\n\r");
-						boost::format fmt2 (buf2);
-
-						if(i > 0)
-						{
-							for(a = 1; a <= i; a++)
-							{
-								check *= 2;
-							}
-						}
-
-						if(column & 1)
-						{
-							fmt2 % "" % check % affected_bits2[i];
-							sb.append(fmt2.str().c_str());
-							column += 1;
-						}
-						else
-						{
-							fmt % check % affected_bits2[i];
-							sb.append(fmt.str().c_str());
-							x = strlen(fmt.str().c_str());
-							column += 1;
-						}
-
-						fmt.clear();
-						fmt2.clear();
-					}
-					page_string(ch->desc, sb.c_str(), true);
-					send_to_char("\n\r\n\r", ch);
-				}
+			case APPLY_IMMUNE:
+			case APPLY_SUSC:
+			case APPLY_M_IMMUNE:
+			case APPLY_SPELL:
+			case APPLY_ALIGN_SLAYER:
+				bit_mode = true;
+				ObjShowAffectBitMenu(ch, affect, update,
+									 ch->specials.objedit->affected[affect-1].modifier);
 				break;
 
 			case APPLY_STR:
@@ -2028,124 +2047,6 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 							 ch);
 			break;
 
-			case APPLY_IMMUNE:
-			case APPLY_SUSC:
-			case APPLY_M_IMMUNE:
-				send_to_char("\n\rNote: Modifier should be ADDED together from this list of immunity flags.\n\r",ch);
-				if(ch->term == VT100)
-				{
-					row = 0;
-					for(i = 0; i < immunity_flag_count(); i++)
-					{
-						EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-						if(i & 1)
-						{
-							row++;
-						}
-						check = static_cast<int>(immunity_bit_at(i));
-						sprintf(buf, "%-6u :   %s", check, immunity_names[i]);
-						send_to_char(buf, ch);
-					}
-					EditorGoto(ch, 20, 1);
-				}
-				else
-				{
-					string sb;
-					boost::format fmt ("    %-6u : %s");
-					char buf2[255];
-					int x = 0;
-
-					for(i = 0; i < immunity_flag_count(); i++)
-					{
-						check = static_cast<int>(immunity_bit_at(i));
-						snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-						strcat(buf2, "s%-6u : %s\n\r");
-						boost::format fmt2 (buf2);
-
-						if(i & 1)
-						{
-							fmt2 % "" % check % immunity_names[i];
-							sb.append(fmt2.str().c_str());
-						}
-						else
-						{
-							fmt % check % immunity_names[i];
-							sb.append(fmt.str().c_str());
-							x = strlen(fmt.str().c_str());
-						}
-
-						fmt.clear();
-						fmt2.clear();
-					}
-					sb.append("\n\r");
-					page_string(ch->desc, sb.c_str(), true);
-				}
-				break;
-
-			case APPLY_SPELL:
-				send_to_char("\n\rNote: Modifier should be ADDED together from this list of affection flags.\n\r",ch);
-				if(ch->term == VT100)
-				{
-					row = 0;
-					for(i = 0; *affected_bits[i] != '\n'; i++)
-					{
-						EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-						if(i & 1)
-						{
-							row++;
-						}
-						check = static_cast<int>(immunity_bit_at(i));
-						sprintf(buf, "%-10u : %s", check, affected_bits2[i]);
-						send_to_char(buf, ch);
-					}
-					send_to_char("\n\r\n\r", ch);
-				}
-				else
-				{
-					string sb;
-					boost::format fmt ("    %-10u : %s");
-					char buf2[255];
-					int x = 0, column = 0;
-
-					send_to_char("\n\r", ch);
-
-					for(i = 0; *affected_bits[i] != '\n'; i++)
-					{
-						check = 1;
-						snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-						strcat(buf2, "s%-10u : %s\n\r");
-						boost::format fmt2 (buf2);
-
-						if(i > 0)
-						{
-							for(a = 1; a <= i; a++)
-							{
-								check *= 2;
-							}
-						}
-
-						if(column & 1)
-						{
-							fmt2 % "" % check % affected_bits[i];
-							sb.append(fmt2.str().c_str());
-							column += 1;
-						}
-						else
-						{
-							fmt % check % affected_bits[i];
-							sb.append(fmt.str().c_str());
-							x = strlen(fmt.str().c_str());
-							column += 1;
-						}
-
-						fmt.clear();
-						fmt2.clear();
-					}
-					page_string(ch->desc, sb.c_str(), true);
-					send_to_char("\n\r\n\r", ch);
-				}
-				break;
-
 			case APPLY_WEAPON_SPELL:
 			case APPLY_EAT_SPELL:
 				send_to_char("\n\rNote: Modifier will be a spell # which you can get from the allspells.\n\r",ch);
@@ -2177,11 +2078,6 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				send_to_char("\n\rNote: Modifier is the race number (see help races)\n\r", ch);
 				break;
 
-			case APPLY_ALIGN_SLAYER:
-				send_to_char("\n\rNote: Modifier should be ADDED together from this list of align flags.\n\r",ch);
-				send_to_char("\n\r 1 = GOOD  2 = NEUTRAL  4 = EVIL\n\r.", ch);
-				break;
-
 			case APPLY_MANA_REGEN:
 			case APPLY_HIT_REGEN:
 			case APPLY_MOVE_REGEN:
@@ -2195,7 +2091,10 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				break;
 		}
 
-		{
+		if(bit_mode) {
+			ObjSendAffectBitPrompt(ch, affect, update);
+		}
+		else {
 			char prompt[256];
 			std::snprintf(prompt, sizeof(prompt),
 						  "\n\r\n\rAffect #%d %s - Enter new Modifier (return for 0): ",
@@ -2302,8 +2201,8 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 
 
 	{
-		char prompt[256];
-		char current[64];
+		char prompt[384];
+		char current[256];
 		FormatObjAffectSummary(current, sizeof(current),
 							   ch->specials.objedit->affected[affect - 1].location,
 							   ch->specials.objedit->affected[affect - 1].modifier);
@@ -2339,6 +2238,40 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 
 	if(type == ENTER_CHECK) {
 		return;
+	}
+
+	{
+		const int bit_loc = ch->specials.objedit->affected[affect-1].location;
+		const char** bit_names = ApplyModifierBitNames(bit_loc);
+		if(bit_names != nullptr) {
+			/* Invio a vuoto: conferma il valore gia' costruito coi toggle. */
+			if(!*arg || *arg == '\n') {
+				ch->specials.oedit = CHANGE_OBJ_AFFECTS;
+				ChangeObjAffects(ch, "", ENTER_CHECK);
+				return;
+			}
+			const unsigned long bit = EditorBitFromArg(arg, EditorCountNames(bit_names));
+			if(bit == 0UL) {
+				send_to_char("\n\rNumero non valido.\n\r", ch);
+			}
+			else {
+				const unsigned long cur = static_cast<unsigned long>(
+					static_cast<unsigned>(ch->specials.objedit->affected[affect-1].modifier));
+				const int next = static_cast<int>(static_cast<unsigned>(
+					EditorToggleBit(cur, bit, ObjApplyBitExclusive(bit_loc))));
+				std::string err;
+				if(!edit_listino_accept_obj_mod(ch->specials.objedit, affect - 1, next, err)) {
+					send_to_char(err.c_str(), ch);
+				}
+				else {
+					ch->specials.objedit->affected[affect-1].modifier = next;
+				}
+			}
+			ObjShowAffectBitMenu(ch, affect, bit_loc,
+								 ch->specials.objedit->affected[affect-1].modifier);
+			ObjSendAffectBitPrompt(ch, affect, bit_loc);
+			return;
+		}
 	}
 
 	update = atoi(arg);
@@ -2481,6 +2414,35 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 	case CHANGE_OBJ_VALUE4:
 		value = 3;
 		break;
+	}
+
+	{
+		const char** value_bit_names =
+			ObjValueBitNames(ch->specials.objedit->obj_flags.type_flag, value);
+		if(value_bit_names != nullptr) {
+			if(type == ENTER_CHECK) {
+				ObjShowValueBitMenu(ch, ch->specials.objedit->obj_flags.type_flag, value);
+				return;
+			}
+			/* Invio a vuoto: conferma e torna alla lista dei value. */
+			if(!*arg || *arg == '\n') {
+				ch->specials.oedit = CHANGE_OBJ_VALUES;
+				ChangeObjValues(ch, "", ENTER_CHECK);
+				return;
+			}
+			const unsigned long bit = EditorBitFromArg(arg, EditorCountNames(value_bit_names));
+			if(bit == 0UL) {
+				send_to_char("\n\rNumero non valido.\n\r", ch);
+			}
+			else {
+				const unsigned long cur = static_cast<unsigned long>(
+					static_cast<unsigned>(ch->specials.objedit->obj_flags.value[value]));
+				ch->specials.objedit->obj_flags.value[value] = static_cast<int>(
+					static_cast<unsigned>(EditorToggleBit(cur, bit, 0UL)));
+			}
+			ObjShowValueBitMenu(ch, ch->specials.objedit->obj_flags.type_flag, value);
+			return;
+		}
 	}
 
 	if(type != ENTER_CHECK) {

@@ -1526,17 +1526,17 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 	} listino_resists[] = {
 		/* Spell resistances */
 		{IMM_ACID, "acid", "Acid Resistance", 75, 90},
-		{IMM_ELEC, "elec", "Electricity Resistance", 150, 180},
+		{IMM_ELEC, "elec", "Lightning Resistance", 150, 180},
 		{IMM_FIRE, "fire", "Fire Resistance", 100, 120},
 		{IMM_COLD, "cold", "Cold Resistance", 75, 90},
-		{IMM_ENERGY, "energy", "Energy Resistance", 150, 180},
-		{IMM_DRAIN, "drain", "Drain Resistance", 30, 35},
+		{IMM_ENERGY, "energy", "Force Resistance", 150, 180},
+		{IMM_DRAIN, "drain", "Necrotic Resistance", 30, 35},
 		{IMM_HOLD, "hold", "Hold Resistance", 75, 90},
 		{IMM_POISON, "poison", "Poison Resistance", 30, 35},
 		/* Physical resistances */
-		{IMM_SLASH, "slash", "Slash Resistance", 150, 200},
-		{IMM_PIERCE, "pierce", "Pierce Resistance", 150, 200},
-		{IMM_BLUNT, "blunt", "Blunt Resistance", 300, 400},
+		{IMM_SLASH, "slash", "Slashing Resistance", 150, 200},
+		{IMM_PIERCE, "pierce", "Piercing Resistance", 150, 200},
+		{IMM_BLUNT, "blunt", "Bludgeoning Resistance", 300, 400},
 	};
 	for(const auto& r : listino_resists) {
 		if(!edit_system_resistance_enabled(r.bit)) {
@@ -1574,7 +1574,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		long mxp;
 		long rune;
 	} listino_immunities[] = {
-		{IMM_DRAIN, "drain", "Drain Immunity", 100, 100},
+		{IMM_DRAIN, "drain", "Necrotic Immunity", 100, 100},
 		{IMM_CHARM, "charm", "Charm Immunity", 60, 60},
 		{IMM_POISON, "poison", "Poison Immunity", 100, 100},
 	};

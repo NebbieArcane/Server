@@ -142,5 +142,22 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 [[nodiscard]] ExpValue ScaleObjExpValue(const ExpValue& raw,
 										long scale = kObjValueStorageScale) noexcept;
 
+/** Tabella nomi se l'apply ha come modificatore una bitmask, altrimenti nullptr.
+ *  Vale per APPLY_IMMUNE / SUSC / M_IMMUNE, SPELL, AFF2, ALIGN_SLAYER. */
+[[nodiscard]] const char** ApplyModifierBitNames(int location);
+/** Tabella nomi se value[idx] e' una bitmask (trap trigger, container lock,
+ *  drinkcon liquid), altrimenti nullptr. */
+[[nodiscard]] const char** ObjValueBitNames(int type_flag, int idx);
+/** Etichetta breve per quei value a bit ("trigger flags", "lock flags", ...). */
+[[nodiscard]] const char* ObjValueBitLabel(int type_flag, int idx);
+/** Nomi dei bit del modifier; "NOBITS" se il valore e' 0. */
+[[nodiscard]] std::string FormatBitNamesFromMod(long mod, const char** names);
+/** Nomi dei bit per un apply a bitmask, oppure il numero in decimale. */
+[[nodiscard]] std::string FormatApplyModifierText(int location, long mod);
+/** Interpreta un modifier/value con segno come bitmask. */
+[[nodiscard]] inline unsigned long AffectModAsBits(long mod) noexcept {
+	return static_cast<unsigned long>(static_cast<unsigned>(mod));
+}
+
 } // namespace Alarmud
 #endif // __OBJ_VALUE_HPP

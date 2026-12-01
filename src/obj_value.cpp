@@ -478,6 +478,95 @@ void AppendLine(std::ostringstream& out, const std::string& line) {
 	out << "  " << line << "\n\r";
 }
 
+} // namespace (fine anonimo: helper pubblici dichiarati in obj_value.hpp)
+
+/* Tabelle nomi uniche per apply/value a bitmask (oedit, ostat, vs-proto). */
+static const char* kAlignSlayerBits[] = {"Good", "Neutral", "Evil", "\n"};
+static const char* kTrapTriggerBits[] = {
+	"On movement", "On get or put", "Hits whole room", "North", "East",
+	"South", "West", "Up", "Down", "\n"
+};
+static const char* kContainerLockBits[] = {"Closeable", "Pickproof", "Closed", "Locked", "\n"};
+static const char* kLiquidFlagBits[] = {"Poisoned", "Endless", "\n"};
+
+const char** ApplyModifierBitNames(int location) {
+	switch(location) {
+	case APPLY_IMMUNE:
+	case APPLY_SUSC:
+	case APPLY_M_IMMUNE:
+		return immunity_names;
+	case APPLY_SPELL:
+		return affected_bits;
+	case APPLY_AFF2:
+		return affected_bits2;
+	case APPLY_ALIGN_SLAYER:
+		return kAlignSlayerBits;
+	default:
+		return nullptr;
+	}
+}
+
+const char** ObjValueBitNames(int type_flag, int idx) {
+	if(type_flag == ITEM_TRAP && idx == 0) {
+		return kTrapTriggerBits;
+	}
+	if(type_flag == ITEM_CONTAINER && idx == 1) {
+		return kContainerLockBits;
+	}
+	if(type_flag == ITEM_DRINKCON && idx == 3) {
+		return kLiquidFlagBits;
+	}
+	return nullptr;
+}
+
+const char* ObjValueBitLabel(int type_flag, int idx) {
+	if(type_flag == ITEM_TRAP && idx == 0) {
+		return "trigger flags";
+	}
+	if(type_flag == ITEM_CONTAINER && idx == 1) {
+		return "lock flags";
+	}
+	if(type_flag == ITEM_DRINKCON && idx == 3) {
+		return "liquid flags";
+	}
+	return "";
+}
+
+std::string FormatBitNamesFromMod(long mod, const char** names) {
+	if(names == nullptr) {
+		return "NOBITS";
+	}
+	return format_bit_names(AffectModAsBits(mod), names);
+}
+
+std::string FormatApplyModifierText(int location, long mod) {
+	const char** names = ApplyModifierBitNames(location);
+	if(names != nullptr) {
+		return FormatBitNamesFromMod(mod, names);
+	}
+	return std::to_string(mod);
+}
+
+namespace {
+
+/** +/− sui singoli bit vs prototipo, etichetta [delta] (nessuno split trasferimento). */
+void AppendAffectBitDeltaLines(std::ostringstream& out, int loc, unsigned long now,
+							   unsigned long before) {
+	const char** names = ApplyModifierBitNames(loc);
+	if(names == nullptr) {
+		return;
+	}
+	const unsigned long added = now & ~before;
+	const unsigned long removed = before & ~now;
+	const std::string type = TypeName(loc, apply_types);
+	if(added != 0) {
+		AppendLine(out, "+ " + type + " " + format_bit_names(added, names) + " [delta]");
+	}
+	if(removed != 0) {
+		AppendLine(out, "- " + type + " " + format_bit_names(removed, names) + " [delta]");
+	}
+}
+
 void AppendFlagDelta(std::ostringstream& out, unsigned long edited, unsigned long original,
 					 const char* names[], const char* label) {
 	const unsigned long added = edited & ~original;
@@ -602,13 +691,21 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	auto ib = b.begin();
 	while(ia != a.end() || ib != b.end()) {
 		if(ib == b.end() || (ia != a.end() && ia->first < ib->first)) {
-			if(!IsCombatChannelApply(ia->first)) {
+			if(ApplyModifierBitNames(ia->first) != nullptr) {
+				/* Solo sull'edit: tutti i bit sono aggiunte vs proto. */
+				AppendAffectBitDeltaLines(out, ia->first, AffectModAsBits(ia->second), 0UL);
+			}
+			else if(!IsCombatChannelApply(ia->first)) {
 				AppendAffectDeltaLines(out, ia->first, ia->second, iid);
 			}
 			++ia;
 		}
 		else if(ia == a.end() || (ib != b.end() && ib->first < ia->first)) {
-			if(!IsCombatChannelApply(ib->first)) {
+			if(ApplyModifierBitNames(ib->first) != nullptr) {
+				/* Presente solo sul proto: tutti i bit sono rimossi. */
+				AppendAffectBitDeltaLines(out, ib->first, 0UL, AffectModAsBits(ib->second));
+			}
+			else if(!IsCombatChannelApply(ib->first)) {
 				/* Presente solo sul proto: rimosso dall'edit (sempre delta wiz). */
 				AppendLine(out, "- " + TypeName(ib->first, apply_types) + " by " +
 									std::to_string(ib->second) + " [delta]");
@@ -616,7 +713,11 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 			++ib;
 		}
 		else {
-			if(!IsCombatChannelApply(ia->first)) {
+			if(ApplyModifierBitNames(ia->first) != nullptr) {
+				AppendAffectBitDeltaLines(out, ia->first, AffectModAsBits(ia->second),
+										  AffectModAsBits(ib->second));
+			}
+			else if(!IsCombatChannelApply(ia->first)) {
 				const long delta = ia->second - ib->second;
 				AppendAffectDeltaLines(out, ia->first, delta, iid);
 			}
@@ -707,7 +808,34 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 							std::to_string(edited->obj_flags.weight));
 	}
 	for(int v = 0; v < 4; ++v) {
-		if(edited->obj_flags.value[v] != original->obj_flags.value[v]) {
+		if(edited->obj_flags.value[v] == original->obj_flags.value[v]) {
+			continue;
+		}
+		const char** names =
+			ObjValueBitNames(edited->obj_flags.type_flag, v);
+		if(names == nullptr &&
+		   original->obj_flags.type_flag != edited->obj_flags.type_flag) {
+			names = ObjValueBitNames(original->obj_flags.type_flag, v);
+		}
+		if(names != nullptr) {
+			const unsigned long now = AffectModAsBits(edited->obj_flags.value[v]);
+			const unsigned long before = AffectModAsBits(original->obj_flags.value[v]);
+			const unsigned long added = now & ~before;
+			const unsigned long removed = before & ~now;
+			const char* label = ObjValueBitLabel(edited->obj_flags.type_flag, v);
+			if(label[0] == '\0') {
+				label = ObjValueBitLabel(original->obj_flags.type_flag, v);
+			}
+			const std::string prefix = std::string("value[") + std::to_string(v) + "] " +
+									   label;
+			if(added != 0) {
+				AppendLine(out, "+ " + prefix + ": " + format_bit_names(added, names));
+			}
+			if(removed != 0) {
+				AppendLine(out, "- " + prefix + ": " + format_bit_names(removed, names));
+			}
+		}
+		else {
 			AppendLine(out, "value[" + std::to_string(v) + "]: " +
 								std::to_string(original->obj_flags.value[v]) + " -> " +
 								std::to_string(edited->obj_flags.value[v]));

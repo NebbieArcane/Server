@@ -23,6 +23,21 @@ void EditorPadToColumn(struct char_data* ch, int already, int column);
 /** Append a padded two-column line (left width, then right) ending with \\n\\r.
  *  If right is null or empty, appends only the left column. */
 void EditorAppendTwoColumns(std::string& out, const char* left, const char* right, int left_width = 45);
+/** Maschera dei livelli di immunita' +1..+4 (IMM_PLUS1|..|IMM_PLUS4): si
+ *  escludono a vicenda (chi e' immune a +3 lo e' gia' a +2 e +1). */
+unsigned long EditorImmunityLevelMask();
+/** Numero di voci di una tabella nomi terminata da "\n". */
+int EditorCountNames(const char* const* names);
+/** Da "3" al bit 1UL<<2, se 1 <= n <= count; altrimenti 0. */
+unsigned long EditorBitFromArg(const char* arg, int count);
+/** Accende/spegne bit. Se bit e' nella exclusive_mask e lo si accende, gli
+ *  altri bit della maschera vengono spenti. Il valore salvato resta la bitmask. */
+unsigned long EditorToggleBit(unsigned long bits, unsigned long bit,
+							  unsigned long exclusive_mask = 0UL);
+/** Menu a due colonne "N [X] nome" (VT100 e lineare, come gli altri menu).
+ *  title senza newline; footer facoltativo (con \n\r finali). */
+void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bits,
+					   const char* const* names, const char* footer = nullptr);
 /** Send an editor prompt. VT100: message only (byte-identical). Linear mode:
  *  strip leading newlines/CRs (they only space text after a VT100 home-clear),
  *  then append a newline if the message does not already end with one, so

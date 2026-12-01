@@ -5,6 +5,7 @@
 /***************************  System  include ************************************/
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <initializer_list>
 #include <string>
@@ -70,6 +71,95 @@ void EditorAppendTwoColumns(std::string& out, const char* left, const char* righ
 	out.append(static_cast<std::size_t>(pad), ' ');
 	out.append(right);
 	out.append("\n\r");
+}
+
+
+unsigned long EditorImmunityLevelMask() {
+	return static_cast<unsigned long>(IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4);
+}
+
+int EditorCountNames(const char* const* names) {
+	int n = 0;
+	if(names == nullptr) {
+		return 0;
+	}
+	while(names[n] != nullptr && names[n][0] != '\n') {
+		++n;
+	}
+	return n;
+}
+
+unsigned long EditorBitFromArg(const char* arg, int count) {
+	if(arg == nullptr) {
+		return 0UL;
+	}
+	const int n = std::atoi(arg);
+	if(n < 1 || n > count || n > 32) {
+		return 0UL;
+	}
+	return 1UL << (n - 1);
+}
+
+unsigned long EditorToggleBit(unsigned long bits, unsigned long bit,
+							  unsigned long exclusive_mask) {
+	if((bits & bit) != 0UL) {
+		return bits & ~bit;
+	}
+	if((bit & exclusive_mask) != 0UL) {
+		bits &= ~exclusive_mask;
+	}
+	return bits | bit;
+}
+
+void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bits,
+					   const char* const* names, const char* footer) {
+	if(ch == nullptr || names == nullptr) {
+		return;
+	}
+	const int count = EditorCountNames(names);
+	const char* t = (title != nullptr) ? title : "";
+	char buf[256];
+
+	if(ch->term == VT100) {
+		EditorClear(ch);
+		send_to_char(t, ch);
+		int row = 0;
+		for(int i = 0; i < count; i++) {
+			EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
+			if(i & 1) {
+				row++;
+			}
+			std::snprintf(buf, sizeof(buf), "%-2d [%s] %s", i + 1,
+						  ((bits & (1UL << i)) ? "X" : " "), names[i]);
+			send_to_char(buf, ch);
+		}
+		EditorGoto(ch, std::max(20, 4 + (count + 1) / 2 + 1), 1);
+		if(footer != nullptr && *footer != '\0') {
+			send_to_char(footer, ch);
+		}
+		return;
+	}
+
+	std::string sb("\n\r");
+	sb.append(t);
+	sb.append("\n\r\n\r");
+	for(int i = 0; i < count; i += 2) {
+		char left[256];
+		char right[256];
+		std::snprintf(left, sizeof(left), "     %-2d [%s] %s", i + 1,
+					  ((bits & (1UL << i)) ? "X" : " "), names[i]);
+		right[0] = '\0';
+		if(i + 1 < count) {
+			std::snprintf(right, sizeof(right), "%-2d [%s] %s", i + 2,
+						  ((bits & (1UL << (i + 1))) ? "X" : " "), names[i + 1]);
+		}
+		EditorAppendTwoColumns(sb, left, right, 45);
+	}
+	sb.append("\n\r");
+	if(footer != nullptr && *footer != '\0') {
+		sb.append(footer);
+	}
+	send_to_char(sb.c_str(), ch);
 }
 
 

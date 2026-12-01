@@ -2353,10 +2353,18 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 				if(aff->type <= MAX_EXIST_SPELL) {
 					stat_format(ch, "$c0005Spell : '$c0014%s$c0005'",
 						spells[aff->type - 1]);
-					stat_format(ch,
-						" $c0005Modifies $c0014%s $c0005by "
-						"$c0015%d$c0005 points",
-						apply_types[aff->location], aff->modifier);
+					if(ApplyModifierBitNames(aff->location) != nullptr) {
+						stat_format(ch,
+							" $c0005Modifies $c0014%s$c0005: $c0015%s",
+							apply_types[aff->location],
+							FormatApplyModifierText(aff->location, aff->modifier));
+					}
+					else {
+						stat_format(ch,
+							" $c0005Modifies $c0014%s $c0005by "
+							"$c0015%d$c0005 points",
+							apply_types[aff->location], aff->modifier);
+					}
 
 					const std::string aff_bits =
 						(aff->location != APPLY_AFF2) ?
@@ -2435,22 +2443,27 @@ std::string stat_object_type_values(struct obj_data* j) {
 		break;
 	case ITEM_TRAP:
 		out = (boost::format(
-			"$c0005Eff type: $c0014%d$c0005, Dam type: $c0014%d$c0005, level: $c0014%d$c0005, charges: $c0014%d")
-			% j->obj_flags.value[0] % j->obj_flags.value[1]
+			"$c0005Eff type: $c0014%s$c0005, Dam type: $c0014%d$c0005, level: $c0014%d$c0005, charges: $c0014%d")
+			% FormatBitNamesFromMod(j->obj_flags.value[0],
+									ObjValueBitNames(ITEM_TRAP, 0))
+			% j->obj_flags.value[1]
 			% j->obj_flags.value[2] % j->obj_flags.value[3]).str();
 		break;
 	case ITEM_CONTAINER:
 		out = (boost::format(
-			"$c0005Max-contains : $c0014%d\n\r$c0005Locktype : $c0014%d\n\r$c0005Corpse : $c0014%s")
-			% j->obj_flags.value[0] % j->obj_flags.value[1]
+			"$c0005Max-contains : $c0014%d\n\r$c0005Locktype : $c0014%s\n\r$c0005Corpse : $c0014%s")
+			% j->obj_flags.value[0]
+			% FormatBitNamesFromMod(j->obj_flags.value[1],
+									ObjValueBitNames(ITEM_CONTAINER, 1))
 			% (j->obj_flags.value[3] ? "Yes" : "No")).str();
 		break;
 	case ITEM_DRINKCON:
 		out = (boost::format(
-			"$c0005Max-contains : $c0014%d\n\r$c0005Contains : $c0014%d\n\r$c0005Poisoned : $c0014%s"
+			"$c0005Max-contains : $c0014%d\n\r$c0005Contains : $c0014%d\n\r$c0005Flags : $c0014%s"
 			"\n\r$c0005Liquid : $c0014%s")
 			% j->obj_flags.value[0] % j->obj_flags.value[1]
-			% (j->obj_flags.value[3] ? "Yes" : "No")
+			% FormatBitNamesFromMod(j->obj_flags.value[3],
+									ObjValueBitNames(ITEM_DRINKCON, 3))
 			% stat_lookup_type(j->obj_flags.value[2], drinks)).str();
 		break;
 	case ITEM_NOTE:
@@ -2651,10 +2664,22 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 	send_to_char("$c0005Can affect char :$c0014\n\r", ch);
 	for(int i = 0; i < MAX_OBJ_AFFECT; i++) {
 		if(j->affected[i].location) {
-			send_to_char((boost::format(
-				" $c0005Affects : $c0014%s $c0005By $c0014%d\n\r")
-				% stat_lookup_type(j->affected[i].location, apply_types)
-				% j->affected[i].modifier).str().c_str(), ch);
+			if(ApplyModifierBitNames(j->affected[i].location) != nullptr) {
+				send_to_char((boost::format(
+					" $c0005Affects : $c0014%s $c0005: $c0014%s\n\r")
+					% stat_lookup_type(j->affected[i].location, apply_types)
+					% FormatApplyModifierText(j->affected[i].location,
+											  j->affected[i].modifier))
+								 .str()
+								 .c_str(),
+							 ch);
+			}
+			else {
+				send_to_char((boost::format(
+					" $c0005Affects : $c0014%s $c0005By $c0014%d\n\r")
+					% stat_lookup_type(j->affected[i].location, apply_types)
+					% j->affected[i].modifier).str().c_str(), ch);
+			}
 		}
 	}
 

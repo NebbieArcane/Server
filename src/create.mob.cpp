@@ -1308,12 +1308,10 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
 		}
 		i = static_cast<int>(immunity_bit_at(update));
 
-		if(IS_SET(ch->specials.mobedit->immune, i)) {
-			REMOVE_BIT(ch->specials.mobedit->immune, i);
-		}
-		else {
-			SET_BIT(ch->specials.mobedit->immune, i);
-		}
+		/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+		ch->specials.mobedit->immune = static_cast<unsigned>(
+			EditorToggleBit(ch->specials.mobedit->immune, static_cast<unsigned long>(i),
+							EditorImmunityLevelMask()));
 	}
 
     if(ch->term == VT100)
@@ -1374,6 +1372,8 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
         page_string(ch->desc, sb.c_str(), true);
     }
 
+	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
@@ -1399,12 +1399,10 @@ void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
 		}
 		i = static_cast<int>(immunity_bit_at(update));
 
-		if(IS_SET(ch->specials.mobedit->M_immune, i)) {
-			REMOVE_BIT(ch->specials.mobedit->M_immune, i);
-		}
-		else {
-			SET_BIT(ch->specials.mobedit->M_immune, i);
-		}
+		/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+		ch->specials.mobedit->M_immune = static_cast<unsigned>(
+			EditorToggleBit(ch->specials.mobedit->M_immune, static_cast<unsigned long>(i),
+							EditorImmunityLevelMask()));
 	}
 
     if(ch->term == VT100)
@@ -1465,6 +1463,8 @@ void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
         page_string(ch->desc, sb.c_str(), true);
     }
 
+	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
@@ -1488,12 +1488,10 @@ void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
 		}
 		i = static_cast<int>(immunity_bit_at(update));
 
-		if(IS_SET(ch->specials.mobedit->susc, i)) {
-			REMOVE_BIT(ch->specials.mobedit->susc, i);
-		}
-		else {
-			SET_BIT(ch->specials.mobedit->susc, i);
-		}
+		/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+		ch->specials.mobedit->susc = static_cast<unsigned>(
+			EditorToggleBit(ch->specials.mobedit->susc, static_cast<unsigned long>(i),
+							EditorImmunityLevelMask()));
 	}
 
     if(ch->term == VT100)
@@ -1553,6 +1551,8 @@ void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
         sb.append("\n\r");
         page_string(ch->desc, sb.c_str(), true);
     }
+
+    send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
 
     EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
