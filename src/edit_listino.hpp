@@ -178,13 +178,18 @@ edit_listino_rows_for_apply(int apply_loc);
 
 /**
  * Avvisi step/cap per affect gia' sull'oggetto (stringa vuota se ok).
- * Non cambia i prezzi: i valori non multipli restano valutati.
+ * Cap e step del totale sono sul delta rispetto al prototipo.
+ * Non cambia i prezzi: i valori oltre cap o non multipli restano valutati.
  */
 [[nodiscard]] std::string edit_listino_obj_step_flags(const struct obj_data* obj);
 
 /**
- * true se il nuovo modifier sullo slot `slot` (0-based) e' ammesso da step/cap.
- * `err` in italiano in caso di rifiuto. slot fuori range o obj nullo -> false.
+ * true se il nuovo modifier sullo slot `slot` (0-based) puo' essere salvato.
+ * Rifiuta (false) solo se lo slot non e' valido o se il delta rispetto al
+ * prototipo non e' un multiplo dello step listino (serve al prezzo).
+ * `err` in italiano: errore se false; se true e non vuota e' un avviso
+ * (cap sul delta, o singolo new_mod non multiplo dello step) da mostrare
+ * dopo aver applicato il valore.
  */
 [[nodiscard]] bool edit_listino_accept_obj_mod(const struct obj_data* obj, int slot,
 											   int new_mod, std::string& err);

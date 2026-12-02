@@ -12,6 +12,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -118,22 +119,18 @@ static std::string ObjApplyModText(int location, long mod) {
 	return std::to_string(mod);
 }
 
-static void FormatObjAffectSummary(char* buf, std::size_t buflen, int location, int modifier) {
+static std::string FormatObjAffectSummary(int location, int modifier) {
 	if(location == APPLY_NONE && modifier == 0) {
-		std::snprintf(buf, buflen, "NONE");
-		return;
+		return "NONE";
 	}
 	if(ApplyModifierBitNames(location) != nullptr) {
-		std::snprintf(buf, buflen, "%s %s", ObjApplyTypeName(location),
-					  ObjApplyModText(location, modifier).c_str());
-		return;
+		return std::string(ObjApplyTypeName(location)) + " " +
+			   ObjApplyModText(location, modifier);
 	}
 	if(modifier >= 0) {
-		std::snprintf(buf, buflen, "%s +%d", ObjApplyTypeName(location), modifier);
+		return std::string(ObjApplyTypeName(location)) + " +" + std::to_string(modifier);
 	}
-	else {
-		std::snprintf(buf, buflen, "%s %d", ObjApplyTypeName(location), modifier);
-	}
+	return std::string(ObjApplyTypeName(location)) + " " + std::to_string(modifier);
 }
 
 static const char* kBitMenuNote =
@@ -148,33 +145,28 @@ static void ObjShowAffectBitMenu(struct char_data* ch, int affect, int location,
 	if(names == nullptr) {
 		return;
 	}
-	char title[128];
-	std::snprintf(title, sizeof(title), "Affect #%d %s - bit:", affect,
-				  ObjApplyTypeName(location));
-	EditorShowBitMenu(ch, title, static_cast<unsigned long>(static_cast<unsigned>(modifier)),
+	const std::string title = "Affect #" + std::to_string(affect) + " " +
+							  ObjApplyTypeName(location) + " - bit:";
+	EditorShowBitMenu(ch, title.c_str(), static_cast<unsigned long>(static_cast<unsigned>(modifier)),
 					  names,
 					  ObjApplyBitExclusive(location) != 0UL ? kBitMenuNoteExclusive
 															: kBitMenuNote);
 }
 
 static void ObjSendAffectBitPrompt(struct char_data* ch, int affect, int location) {
-	char prompt[256];
-	std::snprintf(prompt, sizeof(prompt),
-				  "\n\rAffect #%d %s - Numero per attivare/disattivare, invio per confermare: ",
-				  affect, ObjApplyTypeName(location));
-	EditorPrompt(ch, prompt);
+	const std::string prompt =
+		"\n\rAffect #" + std::to_string(affect) + " " + ObjApplyTypeName(location) +
+		" - Numero per attivare/disattivare, invio per confermare: ";
+	EditorPrompt(ch, prompt.c_str());
 }
 
 static void SendObjAffectSlotList(struct char_data* ch) {
-	char line[320];
-	char summary[256];
 	struct obj_data* obj = ch->specials.objedit;
 	for(int i = 0; i < MAX_OBJ_AFFECT; i++) {
-		FormatObjAffectSummary(summary, sizeof(summary),
-							   obj->affected[i].location,
-							   obj->affected[i].modifier);
-		std::snprintf(line, sizeof(line), " %d) %s\n\r", i + 1, summary);
-		send_to_char(line, ch);
+		const std::string line = " " + std::to_string(i + 1) + ") " +
+			FormatObjAffectSummary(obj->affected[i].location,
+								   obj->affected[i].modifier) + "\n\r";
+		send_to_char(line.c_str(), ch);
 	}
 }
 
@@ -390,10 +382,9 @@ static void ObjShowValueBitMenu(struct char_data* ch, int type_flag, int idx) {
 	if(names == nullptr) {
 		return;
 	}
-	char title[160];
-	std::snprintf(title, sizeof(title), "Object value #%d (%s):", idx + 1,
-				  ObjValueLabel(type_flag, idx));
-	EditorShowBitMenu(ch, title,
+	const std::string title = "Object value #" + std::to_string(idx + 1) + " (" +
+							  ObjValueLabel(type_flag, idx) + "):";
+	EditorShowBitMenu(ch, title.c_str(),
 					  static_cast<unsigned long>(
 						  static_cast<unsigned>(ch->specials.objedit->obj_flags.value[idx])),
 					  names, kBitMenuNote);
@@ -1505,19 +1496,26 @@ void ChangeObjDesc(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeObjType(struct char_data* ch, const char* arg, int type) {
-	int i, row, update;
-	char buf[255];
+	int update = 0;
 	struct obj_data* obj;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		if(ch->specials.oedit == CHANGE_OBJ_TYPE) {
+			parsed = EditorParseBitMenuArg(arg, E_ITEM_TYPE_COUNT, &update);
+			if(parsed == EditorBitMenuParse::Empty) {
+				ch->specials.oedit = OBJ_MAIN_MENU;
+				UpdateObjMenu(ch);
+				return;
+			}
+		}
+		else if(!*arg || (*arg == '\n')) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
 		}
+	}
 
-	update = atoi(arg);
-	update--;
 	obj = ch->specials.objedit;
 
 	if(type != ENTER_CHECK)
@@ -1525,11 +1523,7 @@ void ChangeObjType(struct char_data* ch, const char* arg, int type) {
 		switch(ch->specials.oedit)
 		{
 			case CHANGE_OBJ_TYPE:
-				if(update < 0 || update > E_ITEM_TYPE_MAX)
-				{
-					return;
-				}
-				else
+				if(parsed == EditorBitMenuParse::Valid)
 				{
 					ch->specials.objedit->obj_flags.type_flag = update;
 					if(ch->specials.objedit->obj_flags.type_flag == ITEM_AUDIO)
@@ -1546,6 +1540,8 @@ void ChangeObjType(struct char_data* ch, const char* arg, int type) {
 					}
 					return;
 				}
+				/* Non valido: si ridisegna il menu con l'avviso, qui sotto. */
+				break;
 			case CHANGE_OBJ_TYPE2:
 				if(type != ENTER_CHECK)
 				{
@@ -1562,64 +1558,15 @@ void ChangeObjType(struct char_data* ch, const char* arg, int type) {
 		}
 	}
 
-	if(ch->term == VT100)
+	const std::string title = std::string("Object Type: ") +
+		item_types[(int)(ch->specials.objedit->obj_flags.type_flag)];
+	EditorShowChoiceMenu(ch, title.c_str(), item_types, E_ITEM_TYPE_COUNT,
+						 EditorChoiceLayout{2, 4, 20});
+	if(parsed == EditorBitMenuParse::Invalid)
 	{
-		EditorClear(ch);
-		sprintf(buf, "Object Type: %s", item_types[(int)(ch->specials.objedit->obj_flags.type_flag) ]);
-		send_to_char(buf, ch);
-
-		row = 0;
-		for(i = 0; i < E_ITEM_TYPE_COUNT; i++)
-		{
-			EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-			if(i & 1)
-			{
-				row++;
-			}
-
-			sprintf(buf, "%-2d %s", i + 1, item_types[i]);
-			send_to_char(buf, ch);
-		}
-
-		EditorGoto(ch, 20, 1);
-		EditorPrompt(ch, "Select the number to set to, <C/R> to return to main menu.\n\r--> ");
+		EditorBitMenuInvalid(ch, E_ITEM_TYPE_COUNT);
 	}
-	else
-	{
-		string sb;
-		boost::format fmt ("     %-2d %s");
-		char buf2[255];
-		int x = 0;
-
-		sprintf(buf, "\n\rObject Type: %s\n\r\n\r", item_types[(int)(ch->specials.objedit->obj_flags.type_flag) ]);
-		send_to_char(buf, ch);
-
-		for(i = 0; i < E_ITEM_TYPE_COUNT; i++)
-		{
-			snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-			strcat(buf2, "s%-2d %s\n\r");
-			boost::format fmt2 (buf2);
-
-			if(i & 1)
-			{
-				fmt2 % "" % (i + 1) % item_types[i];
-				sb.append(fmt2.str().c_str());
-			}
-			else
-			{
-				fmt % (i + 1) % item_types[i];
-				sb.append(fmt.str().c_str());
-				x = strlen(fmt.str().c_str());
-			}
-
-			fmt.clear();
-			fmt2.clear();
-		}
-
-		sb.append("\n\r");
-		page_string(ch->desc, sb.c_str(), true);
-		EditorPrompt(ch, "Select the number to set to, <C/R> to return to main menu.\n\r--> ");
-	}
+	EditorPrompt(ch, "Select the number to set to, <C/R> to return to main menu.\n\r--> ");
 }
 
 void ChangeObjWeight(struct char_data* ch, const char* arg, int type) {
@@ -1793,9 +1740,9 @@ void ChangeObjAffects(struct char_data* ch, const char* arg, int type) {
 }
 
 void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
-	int update,affect = 1, row = 0, i, a = 0, column = 0;
-	char buf[1024];
+	int update = 0, affect = 1;
 	bool bit_mode = false;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	switch(ch->specials.oedit) {
 	case CHANGE_OBJ_AFFECT1:
@@ -1815,22 +1762,20 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 		break;
 	}
 
+	/* Le voci mostrate sono APPLY_SKIP meno le 9 degli APPLY_T_*: i numeri
+	 * dopo APPLY_MOD_DRUNK saltano quel blocco (+9 sul valore salvato). */
+	const int apply_choice_count = APPLY_SKIP - 9;
+
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, apply_choice_count, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
 		}
+	}
 
-		update = atoi(arg) - 1;
-
-		if(update < 0 || update >= APPLY_SKIP - 9)
-		{
-			ch->specials.oedit = OBJ_MAIN_MENU;
-			UpdateObjMenu(ch);
-			return;
-		}
-
+	if(type != ENTER_CHECK && parsed == EditorBitMenuParse::Valid) {
 		if(update > APPLY_MOD_DRUNK)
 		{
 			update += 9;
@@ -1971,121 +1916,45 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 			ObjSendAffectBitPrompt(ch, affect, update);
 		}
 		else {
-			char prompt[256];
-			std::snprintf(prompt, sizeof(prompt),
-						  "\n\r\n\rAffect #%d %s - Enter new Modifier (return for 0): ",
-						  affect, ObjApplyTypeName(update));
-			EditorPrompt(ch, prompt);
+			const std::string prompt =
+				"\n\r\n\rAffect #" + std::to_string(affect) + " " +
+				ObjApplyTypeName(update) + " - Enter new Modifier (return for 0): ";
+			EditorPrompt(ch, prompt.c_str());
 		}
 		ChangeAffectMod(ch,"",ENTER_CHECK);
 		return;
 	}
 
-	if(ch->term == VT100)
 	{
-		EditorClear(ch);
-
-		for(i = 0; i < APPLY_SKIP; i++)
+		/* Numeri mostrati: 1..56 per i primi, 57.. dopo il blocco APPLY_T_*. */
+		std::vector<EditorChoiceItem> items;
+		items.reserve(static_cast<std::size_t>(apply_choice_count));
+		for(int i = 0; i < APPLY_SKIP; i++)
 		{
 			if(i >= APPLY_T_STR && i <= APPLY_T_MANA)
 			{
 				continue;
 			}
-			a++;
-			if(a == 1)
-			{
-				column=5;
-			}
-			else if(a == 2)
-			{
-				column = 30;
-			}
-			else if(a == 3)
-			{
-				column = 55;
-			}
-			EditorGoto(ch, row + 1, column);
-			if(a == 3)
-			{
-				row++;
-				a = 0;
-			}
-
-			if(i > APPLY_T_MANA)
-			{
-				sprintf(buf, "%-2d %s", i - 8, apply_types[i]);
-			}
-			else
-			{
-				sprintf(buf, "%-2d %s", i + 1, apply_types[i]);
-			}
-			send_to_char(buf, ch);
+			items.push_back(EditorChoiceItem{i > APPLY_T_MANA ? i - 8 : i + 1,
+											 apply_types[i]});
 		}
-
-		EditorGoto(ch, 21, 1);
+		EditorShowChoiceMenuItems(ch, nullptr, items.data(),
+								  static_cast<int>(items.size()),
+								  EditorChoiceLayout{3, 1, 21});
 	}
-	else
+	if(parsed == EditorBitMenuParse::Invalid)
 	{
-		string sb;
-		char buf2[255];
-		boost::format fmt ("     %-2d %s");
-		int x = 0;
-
-		send_to_char("\n\r", ch);
-
-		for(i = 0; i < APPLY_SKIP; i++)
-		{
-			if(i >= APPLY_T_STR && i <= APPLY_T_MANA)
-			{
-				continue;
-			}
-			a++;
-			if(a == 1)
-			{
-				boost::format fmt ("     %-2d %s");
-				fmt % (i > APPLY_T_MANA ? i - 8 : i + 1) % apply_types[i];
-				sb.append(fmt.str().c_str());
-				x = strlen(fmt.str().c_str());
-			}
-			else if(a == 2)
-			{
-				snprintf(buf2, sizeof(buf2), "%%-%d", 30-x);
-				strcat(buf2, "s%-2d %s");
-				boost::format fmt2 (buf2);
-				fmt2 % "" % (i > APPLY_T_MANA ? i - 8 : i + 1) % apply_types[i];
-				sb.append(fmt2.str().c_str());
-				x += strlen(fmt2.str().c_str());
-				fmt2.clear();
-			}
-			else if(a == 3)
-			{
-				snprintf(buf2, sizeof(buf2), "%%-%d", 55-x);
-				strcat(buf2, "s%-2d %s\n\r");
-				boost::format fmt (buf2);
-				fmt % "" % (i > APPLY_T_MANA ? i - 8 : i + 1) % apply_types[i];
-				sb.append(fmt.str().c_str());
-				x = 0;
-				a = 0;
-			}
-
-			fmt.clear();
-		}
-
-		sb.append("\n\r");
-		page_string(ch->desc, sb.c_str(), true);
+		EditorBitMenuInvalid(ch, apply_choice_count);
 	}
 
-
 	{
-		char prompt[384];
-		char current[256];
-		FormatObjAffectSummary(current, sizeof(current),
-							   ch->specials.objedit->affected[affect - 1].location,
-							   ch->specials.objedit->affected[affect - 1].modifier);
-		std::snprintf(prompt, sizeof(prompt),
-					  "Affect #%d (current: %s) - Select the apply number or hit enter for the main menu.\n\r--> ",
-					  affect, current);
-		EditorPrompt(ch, prompt);
+		const std::string current = FormatObjAffectSummary(
+			ch->specials.objedit->affected[affect - 1].location,
+			ch->specials.objedit->affected[affect - 1].modifier);
+		const std::string prompt =
+			"Affect #" + std::to_string(affect) + " (current: " + current +
+			") - Select the apply number or hit enter for the main menu.\n\r--> ";
+		EditorPrompt(ch, prompt.c_str());
 	}
 }
 
@@ -2129,23 +1998,23 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 				ChangeObjAffects(ch, "", ENTER_CHECK);
 				return;
 			}
+			std::string err;
 			if(parsed == EditorBitMenuParse::Valid) {
 				const unsigned long bit = 1UL << bit_index;
 				const unsigned long cur = static_cast<unsigned long>(
 					static_cast<unsigned>(ch->specials.objedit->affected[affect-1].modifier));
 				const int next = static_cast<int>(static_cast<unsigned>(
 					EditorToggleBit(cur, bit, ObjApplyBitExclusive(bit_loc))));
-				std::string err;
-				if(!edit_listino_accept_obj_mod(ch->specials.objedit, affect - 1, next, err)) {
-					send_to_char(err.c_str(), ch);
-				}
-				else {
+				if(edit_listino_accept_obj_mod(ch->specials.objedit, affect - 1, next, err)) {
 					ch->specials.objedit->affected[affect-1].modifier = next;
 				}
 			}
-			/* Prima il menu (in VT100 pulisce lo schermo), poi l'errore, poi il prompt. */
+			/* Prima il menu (in VT100 pulisce lo schermo), poi avviso/errore, poi il prompt. */
 			ObjShowAffectBitMenu(ch, affect, bit_loc,
 								 ch->specials.objedit->affected[affect-1].modifier);
+			if(!err.empty()) {
+				send_to_char(err.c_str(), ch);
+			}
 			if(parsed == EditorBitMenuParse::Invalid) {
 				EditorBitMenuInvalid(ch, nbits);
 			}
@@ -2154,15 +2023,22 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 		}
 	}
 
-	update = atoi(arg);
-
 	{
-		std::string err;
-		if(!edit_listino_accept_obj_mod(ch->specials.objedit, affect - 1,
-										static_cast<int>(update), err)) {
-			send_to_char(err.c_str(), ch);
+		int parsed_mod = 0;
+		const EditorBitMenuParse ip = EditorParseIntArg(arg, &parsed_mod);
+		if(ip == EditorBitMenuParse::Invalid) {
+			send_to_char("Valore non valido.\n\r", ch);
 			return;
 		}
+		/* Invio vuoto = 0, come il prompt "return for 0". */
+		update = (ip == EditorBitMenuParse::Valid) ? parsed_mod : 0;
+	}
+
+	std::string listino_warn;
+	if(!edit_listino_accept_obj_mod(ch->specials.objedit, affect - 1,
+									static_cast<int>(update), listino_warn)) {
+		send_to_char(listino_warn.c_str(), ch);
+		return;
 	}
 
 #if 0
@@ -2197,11 +2073,17 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 	if(skill==TRUE) {
 		ch->specials.oedit =  OBJ_HIT_RETURN;
 		ObjHitReturn(ch, "", ENTER_CHECK);
+		if(!listino_warn.empty()) {
+			send_to_char(listino_warn.c_str(), ch);
+		}
 		return;
 	}
 
 	ch->specials.oedit =  CHANGE_OBJ_AFFECTS;
 	ChangeObjAffects(ch, "", ENTER_CHECK);
+	if(!listino_warn.empty()) {
+		send_to_char(listino_warn.c_str(), ch);
+	}
 	return;
 }
 

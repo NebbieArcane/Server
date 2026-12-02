@@ -1077,121 +1077,34 @@ void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobRace(struct char_data* ch, const char* arg, int type) {
-	int update,row=2,i,a=0,column;
-	char buf[255];
+	int update = 0;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, MAX_RACE, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-	}
-
-
-	update = atoi(arg);
-	update--;
-
-	if(type != ENTER_CHECK) {
-		switch(ch->specials.medit) {
-		case CHANGE_MOB_RACE:
-			if(update < 0 || update > MAX_RACE) {
-				return;
-			}
-			else {
-				GET_RACE(ch->specials.mobedit) = update;
-				ApplyRaceChange(ch->specials.mobedit);
-				ch->specials.medit = MOB_MAIN_MENU;
-				UpdateMobMenu(ch);
-				return;
-			}
+		if(parsed == EditorBitMenuParse::Valid &&
+		   ch->specials.medit == CHANGE_MOB_RACE) {
+			GET_RACE(ch->specials.mobedit) = update;
+			ApplyRaceChange(ch->specials.mobedit);
+			ch->specials.medit = MOB_MAIN_MENU;
+			UpdateMobMenu(ch);
+			return;
 		}
+		/* Non valido: si ridisegna il menu con l'avviso, qui sotto. */
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Mobile race: %s", RaceName[GET_RACE(ch->specials.mobedit)]);
-        send_to_char(buf, ch);
-
-        for(i = 0; i < MAX_RACE; i++)
-        {
-            a++;
-            if(a==1)
-            {
-                column=5;
-            }
-            else if(a==2)
-            {
-                column = 30;
-            }
-            else if(a==3) {
-                column = 55;
-            }
-            else
-            {
-                column = 0;
-            }
-            EditorGoto(ch, row + 1, column);
-            if(a==3) {
-                row++;
-                a=0;
-            }
-
-            sprintf(buf, "%-2d %s", i + 1, RaceName[i]);
-            send_to_char(buf, ch);
-        }
-#if 0
-        EditorGoto(ch, 21, 1);
-#endif
-    }
-    else
-    {
-        string sb;
-        char buf2[255];
-        boost::format fmt ("     %-2d %s");
-        int x = 0;
-
-        sprintf(buf, "\n\rMobile race: %s\n\r\n\r", RaceName[GET_RACE(ch->specials.mobedit)]);
-        send_to_char(buf, ch);
-
-        for(i = 0; i < MAX_RACE; i++)
-        {
-            a++;
-            if(a == 1)
-            {
-                boost::format fmt ("     %-2d %s");
-                fmt % (i + 1) % RaceName[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-            else if(a == 2)
-            {
-                snprintf(buf2, sizeof(buf2), "%%-%d", 30-x);
-                strcat(buf2, "s%-2d %s");
-                boost::format fmt2 (buf2);
-                fmt2 % "" % (i + 1) % RaceName[i];
-                sb.append(fmt2.str().c_str());
-                x += strlen(fmt2.str().c_str());
-                fmt2.clear();
-            }
-            else if(a == 3)
-            {
-                snprintf(buf2, sizeof(buf2), "%%-%d", 55-x);
-                strcat(buf2, "s%-2d %s\n\r");
-                boost::format fmt (buf2);
-                fmt % "" % (i + 1) % RaceName[i];
-                sb.append(fmt.str().c_str());
-                x = 0;
-                a = 0;
-            }
-
-            fmt.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	const std::string title = std::string("Mobile race: ") +
+							  RaceName[GET_RACE(ch->specials.mobedit)];
+	EditorShowChoiceMenu(ch, title.c_str(), RaceName, MAX_RACE,
+						 EditorChoiceLayout{3, 3, 0});
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, MAX_RACE);
+	}
 
 	EditorPrompt(ch, "\n\rSelect the race number to set to, <C/R> to return to "
 				 "main menu.\n\r--> ");

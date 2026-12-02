@@ -39,6 +39,9 @@ enum class EditorBitMenuParse {
  *  Valid: *index e' 0-based. Invalid: non numerico o fuori da 1..count. */
 [[nodiscard]] EditorBitMenuParse EditorParseBitMenuArg(const char* arg, int count,
 													   int* index);
+/** Come EditorParseBitMenuArg, ma accetta qualsiasi intero con segno (niente
+ *  intervallo 1..count). Valid: *value e' il numero letto. */
+[[nodiscard]] EditorBitMenuParse EditorParseIntArg(const char* arg, int* value);
 /** "Valore non valido: scegli un numero da 1 a N, invio vuoto per uscire." */
 void EditorBitMenuInvalid(struct char_data* ch, int count);
 /** Da "3" al bit 1UL<<2, se 1 <= n <= count; altrimenti 0. */
@@ -64,6 +67,32 @@ struct EditorBitWord {
 void EditorShowBitMenuWords(struct char_data* ch, const char* title,
 							const EditorBitWord* words, int nwords,
 							const char* footer, bool paged);
+/** Una voce di un menu di scelta singola: numero mostrato e testo. */
+struct EditorChoiceItem {
+	int number;
+	const char* label;
+};
+/** Disposizione di un menu di scelta singola. columns: 2 (colonne a 5 e 45)
+ *  o 3 (a 5, 30 e 55). first_row: riga VT100 della prima riga di voci.
+ *  end_row: riga VT100 dove lasciare il cursore dopo le voci (0 = nessuna). */
+struct EditorChoiceLayout {
+	int columns;
+	int first_row;
+	int end_row;
+};
+/** Menu di scelta singola "N nome" (non toggle), VT100 e lineare come gli
+ *  altri menu degli editor. title (senza newline, puo' essere nullptr) e'
+ *  la riga "Cosa: valore attuale"; l'indicazione della voce corrente sta li'.
+ *  In lineare la lista passa da page_string. Il parsing dell'input resta a
+ *  EditorParseBitMenuArg / EditorBitMenuInvalid. */
+void EditorShowChoiceMenuItems(struct char_data* ch, const char* title,
+							   const EditorChoiceItem* items, int count,
+							   const EditorChoiceLayout& layout);
+/** Come EditorShowChoiceMenuItems, con voci numerate 1..count dalla tabella
+ *  nomi names (i primi count nomi). */
+void EditorShowChoiceMenu(struct char_data* ch, const char* title,
+						  const char* const* names, int count,
+						  const EditorChoiceLayout& layout);
 /** Send an editor prompt. VT100: message only (byte-identical). Linear mode:
  *  strip leading newlines/CRs (they only space text after a VT100 home-clear),
  *  then append a newline if the message does not already end with one, so

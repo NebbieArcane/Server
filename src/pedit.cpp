@@ -556,11 +556,14 @@ MOBSPECIAL_FUNC(EditMaster) {
 								send_to_char(err.c_str(), ch);
 								return true;
 							}
+							act("$N si mette al lavoro.", FALSE,
+								ch, 0, editman, TO_CHAR);
+							/*			obj->affected[temp].modifier = (atol(parmstr) * comandi[iCom].add); */
+							obj->affected[temp].modifier = atol(parmstr) ;
+							if(!err.empty()) {
+								send_to_char(err.c_str(), ch);
+							}
 						}
-						act("$N si mette al lavoro.", FALSE,
-							ch, 0, editman, TO_CHAR);
-						/*			obj->affected[temp].modifier = (atol(parmstr) * comandi[iCom].add); */
-						obj->affected[temp].modifier = atol(parmstr) ;
 						tot_costoxp +=static_cast<int>(calc_costoxp(iCom, atoi(parmstr)));
 						tot_costopq +=static_cast<int>(calc_costopq(iCom, atoi(parmstr)));
 						mudlog(LOG_PLAYERS,"%s modifica %s %s su %s e paga %d xp o %d pq", GET_NAME(ch),comandi[iCom].com,parmstr,obj->name,static_cast<int>(calc_costoxp(iCom,atoi(parmstr))),

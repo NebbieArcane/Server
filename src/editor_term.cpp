@@ -121,15 +121,63 @@ EditorBitMenuParse EditorParseBitMenuArg(const char* arg, int count, int* index)
 	return EditorBitMenuParse::Valid;
 }
 
+EditorBitMenuParse EditorParseIntArg(const char* arg, int* value) {
+	if(arg == nullptr) {
+		return EditorBitMenuParse::Empty;
+	}
+	std::string_view in(arg);
+	while(!in.empty() && (in.front() == ' ' || in.front() == '\t' ||
+						  in.front() == '\n' || in.front() == '\r')) {
+		in.remove_prefix(1);
+	}
+	while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
+						  in.back() == '\n' || in.back() == '\r')) {
+		in.remove_suffix(1);
+	}
+	if(in.empty()) {
+		return EditorBitMenuParse::Empty;
+	}
+	int parsed = 0;
+	const char* const last = in.data() + in.size();
+	const auto [ptr, ec] = std::from_chars(in.data(), last, parsed);
+	if(ec != std::errc() || ptr != last) {
+		return EditorBitMenuParse::Invalid;
+	}
+	if(value != nullptr) {
+		*value = parsed;
+	}
+	return EditorBitMenuParse::Valid;
+}
+
+namespace {
+
+std::string PadLeftInt(int n, int width) {
+	std::string s = std::to_string(n);
+	if(static_cast<int>(s.size()) < width) {
+		s.append(static_cast<std::size_t>(width) - s.size(), ' ');
+	}
+	return s;
+}
+
+std::string FormatNumberedLabel(int number, const char* label) {
+	return PadLeftInt(number, 2) + " " + (label != nullptr ? label : "");
+}
+
+std::string FormatBitMenuEntry(int number, bool set, const char* name) {
+	return PadLeftInt(number, 2) + " [" + (set ? "X" : " ") + "] " +
+		   (name != nullptr ? name : "");
+}
+
+} // namespace
+
 void EditorBitMenuInvalid(struct char_data* ch, int count) {
 	if(ch == nullptr) {
 		return;
 	}
-	char buf[128];
-	std::snprintf(buf, sizeof(buf),
-				  "Valore non valido: scegli un numero da 1 a %d, invio vuoto per uscire.\n\r",
-				  count);
-	send_to_char(buf, ch);
+	const std::string msg =
+		"Valore non valido: scegli un numero da 1 a " + std::to_string(count) +
+		", invio vuoto per uscire.\n\r";
+	send_to_char(msg.c_str(), ch);
 }
 
 unsigned long EditorBitFromArg(const char* arg, int count) {
@@ -178,7 +226,6 @@ void EditorShowBitMenuWords(struct char_data* ch, const char* title,
 	}
 	const int count = static_cast<int>(entries.size());
 	const char* t = (title != nullptr) ? title : "";
-	char buf[256];
 
 	if(ch->term == VT100) {
 		EditorClear(ch);
@@ -189,9 +236,9 @@ void EditorShowBitMenuWords(struct char_data* ch, const char* title,
 			if(i & 1) {
 				row++;
 			}
-			std::snprintf(buf, sizeof(buf), "%-2d [%s] %s", i + 1,
-						  (entries[i].set ? "X" : " "), entries[i].name);
-			send_to_char(buf, ch);
+			const std::string line = FormatBitMenuEntry(i + 1, entries[i].set,
+														entries[i].name);
+			send_to_char(line.c_str(), ch);
 		}
 		EditorGoto(ch, std::max(20, 4 + (count + 1) / 2 + 1), 1);
 		if(footer != nullptr && *footer != '\0') {
@@ -205,16 +252,13 @@ void EditorShowBitMenuWords(struct char_data* ch, const char* title,
 	head.append("\n\r\n\r");
 	std::string list;
 	for(int i = 0; i < count; i += 2) {
-		char left[256];
-		char right[256];
-		std::snprintf(left, sizeof(left), "     %-2d [%s] %s", i + 1,
-					  (entries[i].set ? "X" : " "), entries[i].name);
-		right[0] = '\0';
+		const std::string left = "     " + FormatBitMenuEntry(i + 1, entries[i].set,
+															  entries[i].name);
+		std::string right;
 		if(i + 1 < count) {
-			std::snprintf(right, sizeof(right), "%-2d [%s] %s", i + 2,
-						  (entries[i + 1].set ? "X" : " "), entries[i + 1].name);
+			right = FormatBitMenuEntry(i + 2, entries[i + 1].set, entries[i + 1].name);
 		}
-		EditorAppendTwoColumns(list, left, right, 45);
+		EditorAppendTwoColumns(list, left.c_str(), right.empty() ? nullptr : right.c_str(), 45);
 	}
 	list.append("\n\r");
 
@@ -241,6 +285,88 @@ void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bi
 	}
 	const EditorBitWord word{bits, names, -1};
 	EditorShowBitMenuWords(ch, title, &word, 1, footer, false);
+}
+
+
+void EditorShowChoiceMenuItems(struct char_data* ch, const char* title,
+							   const EditorChoiceItem* items, int count,
+							   const EditorChoiceLayout& layout) {
+	if(ch == nullptr || items == nullptr || count < 0) {
+		return;
+	}
+	static const int kCols2[2] = {5, 45};
+	static const int kCols3[3] = {5, 30, 55};
+	const int ncols = (layout.columns == 3) ? 3 : 2;
+	const int* const cols = (ncols == 3) ? kCols3 : kCols2;
+
+	if(ch->term == VT100) {
+		EditorClear(ch);
+		if(title != nullptr) {
+			send_to_char(title, ch);
+		}
+		for(int i = 0; i < count; i++) {
+			EditorGoto(ch, layout.first_row + i / ncols, cols[i % ncols]);
+			const std::string line = FormatNumberedLabel(items[i].number, items[i].label);
+			send_to_char(line.c_str(), ch);
+		}
+		if(layout.end_row > 0) {
+			EditorGoto(ch, layout.end_row, 1);
+		}
+		return;
+	}
+
+	std::string head("\n\r");
+	if(title != nullptr) {
+		head.append(title);
+		head.append("\n\r\n\r");
+	}
+	send_to_char(head.c_str(), ch);
+
+	/* Righe come prima: la prima voce rientra di 5 spazi, le altre si
+	 * allineano alla colonna; "\n\r" solo dopo l'ultima colonna e una volta
+	 * in fondo. */
+	std::string list;
+	int x = 0;
+	for(int i = 0; i < count; i++) {
+		const int col = i % ncols;
+		if(col == 0) {
+			const std::string line = "     " + FormatNumberedLabel(items[i].number,
+																   items[i].label);
+			list.append(line);
+			x = static_cast<int>(line.size());
+		}
+		else {
+			const std::string line = FormatNumberedLabel(items[i].number, items[i].label);
+			const int pad = std::max(1, cols[col] - x);
+			list.append(static_cast<std::size_t>(pad), ' ');
+			list.append(line);
+			x += pad + static_cast<int>(line.size());
+		}
+		if(col == ncols - 1) {
+			list.append("\n\r");
+		}
+	}
+	list.append("\n\r");
+	if(ch->desc != nullptr) {
+		page_string(ch->desc, list.c_str(), true);
+	}
+	else {
+		send_to_char(list.c_str(), ch);
+	}
+}
+
+void EditorShowChoiceMenu(struct char_data* ch, const char* title,
+						  const char* const* names, int count,
+						  const EditorChoiceLayout& layout) {
+	if(ch == nullptr || names == nullptr || count < 0) {
+		return;
+	}
+	std::vector<EditorChoiceItem> items;
+	items.reserve(static_cast<std::size_t>(count));
+	for(int i = 0; i < count; i++) {
+		items.push_back(EditorChoiceItem{i + 1, names[i]});
+	}
+	EditorShowChoiceMenuItems(ch, title, items.data(), count, layout);
 }
 
 

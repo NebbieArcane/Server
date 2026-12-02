@@ -508,32 +508,27 @@ void ChangeRoomDesc(struct room_data* rp, struct char_data* ch, const char* arg,
 }
 
 
+/* Tutti i settori del menu sono selezionabili, Dark City compresa. */
+static const int kSectorChoiceCount = E_SECTOR_TYPES_COUNT;
+
 void ChangeRoomType(struct room_data* rp, struct char_data* ch, const char* arg, int type) {
-	int i, row, update;
-	char buf[255];
+	int update = 0;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
-			ch->specials.edit = MAIN_MENU;
-			UpdateRoomMenu(ch);
-			return;
-		}
-	}
-
-	update = atoi(arg);
-	update--;
-
-	if(type != ENTER_CHECK) {
-		switch(ch->specials.edit) {
-		case CHANGE_TYPE:
-			if(update < 0 || update > 11) {
+		if(ch->specials.edit == CHANGE_TYPE) {
+			parsed = EditorParseBitMenuArg(arg, kSectorChoiceCount, &update);
+			if(parsed == EditorBitMenuParse::Empty) {
+				ch->specials.edit = MAIN_MENU;
+				UpdateRoomMenu(ch);
 				return;
 			}
-			else {
+			if(parsed == EditorBitMenuParse::Valid) {
 				rp->sector_type = update;
 				if(rp->sector_type == SECT_WATER_NOSWIM) {
-					sprintf(buf, "\n\rRiver Speed (current: %d): ", rp->river_speed);
-					EditorPrompt(ch, buf);
+					EditorPrompt(ch, ("\n\rRiver Speed (current: " +
+									  std::to_string(rp->river_speed) +
+									  "): ").c_str());
 					ch->specials.edit = CHANGE_TYPE2;
 				}
 				else {
@@ -542,85 +537,61 @@ void ChangeRoomType(struct room_data* rp, struct char_data* ch, const char* arg,
 				}
 				return;
 			}
-		case CHANGE_TYPE2:
-			rp->river_speed = update;
-			sprintf(buf, "\n\rRiver Direction (0 - 5, current: %d): ", rp->river_dir);
-			EditorPrompt(ch, buf);
-			ch->specials.edit = CHANGE_TYPE3;
-			return;
-		case CHANGE_TYPE3:
-			update++;
-			if(update < 0 || update > 5) {
-				send_to_char("Direction must be between 0 and 5.\n\r", ch);
+			/* Non valido: si ridisegna il menu con l'avviso, qui sotto. */
+		}
+		else {
+			const EditorBitMenuParse ip = EditorParseIntArg(arg, &update);
+			if(ip == EditorBitMenuParse::Empty) {
+				ch->specials.edit = MAIN_MENU;
+				UpdateRoomMenu(ch);
 				return;
 			}
-			rp->river_dir = update;
-			ch->specials.edit = MAIN_MENU;
-			UpdateRoomMenu(ch);
-			return;
+			if(ip == EditorBitMenuParse::Invalid) {
+				send_to_char("Valore non valido.\n\r", ch);
+				if(ch->specials.edit == CHANGE_TYPE2) {
+					EditorPrompt(ch, ("\n\rRiver Speed (current: " +
+									  std::to_string(rp->river_speed) +
+									  "): ").c_str());
+				}
+				else if(ch->specials.edit == CHANGE_TYPE3) {
+					EditorPrompt(ch, ("\n\rRiver Direction (0 - 5, current: " +
+									  std::to_string(rp->river_dir) +
+									  "): ").c_str());
+				}
+				return;
+			}
+
+			switch(ch->specials.edit) {
+			case CHANGE_TYPE2:
+				/* Come prima: il valore salvato e' n-1. */
+				rp->river_speed = update - 1;
+				EditorPrompt(ch, ("\n\rRiver Direction (0 - 5, current: " +
+								  std::to_string(rp->river_dir) + "): ").c_str());
+				ch->specials.edit = CHANGE_TYPE3;
+				return;
+			case CHANGE_TYPE3:
+				if(update < 0 || update > 5) {
+					send_to_char("Direction must be between 0 and 5.\n\r", ch);
+					return;
+				}
+				rp->river_dir = update;
+				ch->specials.edit = MAIN_MENU;
+				UpdateRoomMenu(ch);
+				return;
+			}
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Sector Type: %s", sector_types[rp->sector_type]);
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < E_SECTOR_TYPES_COUNT; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            sprintf(buf, "%-2d %s", i + 1, sector_types[i]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d %s");
-        char buf2[255];
-        int x = 0;
-
-        sprintf(buf, "\n\rSector Type: %s\n\r\n\r", sector_types[rp->sector_type]);
-        send_to_char(buf, ch);
-
-        for(i = 0; i < E_SECTOR_TYPES_COUNT; i++)
-        {
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % sector_types[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % sector_types[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	const std::string title = std::string("Sector Type: ") +
+							  sector_types[rp->sector_type];
+	EditorShowChoiceMenu(ch, title.c_str(), sector_types, E_SECTOR_TYPES_COUNT,
+						 EditorChoiceLayout{2, 4, 20});
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, kSectorChoiceCount);
+	}
 
 	EditorPrompt(ch, "Select the number to set to, <C/R> to return to main menu.\n\r--> ");
 }
-
 
 void ChangeExitDir(struct room_data* rp, struct char_data* ch, const char* arg,
 				   int type) {

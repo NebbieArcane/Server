@@ -15,6 +15,8 @@
 #include "comm.hpp"
 #include "obj_value.hpp"
 #include "utility.hpp"
+#include "db.hpp"       /* read_object, real_object, obj_index, REAL */
+#include "handler.hpp"  /* extract_obj */
 
 #include <algorithm>
 #include <cctype>
@@ -760,12 +762,27 @@ namespace {
 	return total;
 }
 
+/** Copia del prototipo (stesso metodo di AnalyzeObjEdit: read_object +
+ *  extract_obj dal chiamante). nullptr se manca o se obj e' il proto in RAM. */
+[[nodiscard]] struct obj_data* load_distinct_proto_copy(const struct obj_data* obj) {
+	if(obj == nullptr) {
+		return nullptr;
+	}
+	const int iVNum = ResolvePrototypeVnum(obj);
+	const int rNum = real_object(iVNum);
+	if(rNum < 0 || obj_index[rNum].data == static_cast<const void*>(obj)) {
+		return nullptr;
+	}
+	return read_object(rNum, REAL);
+}
+
 } // namespace
 
 std::string edit_listino_obj_step_flags(const struct obj_data* obj) {
 	if(obj == nullptr) {
 		return {};
 	}
+	struct obj_data* proto_copy = load_distinct_proto_copy(obj);
 	std::ostringstream os;
 	/* Una riga per ogni apply numerico con step>1 o cap_obj>0 presente sul pezzo. */
 	for(const auto& e : g_rows) {
@@ -802,20 +819,26 @@ std::string edit_listino_obj_step_flags(const struct obj_data* obj) {
 		if(!present) {
 			continue;
 		}
-		if(step > 1 && (total % step) != 0) {
-			os << "  $c0011Listino$c0007: " << e.label << " totale " << total
-			   << " non e' multiplo dello step " << step
+		const long proto_total = proto_copy != nullptr
+			? total_apply_mod(proto_copy, e.apply_loc, -1, 0) : 0;
+		const long delta = total - proto_total;
+		if(step > 1 && delta != 0 && (delta % step) != 0) {
+			os << "  $c0011Listino$c0007: " << e.label << " delta " << delta
+			   << " sul prototipo non e' multiplo dello step " << step
 			   << ". Il pezzo resta valutato.\n\r";
 		}
-		if(e.cap_obj > 0 && e.sign < 0 && total < -e.cap_obj) {
-			os << "  $c0011Listino$c0007: " << e.label << " totale " << total
+		if(e.cap_obj > 0 && e.sign < 0 && delta < -e.cap_obj) {
+			os << "  $c0011Listino$c0007: " << e.label << " delta " << delta
 			   << " oltre il cap di -" << e.cap_obj
 			   << " a pezzo. Il pezzo resta valutato.\n\r";
-		} else if(e.cap_obj > 0 && e.sign > 0 && total > e.cap_obj) {
-			os << "  $c0011Listino$c0007: " << e.label << " totale " << total
+		} else if(e.cap_obj > 0 && e.sign > 0 && delta > e.cap_obj) {
+			os << "  $c0011Listino$c0007: " << e.label << " delta " << delta
 			   << " oltre il cap di " << e.cap_obj
 			   << " a pezzo. Il pezzo resta valutato.\n\r";
 		}
+	}
+	if(proto_copy != nullptr) {
+		extract_obj(proto_copy);
 	}
 	return os.str();
 }
@@ -839,42 +862,43 @@ bool edit_listino_accept_obj_mod(const struct obj_data* obj, int slot, int new_m
 		return true;
 	}
 	const int step = edit_listino_entry_step(*e);
-	const int old_mod = obj->affected[slot].modifier;
-	const long old_total = total_apply_mod(obj, loc, -1, 0);
 	const long new_total = total_apply_mod(obj, loc, slot, new_mod);
+	struct obj_data* proto_copy = load_distinct_proto_copy(obj);
+	const long proto_total = proto_copy != nullptr
+		? total_apply_mod(proto_copy, loc, -1, 0) : 0;
+	if(proto_copy != nullptr) {
+		extract_obj(proto_copy);
+	}
+	const long delta = new_total - proto_total;
 
+	/* Lo step sul delta resta bloccante: il listino prezza il delta vs proto
+	 * con una divisione intera per lo step, quindi un delta non allineato
+	 * sotto-addebiterebbe. */
+	if(step > 1 && delta != 0 && (delta % step) != 0) {
+		err = "Il delta di " + e->label +
+			  " sul prototipo deve essere un multiplo di " + std::to_string(step) +
+			  " (delta diventerebbe " + std::to_string(delta) + ").\n\r";
+		return false;
+	}
+
+	/* Avvisi (si applica comunque): new_mod non multiplo, cap sul delta. */
 	if(step > 1 && new_mod != 0 && (new_mod % step) != 0) {
-		err = "Il " + e->label + " si vende a slot di " +
-			  (e->sign < 0 ? "-" : "") + std::to_string(step);
-		if(e->cap_obj > 0 && e->sign < 0) {
-			err += " (cap -" + std::to_string(e->cap_obj) + " a pezzo)";
-		} else if(e->cap_obj > 0) {
-			err += " (cap " + std::to_string(e->cap_obj) + " a pezzo)";
-		}
-		err += ". Il modificatore deve essere un multiplo di " +
-			   std::to_string(step) + ".\n\r";
-		return false;
+		err = "Ricordati che " + e->label + " si vende a slot di " +
+			  (e->sign < 0 ? "-" : "") + std::to_string(step) +
+			  " (il modificatore " + std::to_string(new_mod) +
+			  " non e' un multiplo di " + std::to_string(step) + ").\n\r";
 	}
-	if(e->cap_obj > 0 && e->sign < 0 && new_total < -e->cap_obj) {
-		err = "Il " + e->label + " ha cap -" + std::to_string(e->cap_obj) +
-			  " a pezzo (totale sul pezzo sarebbe " + std::to_string(new_total) +
-			  ").\n\r";
-		return false;
+	if(e->cap_obj > 0 && e->sign < 0 && delta < -e->cap_obj) {
+		err += "Ricordati che il limite di " + e->label + " e' di -" +
+			   std::to_string(e->cap_obj) +
+			   " punti a pezzo (delta sul prototipo: " + std::to_string(delta) +
+			   ").\n\r";
+	} else if(e->cap_obj > 0 && e->sign > 0 && delta > e->cap_obj) {
+		err += "Ricordati che il limite di " + e->label + " e' di " +
+			   std::to_string(e->cap_obj) +
+			   " punti a pezzo (delta sul prototipo: " + std::to_string(delta) +
+			   ").\n\r";
 	}
-	if(e->cap_obj > 0 && e->sign > 0 && new_total > e->cap_obj) {
-		err = "Il " + e->label + " ha cap " + std::to_string(e->cap_obj) +
-			  " a pezzo (totale sul pezzo sarebbe " + std::to_string(new_total) +
-			  ").\n\r";
-		return false;
-	}
-	if(step > 1 && new_total != old_total && new_total != 0 &&
-	   (new_total % step) != 0) {
-		err = "Il totale di " + e->label + " sul pezzo deve essere un multiplo di " +
-			  std::to_string(step) + " (ora " + std::to_string(old_total) +
-			  ", diventerebbe " + std::to_string(new_total) + ").\n\r";
-		return false;
-	}
-	(void)old_mod;
 	return true;
 }
 
