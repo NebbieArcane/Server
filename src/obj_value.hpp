@@ -112,8 +112,28 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 											  bool pending_artifact = false);
 
 /**
+ * Rune listino per lo stesso delta di EditAffectDeltaListinoCost, ma SENZA
+ * class_mult (mono/bi/tri). Restano malus_mult e artifact_mult.
+ * Helper unico mud + portale; non usare il rapporto XP→rune con class_mult.
+ */
+[[nodiscard]] int EditAffectDeltaListinoRunes(struct obj_data* obj, int location,
+											   int delta_mod,
+											   bool apply_malus_tariff = false,
+											   bool pending_artifact = false);
+
+/**
+ * Da XP affect gia' quotato (con class_mult) a rune alternative: toglie
+ * class_mult dell'owner, tiene malus/artifact gia' nell'XP, applica il
+ * rapporto rune/xp della riga listino. apply_bit per IMMUNE/M_IMMUNE/SUSC.
+ */
+[[nodiscard]] int EditListinoAffectRunesFromQuotedXp(const struct obj_data* obj,
+													  int location,
+													  long xp_with_class_mult,
+													  unsigned long apply_bit = 0UL);
+
+/**
  * Ripartizione XP listino come Esattore / editpool (regola xp_split_by_classes):
- * addebito = totale / n_classi. Rune non si ripartiscono.
+ * addebito = totale / n_classi. Rune non si ripartiscono e non prendono class_mult.
  */
 [[nodiscard]] long ApplyListinoXpClassSplit(long xp_total, int n_classes) noexcept;
 /** Inverso di ApplyListinoXpClassSplit: da addebito a totale listino (per rune). */

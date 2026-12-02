@@ -971,81 +971,14 @@ void ensure_portal_listino_owner(struct obj_data* obj, const std::string& toon_n
 }
 
 /**
- * Rune listino (prezzo alternativo all'XP, come sul sito) per un quote oggetto
- * sulla location: stesso rapporto rune/xp della riga edit_listino, quindi
- * eredita artifact, class_mult e malus 2x gia' nel quote XP.
- * 0 = nessuna riga con rune (resta la conversione 1 MXP = 1 rune).
+ * Rune listino alternative all'XP (helper condiviso EditListinoAffectRunesFromQuotedXp):
+ * toglie class_mult, tiene malus/artifact gia' nell'XP. 0 = niente riga rune
+ * (resta conversione 1 MXP = 1 rune in resolve_object_edit_payment).
  */
-[[nodiscard]] int object_listino_rune_for_quote(int location, long quote_xp,
+[[nodiscard]] int object_listino_rune_for_quote(const struct obj_data* obj, int location,
+											   long quote_xp,
 											   unsigned long apply_bit = 0) {
-	if(quote_xp <= 0 || !portal_listino_ready()) {
-		return 0;
-	}
-	const double scale =
-		portal_listino_param("storage_scale", static_cast<double>(kObjValueStorageScale));
-	double xp_per_unit = 0.0;
-	int rune_num = 0;
-	int rune_den = 1;
-	if((location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-		location == APPLY_SUSC) &&
-	   apply_bit != 0UL) {
-		long raw_sum = 0;
-		long r_num = 0;
-		long r_den = 1;
-		bool any = false;
-		for(unsigned long b = 1UL; b != 0UL; b <<= 1) {
-			if((apply_bit & b) == 0UL) {
-				continue;
-			}
-			ObjEditListinoSpec spec {};
-			int rn = 0;
-			int rd = 1;
-			if(!portal_listino_affect_by_bit(location, b, spec) ||
-			   spec.positive_unit_raw <= 0 ||
-			   !portal_listino_affect_rune_bit(location, b, rn, rd) || rn <= 0 ||
-			   rd <= 0) {
-				continue;
-			}
-			raw_sum += spec.positive_unit_raw;
-			const long nn = r_num * static_cast<long>(rd) + static_cast<long>(rn) * r_den;
-			const long dd = r_den * static_cast<long>(rd);
-			long a = nn < 0 ? -nn : nn;
-			long d = dd < 0 ? -dd : dd;
-			while(d != 0) {
-				const long t = a % d;
-				a = d;
-				d = t;
-			}
-			const long g = a > 0 ? a : 1;
-			r_num = nn / g;
-			r_den = dd / g;
-			any = true;
-		}
-		if(!any || raw_sum <= 0 || r_num <= 0 || r_den <= 0) {
-			return 0;
-		}
-		xp_per_unit = static_cast<double>(raw_sum) * scale;
-		rune_num = static_cast<int>(r_num);
-		rune_den = static_cast<int>(r_den);
-	}
-	else {
-		ObjEditListinoSpec spec {};
-		if(!portal_listino_affect_by_location(location, spec) ||
-		   spec.positive_unit_raw <= 0) {
-			return 0;
-		}
-		if(!portal_listino_affect_rune(location, rune_num, rune_den) || rune_num <= 0 ||
-		   rune_den <= 0) {
-			return 0;
-		}
-		xp_per_unit = static_cast<double>(spec.positive_unit_raw) * scale;
-	}
-	if(xp_per_unit <= 0.0) {
-		return 0;
-	}
-	const double rune = static_cast<double>(quote_xp) * static_cast<double>(rune_num) /
-						(static_cast<double>(rune_den) * xp_per_unit);
-	return std::max(0, static_cast<int>(std::ceil(rune - 1e-9)));
+	return EditListinoAffectRunesFromQuotedXp(obj, location, quote_xp, apply_bit);
 }
 
 /**
@@ -3424,12 +3357,18 @@ struct ToonInventoryEditScan {
 			}
 
 			const int n_cls = std::max(1, class_count_for_toon(toon_id));
-			/* Listino pieno (class_mult); addebito Esattore = / n_classi. Rune sul totale. */
+			/* Listino pieno (class_mult); addebito Esattore = / n_classi.
+			 * Rune: helper senza class_mult (EditListinoAffectRunesFromQuotedXp). */
 			const long xp_pay = ApplyListinoXpClassSplit(xp_raw, n_cls);
 			const long malus_pay =
 				ApplyListinoXpClassSplit(malus_split.malus_xp_raw, n_cls);
 			const long bonus_pay =
 				ApplyListinoXpClassSplit(malus_split.bonus_xp_raw, n_cls);
+			const unsigned long quote_bit =
+				(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
+				 location == APPLY_SUSC)
+					? static_cast<unsigned long>(target_modifier)
+					: 0UL;
 			Json d = quote_xp_json(xp_pay, pq);
 			d["location"] = location;
 			/* Prezzo rune alternativo (listino): lo slider % rune lo usa al posto
@@ -3437,12 +3376,8 @@ struct ToonInventoryEditScan {
 			d["payment_model"] = "object";
 			d["n_classes"] = n_cls;
 			d["xp_listino_total"] = xp_raw;
-			d["rune_listino"] = object_listino_rune_for_quote(
-				location, xp_raw,
-				(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-				 location == APPLY_SUSC)
-					? static_cast<unsigned long>(target_modifier)
-					: 0UL);
+			d["rune_listino"] =
+				object_listino_rune_for_quote(obj, location, xp_raw, quote_bit);
 			/* Su clear bit (resi/imm/spell) serve il bit in target_modifier. */
 			d["target_modifier"] = target_modifier;
 			d["clear_slot"] = clear_slot ? 1 : 0;
@@ -3467,7 +3402,7 @@ struct ToonInventoryEditScan {
 				d["malus_part"]["payment_model"] = "object";
 				d["malus_part"]["xp_listino_total"] = malus_split.malus_xp_raw;
 				d["malus_part"]["rune_listino"] = object_listino_rune_for_quote(
-					location, malus_split.malus_xp_raw, 0UL);
+					obj, location, malus_split.malus_xp_raw, 0UL);
 				d["bonus_part"] = quote_xp_json(bonus_pay, 0);
 				d["bonus_part"]["from"] = 0;
 				d["bonus_part"]["to"] = malus_split.to;
@@ -3475,7 +3410,7 @@ struct ToonInventoryEditScan {
 				d["bonus_part"]["payment_model"] = "object";
 				d["bonus_part"]["xp_listino_total"] = malus_split.bonus_xp_raw;
 				d["bonus_part"]["rune_listino"] = object_listino_rune_for_quote(
-					location, malus_split.bonus_xp_raw, 0UL);
+					obj, location, malus_split.bonus_xp_raw, 0UL);
 			}
 			if(clear_slot) {
 				d["note"] = "Rimuovi slot: libera lo slot (gratis, listino)";
@@ -3750,9 +3685,17 @@ struct ToonInventoryEditScan {
 				(recovers_malus && !clear_slot &&
 				 object_edit_malus_crosses_to_bonus(location, cur_before,
 													 target_modifier));
+			/* Rune senza class_mult (helper condiviso); calcolare prima di extract. */
+			const unsigned long pay_bit =
+				(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
+				 location == APPLY_SUSC)
+					? static_cast<unsigned long>(target_modifier)
+					: 0UL;
+			const int quote_rune_listino =
+				object_listino_rune_for_quote(obj, location, quote_xp, pay_bit);
 			extract_obj(obj);
 
-			/* Pagamento Esattore: listino / n_classi; rune dal totale listino. */
+			/* Pagamento Esattore: listino / n_classi; rune senza class_mult. */
 			const int n_cls_pay = std::max(1, class_count_for_toon(target_toon_id));
 			const long quote_xp_pay = ApplyListinoXpClassSplit(quote_xp, n_cls_pay);
 			int xp_cost = 0;
@@ -3760,13 +3703,7 @@ struct ToonInventoryEditScan {
 			std::string pay_resolve_err;
 			if(!resolve_object_edit_payment(pay_xp, pay_rune, quote_xp_pay, quote_pq,
 										   xp_cost, rune_cost, pay_resolve_err,
-										   object_listino_rune_for_quote(
-											   location, quote_xp,
-											   (location == APPLY_IMMUNE ||
-												location == APPLY_M_IMMUNE ||
-												location == APPLY_SUSC)
-												   ? static_cast<unsigned long>(target_modifier)
-												   : 0UL))) {
+										   quote_rune_listino)) {
 				extract_obj(after);
 				return fail_affect(pay_resolve_err.c_str(), 402);
 			}

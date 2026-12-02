@@ -900,13 +900,12 @@ EditListinoCost edit_listino_normal_cost(const char* code, int units, int n_clas
 	}
 	c.xp = std::max(0LL, xp);
 
+	/* Rune: artifact_si, class_mult_no (come overedit e affect oggetto). */
 	const long long rune_num = static_cast<long long>(e->rune_num) *
 							   static_cast<long long>(units) *
-							   static_cast<long long>(r.artifact_mult_num) *
-							   static_cast<long long>(cm_n);
+							   static_cast<long long>(r.artifact_mult_num);
 	const long long rune_den = static_cast<long long>(std::max(1, e->rune_den)) *
 							   static_cast<long long>(std::max(1, r.artifact_mult_den)) *
-							   static_cast<long long>(std::max(1, cm_d)) *
 							   static_cast<long long>(step);
 	if(r.rune_rounding_ceil) {
 		c.rune = ceil_frac(rune_num, rune_den);

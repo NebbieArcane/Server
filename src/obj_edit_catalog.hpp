@@ -81,6 +81,8 @@ struct ObjEditMalusSplit {
 /**
  * Simula affect target → delta costo listino (AnalyzeObjEdit.diff prima/dopo).
  * class_mult e Artifact +50% (solo se ITEM_IMMUNE) via EditAffectDeltaListinoCost.
+ * Rune alternative: EditAffectDeltaListinoRunes / EditListinoAffectRunesFromQuotedXp
+ * (senza class_mult; malus/artifact restano).
  * Recupero malus a 0: EditAffectDeltaListinoCost(..., apply_malus_tariff=true).
  * Malus che attraversa lo zero fino a bonus: malus→0 (2×) + 0→target (1×);
  * se split_out != nullptr viene riempito.

@@ -1178,8 +1178,30 @@ long ListinoXpTotalFromPay(long xp_pay, int n_classes) noexcept {
 	return std::max(0L, xp_pay * static_cast<long>(n));
 }
 
-long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mod,
-								bool apply_malus_tariff, bool pending_artifact) {
+namespace {
+
+[[nodiscard]] long long gcd_ll(long long a, long long b) noexcept {
+	if(a < 0) {
+		a = -a;
+	}
+	if(b < 0) {
+		b = -b;
+	}
+	while(b != 0) {
+		const long long t = a % b;
+		a = b;
+		b = t;
+	}
+	return a > 0 ? a : 1;
+}
+
+/**
+ * XP listino affect (scala storage). apply_class_mult=false → rune path.
+ */
+[[nodiscard]] long EditAffectDeltaListinoCostImpl(struct obj_data* obj, int location,
+												  int delta_mod, bool apply_malus_tariff,
+												  bool pending_artifact,
+												  bool apply_class_mult) {
 	if(obj == nullptr || location == APPLY_NONE || location == APPLY_SKIP ||
 	   delta_mod == 0) {
 		return 0;
@@ -1192,12 +1214,14 @@ long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mo
 	}
 
 	long scaled = raw * kObjValueStorageScale;
-	const std::string owner = ResolveEditOwnerName(obj);
-	const int classes = ResolveOwnerClassCount(owner);
-	const double mult = ClassMultFromCount(classes);
-	if(mult != 1.0) {
-		scaled = static_cast<long>(
-			std::llround(static_cast<double>(scaled) * mult));
+	if(apply_class_mult) {
+		const std::string owner = ResolveEditOwnerName(obj);
+		const int classes = ResolveOwnerClassCount(owner);
+		const double mult = ClassMultFromCount(classes);
+		if(mult != 1.0) {
+			scaled = static_cast<long>(
+				std::llround(static_cast<double>(scaled) * mult));
+		}
 	}
 
 	const auto& rules = edit_listino_rules_cache();
@@ -1213,6 +1237,134 @@ long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mo
 		scaled = (scaled * rules.artifact_mult_num) / den;
 	}
 	return scaled;
+}
+
+/** Rapporto XP (scala storage) / rune per unita' di modifier (o bit). */
+[[nodiscard]] bool listino_affect_xp_rune_unit(int location, unsigned long apply_bit,
+											   double& xp_per_unit, int& rune_num,
+											   int& rune_den) {
+	xp_per_unit = 0.0;
+	rune_num = 0;
+	rune_den = 1;
+
+	auto add_entry = [&](const EditListinoEntry& e) {
+		if(e.xp <= 0 || e.rune_num <= 0) {
+			return false;
+		}
+		const int step = edit_listino_entry_step(e);
+		const double xp_u =
+			static_cast<double>(e.xp) / static_cast<double>(step > 0 ? step : 1);
+		long r_num = e.rune_num;
+		long r_den = static_cast<long>(e.rune_den > 0 ? e.rune_den : 1) *
+					 static_cast<long>(step > 0 ? step : 1);
+		const long g = static_cast<long>(gcd_ll(r_num, r_den));
+		r_num /= g;
+		r_den /= g;
+		if(r_num <= 0 || r_den <= 0 || xp_u <= 0.0) {
+			return false;
+		}
+		if(xp_per_unit <= 0.0) {
+			xp_per_unit = xp_u;
+			rune_num = static_cast<int>(r_num);
+			rune_den = static_cast<int>(r_den);
+			return true;
+		}
+		/* Bit multipli: somma XP unita' e combina frazioni rune. */
+		xp_per_unit += xp_u;
+		const long nn = static_cast<long>(rune_num) * r_den + r_num * rune_den;
+		const long dd = static_cast<long>(rune_den) * r_den;
+		const long gg = static_cast<long>(gcd_ll(nn, dd));
+		rune_num = static_cast<int>(nn / gg);
+		rune_den = static_cast<int>(dd / gg);
+		return true;
+	};
+
+	if((location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
+		location == APPLY_SUSC) &&
+	   apply_bit != 0UL) {
+		bool any = false;
+		for(unsigned long b = 1UL; b != 0UL; b <<= 1) {
+			if((apply_bit & b) == 0UL) {
+				continue;
+			}
+			const EditListinoEntry* e = edit_listino_find_apply(location, b);
+			if(e == nullptr || !add_entry(*e)) {
+				continue;
+			}
+			any = true;
+		}
+		return any && xp_per_unit > 0.0 && rune_num > 0 && rune_den > 0;
+	}
+
+	if(location == APPLY_WEAPON_SPELL && apply_bit != 0UL) {
+		const EditListinoEntry* e = edit_listino_find_apply(location, apply_bit);
+		return e != nullptr && add_entry(*e);
+	}
+
+	const EditListinoEntry* e = edit_listino_find_apply(location, 0UL);
+	return e != nullptr && add_entry(*e);
+}
+
+[[nodiscard]] int listino_affect_xp_to_runes(int location, long quote_xp,
+											unsigned long apply_bit) {
+	if(quote_xp <= 0) {
+		return 0;
+	}
+	double xp_per_unit = 0.0;
+	int rune_num = 0;
+	int rune_den = 1;
+	if(!listino_affect_xp_rune_unit(location, apply_bit, xp_per_unit, rune_num,
+									rune_den) ||
+	   xp_per_unit <= 0.0 || rune_num <= 0 || rune_den <= 0) {
+		return 0;
+	}
+	const double rune = static_cast<double>(quote_xp) * static_cast<double>(rune_num) /
+						(static_cast<double>(rune_den) * xp_per_unit);
+	return std::max(0, static_cast<int>(std::ceil(rune - 1e-9)));
+}
+
+} // namespace
+
+long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mod,
+								bool apply_malus_tariff, bool pending_artifact) {
+	return EditAffectDeltaListinoCostImpl(obj, location, delta_mod, apply_malus_tariff,
+										  pending_artifact, /*apply_class_mult=*/true);
+}
+
+int EditAffectDeltaListinoRunes(struct obj_data* obj, int location, int delta_mod,
+								bool apply_malus_tariff, bool pending_artifact) {
+	const long xp_flat = EditAffectDeltaListinoCostImpl(
+		obj, location, delta_mod, apply_malus_tariff, pending_artifact,
+		/*apply_class_mult=*/false);
+	if(xp_flat <= 0) {
+		return 0;
+	}
+	const unsigned long bit =
+		(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
+		 location == APPLY_SUSC || location == APPLY_WEAPON_SPELL)
+			? static_cast<unsigned long>(delta_mod)
+			: 0UL;
+	return listino_affect_xp_to_runes(location, xp_flat, bit);
+}
+
+int EditListinoAffectRunesFromQuotedXp(const struct obj_data* obj, int location,
+									   long xp_with_class_mult,
+									   unsigned long apply_bit) {
+	if(xp_with_class_mult <= 0) {
+		return 0;
+	}
+	const std::string owner = ResolveEditOwnerName(obj);
+	const int classes = std::max(1, ResolveOwnerClassCount(owner));
+	const auto [cn, cd] = edit_listino_class_mult_frac(classes);
+	const int cnum = cn > 0 ? cn : 1;
+	const int cden = cd > 0 ? cd : 1;
+	long xp_flat = xp_with_class_mult;
+	if(cnum != cden) {
+		xp_flat = static_cast<long>(std::llround(
+			static_cast<double>(xp_with_class_mult) * static_cast<double>(cden) /
+			static_cast<double>(cnum)));
+	}
+	return listino_affect_xp_to_runes(location, xp_flat, apply_bit);
 }
 
 long EditArtifactFlagListinoCost(const struct obj_data* obj) {

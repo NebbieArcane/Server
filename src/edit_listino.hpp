@@ -149,8 +149,8 @@ edit_listino_rows_for_apply(int apply_loc);
 
 /**
  * Costo listino normale (non over) per `units` unita':
- * artifact * class_mult; xp ripartito per n_classes se la regola e' accesa;
- * rune arrotondate per eccesso.
+ * XP: artifact * class_mult; ripartito per n_classes se la regola e' accesa.
+ * Rune: artifact si, class_mult no; arrotondate per eccesso.
  */
 [[nodiscard]] EditListinoCost edit_listino_normal_cost(const char* code, int units,
 													   int n_classes);
