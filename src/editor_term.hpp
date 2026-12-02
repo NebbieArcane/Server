@@ -28,6 +28,19 @@ void EditorAppendTwoColumns(std::string& out, const char* left, const char* righ
 unsigned long EditorImmunityLevelMask();
 /** Numero di voci di una tabella nomi terminata da "\n". */
 int EditorCountNames(const char* const* names);
+/** Esito di EditorParseBitMenuArg. */
+enum class EditorBitMenuParse {
+	Empty,
+	Invalid,
+	Valid
+};
+/** Interpreta arg come scelta 1..count di un menu a bit (from_chars, tutta
+ *  la stringa; spazi e a capo iniziali/finali ignorati). Empty: invio vuoto.
+ *  Valid: *index e' 0-based. Invalid: non numerico o fuori da 1..count. */
+[[nodiscard]] EditorBitMenuParse EditorParseBitMenuArg(const char* arg, int count,
+													   int* index);
+/** "Valore non valido: scegli un numero da 1 a N, invio vuoto per uscire." */
+void EditorBitMenuInvalid(struct char_data* ch, int count);
 /** Da "3" al bit 1UL<<2, se 1 <= n <= count; altrimenti 0. */
 unsigned long EditorBitFromArg(const char* arg, int count);
 /** Accende/spegne bit. Se bit e' nella exclusive_mask e lo si accende, gli
@@ -38,6 +51,19 @@ unsigned long EditorToggleBit(unsigned long bits, unsigned long bit,
  *  title senza newline; footer facoltativo (con \n\r finali). */
 void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bits,
 					   const char* const* names, const char* footer = nullptr);
+/** Una word di un menu a bit: valore attuale, tabella nomi (terminata da
+ *  "\n") e quante voci mostrarne (count < 0 = tutta la tabella). */
+struct EditorBitWord {
+	unsigned long bits;
+	const char* const* names;
+	int count;
+};
+/** Come EditorShowBitMenu, su una o piu' word (es. extra_flags + extra_flags2):
+ *  la numerazione prosegue da una word all'altra. Con paged, in modo lineare
+ *  la lista passa da page_string (titolo e footer restano send_to_char). */
+void EditorShowBitMenuWords(struct char_data* ch, const char* title,
+							const EditorBitWord* words, int nwords,
+							const char* footer, bool paged);
 /** Send an editor prompt. VT100: message only (byte-identical). Linear mode:
  *  strip leading newlines/CRs (they only space text after a VT100 home-clear),
  *  then append a newline if the message does not already end with one, so

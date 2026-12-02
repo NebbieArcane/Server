@@ -397,7 +397,6 @@ static void ObjShowValueBitMenu(struct char_data* ch, int type_flag, int idx) {
 					  static_cast<unsigned long>(
 						  static_cast<unsigned>(ch->specials.objedit->obj_flags.value[idx])),
 					  names, kBitMenuNote);
-	EditorPrompt(ch, "--> ");
 }
 
 const char* obj_edit_menu = "    1) Name                    2) Short description\n\r"
@@ -409,25 +408,22 @@ const char* obj_edit_menu = "    1) Name                    2) Short description
 							"   $c000913) Modifiche vs prototipo e costo edit pool$c0007\n\r\n\r";
 
 void ChangeObjFlags(struct char_data* ch, const char* arg, int type) {
-	int i, row, update;
+	int update = 0;
 	unsigned long check = 0;
-	char buf[255];
 	/* extra_bits (32) + extra_bits2 fino a VAULT (11) = 43 voci menu. */
 	static constexpr int kExtraFlagMenuCount = 43;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, kExtraFlagMenuCount, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
 		}
+	}
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update >= kExtraFlagMenuCount) {
-			return;
-		}
+	if(type != ENTER_CHECK && parsed == EditorBitMenuParse::Valid) {
 		check = (update < 32) ? (1UL << update) : (1UL << (update - 32));
         if(update<32)
         {
@@ -468,200 +464,50 @@ void ChangeObjFlags(struct char_data* ch, const char* arg, int type) {
         }
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Object Extra Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < kExtraFlagMenuCount; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            check = (i < 32) ? (1UL << i) : (1UL << (i - 32));
-            if (i < 32)
-            {
-                sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.objedit->obj_flags.extra_flags & (check)) ? "X" : " "), extra_bits[i]);
-            }
-            else
-            {
-                sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.objedit->obj_flags.extra_flags2 & (check)) ? "X" : " "), extra_bits2[i-32]);
-            }
-
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, row + 8, 1);
-        EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        sprintf(buf, "\n\rObject Extra Flags:\n\r\n\r");
-        send_to_char(buf, ch);
-
-        for(i = 0; i < kExtraFlagMenuCount; i++)
-        {
-            check = (i < 32) ? (1UL << i) : (1UL << (i - 32));
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i < 32)
-            {
-                if(i & 1)
-                {
-                    fmt2 % "" % (i + 1) % ((ch->specials.objedit->obj_flags.extra_flags & (check)) ? "X" : " ") % extra_bits[i];
-                    sb.append(fmt2.str().c_str());
-                }
-                else
-                {
-                    fmt % (i + 1) % ((ch->specials.objedit->obj_flags.extra_flags & (check)) ? "X" : " ") % extra_bits[i];
-                    sb.append(fmt.str().c_str());
-                    x = strlen(fmt.str().c_str());
-                }
-            }
-            else
-            {
-                if(i & 1)
-                {
-                    fmt2 % "" % (i + 1) % ((ch->specials.objedit->obj_flags.extra_flags2 & (check)) ? "X" : " ") % extra_bits2[i-32];
-                    sb.append(fmt2.str().c_str());
-                }
-                else
-                {
-                    fmt % (i + 1) % ((ch->specials.objedit->obj_flags.extra_flags2 & (check)) ? "X" : " ") % extra_bits2[i-32];
-                    sb.append(fmt.str().c_str());
-                    x = strlen(fmt.str().c_str());
-                }
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-		/* Count dispari: ultima voce in colonna sinistra senza \n\r. */
-		if((kExtraFlagMenuCount & 1) != 0) {
-			sb.append("\n\r");
-		}
-		sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-        EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
-    }
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.objedit->obj_flags.extra_flags), extra_bits, 32},
+			{static_cast<unsigned long>(ch->specials.objedit->obj_flags.extra_flags2), extra_bits2,
+			 kExtraFlagMenuCount - 32},
+		};
+		EditorShowBitMenuWords(ch, "Object Extra Flags:", words, 2, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, kExtraFlagMenuCount);
+	}
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 
 void ChangeObjWear(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	constexpr int kWearToggleCount = 20;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, kWearToggleCount, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
 		}
-
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 19) {
-			return;
-		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
-
-		if(IS_SET(ch->specials.objedit->obj_flags.wear_flags, i)) {
-			REMOVE_BIT(ch->specials.objedit->obj_flags.wear_flags, i);
-		}
-		else {
-			SET_BIT(ch->specials.objedit->obj_flags.wear_flags, i);
+		if(parsed == EditorBitMenuParse::Valid) {
+			ch->specials.objedit->obj_flags.wear_flags = static_cast<unsigned int>(
+				EditorToggleBit(ch->specials.objedit->obj_flags.wear_flags, 1UL << update));
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Object Wear Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < 20; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.objedit->obj_flags.wear_flags & (check)) ? "X" : " "), wear_bits[i]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-        EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rObject Wear Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 20; i++)
-        {
-            check = 1;
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.objedit->obj_flags.wear_flags & (check)) ? "X" : " ") % wear_bits[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.objedit->obj_flags.wear_flags & (check)) ? "X" : " ") % wear_bits[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-        EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
-    }
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.objedit->obj_flags.wear_flags), wear_bits, kWearToggleCount},
+		};
+		EditorShowBitMenuWords(ch, "Object Wear Flags:", words, 1, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, kWearToggleCount);
+	}
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
@@ -2275,16 +2121,16 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 		const char** bit_names = ApplyModifierBitNames(bit_loc);
 		if(bit_names != nullptr) {
 			/* Invio a vuoto: conferma il valore gia' costruito coi toggle. */
-			if(!*arg || *arg == '\n') {
+			int bit_index = 0;
+			const int nbits = EditorCountNames(bit_names);
+			const EditorBitMenuParse parsed = EditorParseBitMenuArg(arg, nbits, &bit_index);
+			if(parsed == EditorBitMenuParse::Empty) {
 				ch->specials.oedit = CHANGE_OBJ_AFFECTS;
 				ChangeObjAffects(ch, "", ENTER_CHECK);
 				return;
 			}
-			const unsigned long bit = EditorBitFromArg(arg, EditorCountNames(bit_names));
-			if(bit == 0UL) {
-				send_to_char("\n\rNumero non valido.\n\r", ch);
-			}
-			else {
+			if(parsed == EditorBitMenuParse::Valid) {
+				const unsigned long bit = 1UL << bit_index;
 				const unsigned long cur = static_cast<unsigned long>(
 					static_cast<unsigned>(ch->specials.objedit->affected[affect-1].modifier));
 				const int next = static_cast<int>(static_cast<unsigned>(
@@ -2297,8 +2143,12 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 					ch->specials.objedit->affected[affect-1].modifier = next;
 				}
 			}
+			/* Prima il menu (in VT100 pulisce lo schermo), poi l'errore, poi il prompt. */
 			ObjShowAffectBitMenu(ch, affect, bit_loc,
 								 ch->specials.objedit->affected[affect-1].modifier);
+			if(parsed == EditorBitMenuParse::Invalid) {
+				EditorBitMenuInvalid(ch, nbits);
+			}
 			ObjSendAffectBitPrompt(ch, affect, bit_loc);
 			return;
 		}
@@ -2452,25 +2302,30 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 		if(value_bit_names != nullptr) {
 			if(type == ENTER_CHECK) {
 				ObjShowValueBitMenu(ch, ch->specials.objedit->obj_flags.type_flag, value);
+				EditorPrompt(ch, "--> ");
 				return;
 			}
 			/* Invio a vuoto: conferma e torna alla lista dei value. */
-			if(!*arg || *arg == '\n') {
+			int bit_index = 0;
+			const int nbits = EditorCountNames(value_bit_names);
+			const EditorBitMenuParse parsed = EditorParseBitMenuArg(arg, nbits, &bit_index);
+			if(parsed == EditorBitMenuParse::Empty) {
 				ch->specials.oedit = CHANGE_OBJ_VALUES;
 				ChangeObjValues(ch, "", ENTER_CHECK);
 				return;
 			}
-			const unsigned long bit = EditorBitFromArg(arg, EditorCountNames(value_bit_names));
-			if(bit == 0UL) {
-				send_to_char("\n\rNumero non valido.\n\r", ch);
-			}
-			else {
+			if(parsed == EditorBitMenuParse::Valid) {
+				const unsigned long bit = 1UL << bit_index;
 				const unsigned long cur = static_cast<unsigned long>(
 					static_cast<unsigned>(ch->specials.objedit->obj_flags.value[value]));
 				ch->specials.objedit->obj_flags.value[value] = static_cast<int>(
 					static_cast<unsigned>(EditorToggleBit(cur, bit, 0UL)));
 			}
 			ObjShowValueBitMenu(ch, ch->specials.objedit->obj_flags.type_flag, value);
+			if(parsed == EditorBitMenuParse::Invalid) {
+				EditorBitMenuInvalid(ch, nbits);
+			}
+			EditorPrompt(ch, "--> ");
 			return;
 		}
 	}

@@ -134,87 +134,37 @@ static void SendCurrentExits(struct room_data* rp, struct char_data* ch) {
 }
 
 void ChangeRoomFlags(struct room_data* rp, struct char_data* ch, const char* arg, int type) {
-	int i, row, update;
-	char buf[255];
+	int update = 0;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, 32, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.edit = MAIN_MENU;
 			UpdateRoomMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = 1 << update;
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 31) {
-			return;
-		}
-		i = 1<<update;
-
-		if(IS_SET(rp->room_flags, i)) {
-			REMOVE_BIT(rp->room_flags, i);
-		}
-		else {
-			SET_BIT(rp->room_flags, i);
+			if(IS_SET(rp->room_flags, i)) {
+				REMOVE_BIT(rp->room_flags, i);
+			}
+			else {
+				SET_BIT(rp->room_flags, i);
+			}
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Room Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < 32; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((rp->room_flags & (1<<i)) ? "X" : " "), room_bits[i]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rRoom Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 32; i++)
-        {
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((rp->room_flags & (1<<i)) ? "X" : " ") % room_bits[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((rp->room_flags & (1<<i)) ? "X" : " ") % room_bits[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(rp->room_flags), room_bits, 32},
+		};
+		EditorShowBitMenuWords(ch, "Room Flags:", words, 1, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, 32);
+	}
 
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
@@ -725,7 +675,7 @@ void ChangeExitDir(struct room_data* rp, struct char_data* ch, const char* arg,
 
 void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 				   int type) {
-	int update, dir, row, i = 0;
+	int update, dir, i = 0;
 	char buf[255];
 
 #if 0
@@ -733,8 +683,10 @@ void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 
 	dir = ch->specials.edit - CHANGE_EXIT_NORTH;
 
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, 9, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.edit = CHANGE_NUMBER_NORTH + dir;
 			sprintf(buf, "\n\r\n\rOld room # of %s exit: %ld.",
 					aszExitName[ dir ], rp->dir_option[dir]->to_room);
@@ -745,9 +697,7 @@ void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 			return;
 		}
 
-		update = atoi(arg) - 1;
-
-		if(update >= 0 && update <= 8) {
+		if(parsed == EditorBitMenuParse::Valid) {
 			i = 1 << update;
 
 			if(IS_SET(rp->dir_option[dir]->exit_info, i)) {
@@ -763,62 +713,16 @@ void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 		rp->dir_option[dir]->exit_info = 0;
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Flags of %s exit:", aszExitName[ dir ]);
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < 9; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((rp->dir_option[dir]->exit_info & (1<<i)) ? "X" : " "), exit_bits[ i ]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        sprintf(buf, "\n\rFlags of %s exit:\n\r\n\r", aszExitName[ dir ]);
-        send_to_char(buf, ch);
-
-        for(i = 0; i < 9; i++)
-        {
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((rp->dir_option[dir]->exit_info & (1<<i)) ? "X" : " ") % exit_bits[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((rp->dir_option[dir]->exit_info & (1<<i)) ? "X" : " ") % exit_bits[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	{
+		snprintf(buf, sizeof(buf), "Flags of %s exit:", aszExitName[ dir ]);
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(rp->dir_option[dir]->exit_info), exit_bits, 9},
+		};
+		EditorShowBitMenuWords(ch, buf, words, 1, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, 9);
+	}
 
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to continue.\n\r--> ");
 }

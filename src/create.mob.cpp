@@ -109,217 +109,89 @@ const char* mob_edit_menu = "    1) Name                    2) Short description
 
 
 void ChangeMobActFlags(struct char_data* ch, const char* arg, int type) {
-	int i, row, update;
-	char buf[255];
+	int update = 0;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, 32, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = 1 << update;
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 31) {
-			return;
-		}
-		i = 1<<update;
-
-		if(i != ACT_POLYSELF)  {         /* do not allow polyself flags */
-			if(IS_SET(ch->specials.mobedit->specials.act, i)) {
-				REMOVE_BIT(ch->specials.mobedit->specials.act, i);
-			}
-			else {
-				SET_BIT(ch->specials.mobedit->specials.act, i);
+			if(i != ACT_POLYSELF)  {         /* do not allow polyself flags */
+				if(IS_SET(ch->specials.mobedit->specials.act, i)) {
+					REMOVE_BIT(ch->specials.mobedit->specials.act, i);
+				}
+				else {
+					SET_BIT(ch->specials.mobedit->specials.act, i);
+				}
 			}
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Mobile Action Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < 32; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->specials.act & (1<<i)) ? "X" : " "), action_bits[i]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Action Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 32; i++)
-        {
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->specials.act & (1<<i)) ? "X" : " ") % action_bits[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->specials.act & (1<<i)) ? "X" : " ") % action_bits[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->specials.act), action_bits, 32},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Action Flags:", words, 1, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, 32);
+	}
 
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobAffFlags(struct char_data* ch, const char* arg, int type) {
-	int row, update;
-	char buf[255];
-	long i;
-	unsigned long check = 0;
+	int update = 0;
+	constexpr int kAffToggleCount = 37; /* voci 1-37 attivabili; 38-41 solo in lista */
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, kAffToggleCount, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const unsigned long check = (update < 32) ? (1UL << update) : (1UL << (update - 32));
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 36) {
-			return;
+			if(update < 32) {
+				if(IS_SET(ch->specials.mobedit->specials.affected_by, check)) {
+					REMOVE_BIT(ch->specials.mobedit->specials.affected_by, check);
+				}
+				else {
+					SET_BIT(ch->specials.mobedit->specials.affected_by, check);
+				}
+			}
+			else {
+				if(IS_SET(ch->specials.mobedit->specials.affected_by2, check)) {
+					REMOVE_BIT(ch->specials.mobedit->specials.affected_by2, check);
+				}
+				else {
+					SET_BIT(ch->specials.mobedit->specials.affected_by2, check);
+				}
+			}
 		}
-		check = (update < 32) ? (1UL << update) : (1UL << (update - 32));
-
-        if(update<32)
-        {
-            if(IS_SET(ch->specials.mobedit->specials.affected_by, check)) {
-                REMOVE_BIT(ch->specials.mobedit->specials.affected_by, check);
-            }
-            else {
-                SET_BIT(ch->specials.mobedit->specials.affected_by, check);
-            }
-        }
-        else
-        {
-            if(IS_SET(ch->specials.mobedit->specials.affected_by2, check)) {
-                REMOVE_BIT(ch->specials.mobedit->specials.affected_by2, check);
-            }
-            else {
-                SET_BIT(ch->specials.mobedit->specials.affected_by2, check);
-            }
-        }
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Mobile Affect Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < 41; i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-
-            check = (i < 32) ? (1UL << i) : (1UL << (i - 32));
-            if (i < 32)
-            {
-                sprintf(buf, "%-2ld [%s] %s", i + 1, ((ch->specials.mobedit->specials.affected_by & (check)) ? "X" : " "), affected_bits[ i ]);
-                send_to_char(buf, ch);
-            }
-            else
-            {
-                sprintf(buf, "%-2ld [%s] %s", i + 1, ((ch->specials.mobedit->specials.affected_by2 & (check)) ? "X" : " "), affected_bits2[ i-32 ]);
-                send_to_char(buf, ch);
-            }
-        }
-
-        EditorGoto(ch, 21, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Affect Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 41; i++)
-        {
-            check = (i < 32) ? (1UL << i) : (1UL << (i - 32));
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i < 32)
-            {
-                if(i & 1)
-                {
-                    fmt2 % "" % (i + 1) % ((ch->specials.mobedit->specials.affected_by & (check)) ? "X" : " ") % affected_bits[i];
-                    sb.append(fmt2.str().c_str());
-                }
-                else
-                {
-                    fmt % (i + 1) % ((ch->specials.mobedit->specials.affected_by & (check)) ? "X" : " ") % affected_bits[i];
-                    sb.append(fmt.str().c_str());
-                    x = strlen(fmt.str().c_str());
-                }
-            }
-            else
-            {
-                if(i & 1)
-                {
-                    fmt2 % "" % (i + 1) % ((ch->specials.mobedit->specials.affected_by2 & (check)) ? "X" : " ") % affected_bits2[i-32];
-                    sb.append(fmt2.str().c_str());
-                }
-                else
-                {
-                    fmt % (i + 1) % ((ch->specials.mobedit->specials.affected_by2 & (check)) ? "X" : " ") % affected_bits2[i-32];
-                    sb.append(fmt.str().c_str());
-                    x = strlen(fmt.str().c_str());
-                }
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	{
+		/* 32 voci di affected_bits + le prime 9 di affected_bits2, come prima. */
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->specials.affected_by), affected_bits, 32},
+			{static_cast<unsigned long>(ch->specials.mobedit->specials.affected_by2), affected_bits2, 9},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Affect Flags:", words, 2, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, kAffToggleCount);
+	}
 
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
@@ -1326,273 +1198,116 @@ void ChangeMobRace(struct char_data* ch, const char* arg, int type) {
 }
 
 void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
-	int i, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	const int nflags = immunity_flag_count();
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, nflags, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-	}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = static_cast<int>(immunity_bit_at(update));
 
-
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update >= immunity_flag_count()) {
-			return;
+			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+			ch->specials.mobedit->immune = static_cast<unsigned>(
+				EditorToggleBit(ch->specials.mobedit->immune, static_cast<unsigned long>(i),
+								EditorImmunityLevelMask()));
 		}
-		i = static_cast<int>(immunity_bit_at(update));
-
-		/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
-		ch->specials.mobedit->immune = static_cast<unsigned>(
-			EditorToggleBit(ch->specials.mobedit->immune, static_cast<unsigned long>(i),
-							EditorImmunityLevelMask()));
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Mobile Resistances Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < immunity_flag_count(); i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            check = static_cast<int>(immunity_bit_at(i));
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->immune & (check)) ? "X" : " "), immunity_names[i]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Resistances Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < immunity_flag_count(); i++)
-        {
-            check = static_cast<int>(immunity_bit_at(i));
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->immune), immunity_names, -1},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Resistances Flags:", words, 1, nullptr, true);
+	}
 
 	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, nflags);
+	}
 
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
-	int i, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	const int nflags = immunity_flag_count();
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, nflags, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-	}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = static_cast<int>(immunity_bit_at(update));
 
-
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update >= immunity_flag_count()) {
-			return;
+			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+			ch->specials.mobedit->M_immune = static_cast<unsigned>(
+				EditorToggleBit(ch->specials.mobedit->M_immune, static_cast<unsigned long>(i),
+								EditorImmunityLevelMask()));
 		}
-		i = static_cast<int>(immunity_bit_at(update));
-
-		/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
-		ch->specials.mobedit->M_immune = static_cast<unsigned>(
-			EditorToggleBit(ch->specials.mobedit->M_immune, static_cast<unsigned long>(i),
-							EditorImmunityLevelMask()));
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Mobile Immunities Flags:");
-        send_to_char(buf, ch);
-
-        row = 0;
-        for(i = 0; i < immunity_flag_count(); i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            check = static_cast<int>(immunity_bit_at(i));
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->M_immune & (check)) ? "X" : " "), immunity_names[i]);
-            send_to_char(buf, ch);
-        }
-
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Immunities Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < immunity_flag_count(); i++)
-        {
-            check = static_cast<int>(immunity_bit_at(i));
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->M_immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->M_immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->M_immune), immunity_names, -1},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Immunities Flags:", words, 1, nullptr, true);
+	}
 
 	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, nflags);
+	}
 
 	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
-	int i, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	const int nflags = immunity_flag_count();
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, nflags, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = static_cast<int>(immunity_bit_at(update));
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update >= immunity_flag_count()) {
-			return;
+			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+			ch->specials.mobedit->susc = static_cast<unsigned>(
+				EditorToggleBit(ch->specials.mobedit->susc, static_cast<unsigned long>(i),
+								EditorImmunityLevelMask()));
 		}
-		i = static_cast<int>(immunity_bit_at(update));
-
-		/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
-		ch->specials.mobedit->susc = static_cast<unsigned>(
-			EditorToggleBit(ch->specials.mobedit->susc, static_cast<unsigned long>(i),
-							EditorImmunityLevelMask()));
 	}
 
-    if(ch->term == VT100)
-    {
-        EditorClear(ch);
-        sprintf(buf, "Mobile Susceptibilities Flags:");
-        send_to_char(buf, ch);
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->susc), immunity_names, -1},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Susceptibilities Flags:", words, 1, nullptr, true);
+	}
 
-        row = 0;
-        for(i = 0; i < immunity_flag_count(); i++)
-        {
-            EditorGoto(ch, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            check = static_cast<int>(immunity_bit_at(i));
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->susc & (check)) ? "X" : " "), immunity_names[i]);
-            send_to_char(buf, ch);
-        }
+	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, nflags);
+	}
 
-        EditorGoto(ch, 20, 1);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Susceptibilities Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < immunity_flag_count(); i++)
-        {
-            check = static_cast<int>(immunity_bit_at(i));
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->susc & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->susc & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-    send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
-
-    EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 

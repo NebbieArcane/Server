@@ -6,9 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <initializer_list>
 #include <string>
+#include <string_view>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -17,6 +20,7 @@
 /***************************  Local    include ************************************/
 #include "editor_term.hpp"
 #include "comm.hpp"
+#include "modify.hpp"      /* page_string */
 #include "create.obj.hpp"   /* oedit_snapshot_clear */
 #include "vt100c.hpp"
 #include "vt_screen.hpp"     /* vt_csi_pos */
@@ -89,15 +93,52 @@ int EditorCountNames(const char* const* names) {
 	return n;
 }
 
-unsigned long EditorBitFromArg(const char* arg, int count) {
+EditorBitMenuParse EditorParseBitMenuArg(const char* arg, int count, int* index) {
 	if(arg == nullptr) {
+		return EditorBitMenuParse::Empty;
+	}
+	std::string_view in(arg);
+	while(!in.empty() && (in.front() == ' ' || in.front() == '\t' ||
+						  in.front() == '\n' || in.front() == '\r')) {
+		in.remove_prefix(1);
+	}
+	while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
+						  in.back() == '\n' || in.back() == '\r')) {
+		in.remove_suffix(1);
+	}
+	if(in.empty()) {
+		return EditorBitMenuParse::Empty;
+	}
+	int value = 0;
+	const char* const last = in.data() + in.size();
+	const auto [ptr, ec] = std::from_chars(in.data(), last, value);
+	if(ec != std::errc() || ptr != last || value < 1 || value > count) {
+		return EditorBitMenuParse::Invalid;
+	}
+	if(index != nullptr) {
+		*index = value - 1;
+	}
+	return EditorBitMenuParse::Valid;
+}
+
+void EditorBitMenuInvalid(struct char_data* ch, int count) {
+	if(ch == nullptr) {
+		return;
+	}
+	char buf[128];
+	std::snprintf(buf, sizeof(buf),
+				  "Valore non valido: scegli un numero da 1 a %d, invio vuoto per uscire.\n\r",
+				  count);
+	send_to_char(buf, ch);
+}
+
+unsigned long EditorBitFromArg(const char* arg, int count) {
+	int index = 0;
+	if(EditorParseBitMenuArg(arg, count, &index) != EditorBitMenuParse::Valid ||
+			index >= 32) {
 		return 0UL;
 	}
-	const int n = std::atoi(arg);
-	if(n < 1 || n > count || n > 32) {
-		return 0UL;
-	}
-	return 1UL << (n - 1);
+	return 1UL << index;
 }
 
 unsigned long EditorToggleBit(unsigned long bits, unsigned long bit,
@@ -111,12 +152,31 @@ unsigned long EditorToggleBit(unsigned long bits, unsigned long bit,
 	return bits | bit;
 }
 
-void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bits,
-					   const char* const* names, const char* footer) {
-	if(ch == nullptr || names == nullptr) {
+void EditorShowBitMenuWords(struct char_data* ch, const char* title,
+							const EditorBitWord* words, int nwords,
+							const char* footer, bool paged) {
+	if(ch == nullptr || words == nullptr || nwords <= 0) {
 		return;
 	}
-	const int count = EditorCountNames(names);
+	struct Entry {
+		bool set;
+		const char* name;
+	};
+	constexpr int kMaxBits = static_cast<int>(sizeof(unsigned long) * 8);
+	std::vector<Entry> entries;
+	for(int w = 0; w < nwords; ++w) {
+		const EditorBitWord& word = words[w];
+		if(word.names == nullptr) {
+			continue;
+		}
+		const int avail = EditorCountNames(word.names);
+		int n = (word.count < 0) ? avail : std::min(word.count, avail);
+		n = std::min(n, kMaxBits);
+		for(int i = 0; i < n; ++i) {
+			entries.push_back({(word.bits & (1UL << i)) != 0UL, word.names[i]});
+		}
+	}
+	const int count = static_cast<int>(entries.size());
 	const char* t = (title != nullptr) ? title : "";
 	char buf[256];
 
@@ -130,7 +190,7 @@ void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bi
 				row++;
 			}
 			std::snprintf(buf, sizeof(buf), "%-2d [%s] %s", i + 1,
-						  ((bits & (1UL << i)) ? "X" : " "), names[i]);
+						  (entries[i].set ? "X" : " "), entries[i].name);
 			send_to_char(buf, ch);
 		}
 		EditorGoto(ch, std::max(20, 4 + (count + 1) / 2 + 1), 1);
@@ -140,26 +200,47 @@ void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bi
 		return;
 	}
 
-	std::string sb("\n\r");
-	sb.append(t);
-	sb.append("\n\r\n\r");
+	std::string head("\n\r");
+	head.append(t);
+	head.append("\n\r\n\r");
+	std::string list;
 	for(int i = 0; i < count; i += 2) {
 		char left[256];
 		char right[256];
 		std::snprintf(left, sizeof(left), "     %-2d [%s] %s", i + 1,
-					  ((bits & (1UL << i)) ? "X" : " "), names[i]);
+					  (entries[i].set ? "X" : " "), entries[i].name);
 		right[0] = '\0';
 		if(i + 1 < count) {
 			std::snprintf(right, sizeof(right), "%-2d [%s] %s", i + 2,
-						  ((bits & (1UL << (i + 1))) ? "X" : " "), names[i + 1]);
+						  (entries[i + 1].set ? "X" : " "), entries[i + 1].name);
 		}
-		EditorAppendTwoColumns(sb, left, right, 45);
+		EditorAppendTwoColumns(list, left, right, 45);
 	}
-	sb.append("\n\r");
+	list.append("\n\r");
+
+	if(paged && ch->desc != nullptr) {
+		send_to_char(head.c_str(), ch);
+		page_string(ch->desc, list.c_str(), true);
+		if(footer != nullptr && *footer != '\0') {
+			send_to_char(footer, ch);
+		}
+		return;
+	}
+
+	std::string sb = head + list;
 	if(footer != nullptr && *footer != '\0') {
 		sb.append(footer);
 	}
 	send_to_char(sb.c_str(), ch);
+}
+
+void EditorShowBitMenu(struct char_data* ch, const char* title, unsigned long bits,
+					   const char* const* names, const char* footer) {
+	if(ch == nullptr || names == nullptr) {
+		return;
+	}
+	const EditorBitWord word{bits, names, -1};
+	EditorShowBitMenuWords(ch, title, &word, 1, footer, false);
 }
 
 
