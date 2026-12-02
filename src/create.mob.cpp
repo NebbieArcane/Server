@@ -66,6 +66,34 @@ namespace Alarmud {
 
 
 
+namespace {
+
+/* Dichiarazioni interne anticipate: usate da do_medit/MobEdit
+ * e tra loro prima della definizione. */
+void UpdateMobMenu(struct char_data* ch);
+void ChangeMobSpecial(struct char_data* ch, const char* arg, int type);
+void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type);
+void ChangeMobName(struct char_data* ch, const char* arg, int type);
+void ChangeMobShort(struct char_data* ch, const char* arg, int type);
+void ChangeMobLong(struct char_data* ch, const char* arg, int type);
+void ChangeMobDesc(struct char_data* ch, const char* arg, int type);
+void ChangeMobAlign(struct char_data* ch, const char* arg, int type);
+void ChangeMobHitp(struct char_data* ch, const char* arg, int type);
+void ChangeMobArmor(struct char_data* ch, const char* arg, int type);
+void ChangeMobDamplus(struct char_data* ch, const char* arg, int type);
+void ChangeMobDamsize(struct char_data* ch, const char* arg, int type);
+void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type);
+void ChangeMobMultatt(struct char_data* ch, const char* arg, int type);
+void MobHitReturn(struct char_data* ch, const char* arg, int type);
+void ChangeMobExp(struct char_data* ch, const char* arg, int type);
+void ChangeMobDpos(struct char_data* ch, const char* arg, int type);
+void ChangeMobRace(struct char_data* ch, const char* arg, int type);
+void ChangeMobResist(struct char_data* ch, const char* arg, int type);
+void ChangeMobImmune(struct char_data* ch, const char* arg, int type);
+void ChangeMobSuscep(struct char_data* ch, const char* arg, int type);
+void ChangeMobSound(struct char_data* ch, const char* arg, int type);
+void ChangeMobDsound(struct char_data* ch, const char* arg, int type);
+
 const char* mob_edit_menu = "    1) Name                    2) Short description\n\r"
 							"    3) Long description        4) Description\n\r"
 							"    5) Action flags            6) Affect flags\n\r"
@@ -298,6 +326,9 @@ void ChangeMobAffFlags(struct char_data* ch, const char* arg, int type) {
 
 
 
+} // namespace
+
+
 ACTION_FUNC(do_medit) {
 	char name[MAX_INPUT_LENGTH];
 	struct char_data* mob;
@@ -350,6 +381,8 @@ ACTION_FUNC(do_medit) {
 }
 
 
+namespace {
+
 void UpdateMobMenu(struct char_data* ch) {
 	char buf[255];
 	struct char_data* mob;
@@ -369,6 +402,9 @@ void UpdateMobMenu(struct char_data* ch) {
 	send_to_char(mob_edit_menu, ch);
 	EditorPrompt(ch, "--> ");
 }
+
+
+} // namespace
 
 
 void MobEdit(struct char_data* ch, const char* arg) {
@@ -560,6 +596,8 @@ void MobEdit(struct char_data* ch, const char* arg) {
 	}
 }
 
+
+namespace {
 
 void ChangeMobSpecial(struct char_data* ch, const char* arg, int type) {
 	char buf[256], proc[256], parms[256];
@@ -1617,5 +1655,7 @@ void ChangeMobDsound(struct char_data* ch, const char* arg, int type) {
 	return;
 }
 
+
+} // namespace
 
 } // namespace Alarmud

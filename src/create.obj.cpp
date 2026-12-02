@@ -74,6 +74,26 @@ namespace Alarmud {
 
 #define ENTER_CHECK        1
 
+namespace {
+
+/* Dichiarazioni interne anticipate: usate da do_oedit/ObjEdit
+ * e tra loro prima della definizione. */
+void UpdateObjMenu(struct char_data* ch);
+void ChangeObjSpecial(struct char_data* ch, const char* arg, int type);
+void ChangeObjName(struct char_data* ch, const char* arg, int type);
+void ChangeObjShort(struct char_data* ch, const char* arg, int type);
+void ChangeObjDesc(struct char_data* ch, const char* arg, int type);
+void ChangeObjType(struct char_data* ch, const char* arg, int type);
+void ChangeObjWeight(struct char_data* ch, const char* arg, int type);
+void ChangeObjCost(struct char_data* ch, const char* arg, int type);
+void ObjHitReturn(struct char_data* ch, const char* arg, int type);
+void ChangeObjPrice(struct char_data* ch, const char* arg, int type);
+void ChangeObjAffects(struct char_data* ch, const char* arg, int type);
+void ChangeObjAffect(struct char_data* ch, const char* arg, int type);
+void ChangeAffectMod(struct char_data* ch, const char* arg, int type);
+void ChangeObjValues(struct char_data* ch, const char* arg, int type);
+void ChangeObjValue(struct char_data* ch, const char* arg, int type);
+
 static const char* ObjApplyTypeName(int location) {
 	if(location >= APPLY_NONE && location < APPLY_SKIP &&
 			apply_types[location] != nullptr && apply_types[location][0] != '\n') {
@@ -645,8 +665,6 @@ void ChangeObjWear(struct char_data* ch, const char* arg, int type) {
 }
 
 
-namespace {
-
 struct ObjPoolCostRow {
 	EditPoolField field;
 	const char* label;
@@ -1054,6 +1072,8 @@ void oedit_snapshot_clear(struct char_data* ch) {
 	}
 }
 
+namespace {
+
 /**
  * Modifiche dell'oggetto in oedit rispetto al prototipo e costo che gli APPLY
  * hp/mana/move/regen avrebbero sull'edit pool del PG (stesso listino di
@@ -1228,6 +1248,9 @@ static void SendObjEditDiffReport(struct char_data* ch, struct obj_data* obj) {
 }
 
 
+} // namespace
+
+
 ACTION_FUNC(do_oedit) {
 	char name[MAX_INPUT_LENGTH];
 	struct obj_data* obj;
@@ -1304,6 +1327,8 @@ ACTION_FUNC(do_oedit) {
 }
 
 
+namespace {
+
 void UpdateObjMenu(struct char_data* ch) {
 	char buf[255];
 	struct obj_data* obj;
@@ -1323,6 +1348,9 @@ void UpdateObjMenu(struct char_data* ch) {
 	send_to_char(obj_edit_menu, ch);
 	EditorPrompt(ch, "--> ");
 }
+
+
+} // namespace
 
 
 void ObjEdit(struct char_data* ch, const char* arg) {
@@ -1466,6 +1494,8 @@ void ObjEdit(struct char_data* ch, const char* arg) {
 		return;
 	}
 }
+
+namespace {
 
 void ChangeObjSpecial(struct char_data* ch, const char* arg, int type) {
 	char buf[256], proc[256], parms[256];
@@ -2767,5 +2797,7 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 }
 
 
+
+} // namespace
 
 } // namespace Alarmud

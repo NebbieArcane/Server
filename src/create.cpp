@@ -83,6 +83,22 @@ namespace Alarmud {
 
 
 
+namespace {
+
+/* Dichiarazioni interne anticipate: usate da do_redit/RoomEdit
+ * e tra loro prima della definizione. */
+void UpdateRoomMenu(struct char_data* ch);
+void ChangeRoomSpecial(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeRoomName(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeRoomDesc(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeRoomType(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeExitDir(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeExitNumber(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeKeyNumber(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void ChangeExitKeyword(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+void DeleteExit(struct room_data* rp, struct char_data* ch, const char* arg, int type);
+
 const char* edit_menu = "    1) Name                       2) Description\n\r"
 						"    3) Flags                      4) Sector Type\n\r"
 						"    5) Exits                      6) Delete Exits\n\r"
@@ -204,6 +220,9 @@ void ChangeRoomFlags(struct room_data* rp, struct char_data* ch, const char* arg
 }
 
 
+} // namespace
+
+
 ACTION_FUNC(do_redit) {
 	struct room_data* rp;
 
@@ -237,6 +256,8 @@ ACTION_FUNC(do_redit) {
 	UpdateRoomMenu(ch);
 }
 
+
+namespace {
 
 void UpdateRoomMenu(struct char_data* ch) {
 	char buf[255];
@@ -274,6 +295,9 @@ void UpdateRoomMenu(struct char_data* ch) {
 	send_to_char(edit_menu, ch);
 	EditorPrompt(ch, "--> ");
 }
+
+
+} // namespace
 
 
 void RoomEdit(struct char_data* ch, const char* arg) {
@@ -388,6 +412,8 @@ void RoomEdit(struct char_data* ch, const char* arg) {
 	}
 }
 
+
+namespace {
 
 /* Procedura speciale della stanza, come la voce 22 di medit: solo in RAM,
  * myst.spe non viene toccato (al reboot torna quella del file). */
@@ -985,5 +1011,7 @@ void DeleteExit(struct room_data* rp, struct char_data* ch, const char* arg, int
         EditorPrompt(ch, "--> ");
     }
 }
+} // namespace
+
 } // namespace Alarmud
 
