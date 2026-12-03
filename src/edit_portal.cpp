@@ -38,6 +38,7 @@
 #include "constants.hpp"
 #include "db.hpp"
 #include "comm.hpp"
+#include "edit_listino.hpp"
 #include "edit_pool.hpp"
 #include "edit_system_config.hpp"
 #include "edit_portal_listino.hpp"
@@ -3366,7 +3367,8 @@ struct ToonInventoryEditScan {
 				ApplyListinoXpClassSplit(malus_split.bonus_xp_raw, n_cls);
 			const unsigned long quote_bit =
 				(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-				 location == APPLY_SUSC)
+				 location == APPLY_SUSC || location == APPLY_SPELL ||
+				 location == APPLY_AFF2)
 					? static_cast<unsigned long>(target_modifier)
 					: 0UL;
 			Json d = quote_xp_json(xp_pay, pq);
@@ -3688,7 +3690,8 @@ struct ToonInventoryEditScan {
 			/* Rune senza class_mult (helper condiviso); calcolare prima di extract. */
 			const unsigned long pay_bit =
 				(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-				 location == APPLY_SUSC)
+				 location == APPLY_SUSC || location == APPLY_SPELL ||
+				 location == APPLY_AFF2)
 					? static_cast<unsigned long>(target_modifier)
 					: 0UL;
 			const int quote_rune_listino =
@@ -4206,6 +4209,109 @@ struct ToonInventoryEditScan {
 			d["ready"] = portal_listino_ready();
 			d["affect_count"] = portal_listino_affect_count();
 			d["seed_tag"] = portal_listino_seed_tag();
+			return json_ok(d);
+		}
+
+		/* Catalogo capacita' dal solo seed C++ (discovery portale). */
+		if(path == "/internal/listino-capabilities") {
+			auto kind_of = [](const EditListinoEntry& e) -> const char* {
+				const std::string& cat = e.category;
+				if(cat == "pool") {
+					return "pool";
+				}
+				if(cat == "unused") {
+					return "unused";
+				}
+				if(cat == "flag" ||
+				   (e.apply_loc == 0 && e.apply_bit != 0UL && e.code == "artifact")) {
+					return "flag";
+				}
+				if(e.apply_bit != 0UL) {
+					if(e.apply_loc == APPLY_IMMUNE) {
+						return e.resist_equiv >= 100 ? "immune_bit" : "resist_bit";
+					}
+					if(e.apply_loc == APPLY_M_IMMUNE) {
+						return "immune_bit";
+					}
+					if(e.apply_loc == APPLY_SUSC) {
+						return "susc_bit";
+					}
+					if(e.apply_loc == APPLY_SPELL || e.apply_loc == APPLY_AFF2) {
+						return "spell_bit";
+					}
+					if(e.apply_loc == APPLY_WEAPON_SPELL) {
+						return "weapon_spell";
+					}
+					return "bit";
+				}
+				if(cat == "resist" || cat == "resist_num") {
+					return "resist_num";
+				}
+				if(e.on_obj) {
+					return "obj_scalar";
+				}
+				return "other";
+			};
+
+			Json entries = Json::array();
+			for(const EditListinoEntry& e : edit_listino_seed_snapshot()) {
+				if(e.code.empty()) {
+					continue;
+				}
+				Json row;
+				row["code"] = e.code;
+				row["label"] = e.label;
+				row["category"] = e.category;
+				row["kind"] = kind_of(e);
+				row["apply_loc"] = e.apply_loc;
+				row["apply_bit"] = e.apply_bit;
+				row["sign"] = e.sign;
+				row["step"] = e.step;
+				row["xp"] = e.xp;
+				row["rune_num"] = e.rune_num;
+				row["rune_den"] = e.rune_den;
+				row["cap_obj"] = e.cap_obj;
+				row["cap_pc"] = e.cap_pc;
+				row["on_obj"] = e.on_obj ? 1 : 0;
+				row["on_pc"] = e.on_pc ? 1 : 0;
+				row["enabled_default"] = e.enabled ? 1 : 0;
+				row["buy_step"] = e.buy_step;
+				row["resist_equiv"] = e.resist_equiv;
+				row["resist_code"] = e.resist_code;
+				row["cap_group"] = e.cap_group;
+				row["over_cap"] = e.over_cap;
+				row["over_step"] = e.over_step;
+				row["over_rune"] = e.over_rune;
+				row["over_xp"] = e.over_xp;
+				row["over_gold"] = e.over_gold;
+				row["over_inc_pct"] = e.over_inc_pct;
+				row["mud_known"] = true;
+				entries.push_back(std::move(row));
+			}
+
+			Json rules = Json::array();
+			for(std::size_t i = 0; i < kEditListinoRulesDefaultsCount; ++i) {
+				const auto& r = kEditListinoRulesDefaults[i];
+				Json rr;
+				rr["conf_key"] = r.conf_key ? r.conf_key : "";
+				rr["num"] = r.num;
+				rr["den"] = r.den > 0 ? r.den : 1;
+				rules.push_back(std::move(rr));
+			}
+
+			Json notes;
+			notes["catalog_piece_hardcoded"] = true;
+			notes["comment"] =
+				"Alcune voci richiedono wiring in obj_edit_catalog / edit_system "
+				"oltre alla riga edit_listino.";
+
+			Json d;
+			d["seed_revision"] = edit_listino_seed_revision();
+			d["entry_count"] = entries.size();
+			d["entries"] = std::move(entries);
+			d["rules_defaults"] = std::move(rules);
+			d["notes"] = std::move(notes);
+			d["listino_source"] = "edit_listino";
 			return json_ok(d);
 		}
 

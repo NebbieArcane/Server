@@ -1279,8 +1279,10 @@ namespace {
 		return true;
 	};
 
+	/* Bitfield listino: immunita/resi, spell APPLY_SPELL/AFF2 (stesso schema). */
 	if((location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-		location == APPLY_SUSC) &&
+		location == APPLY_SUSC || location == APPLY_SPELL ||
+		location == APPLY_AFF2) &&
 	   apply_bit != 0UL) {
 		bool any = false;
 		for(unsigned long b = 1UL; b != 0UL; b <<= 1) {
@@ -1341,7 +1343,8 @@ int EditAffectDeltaListinoRunes(struct obj_data* obj, int location, int delta_mo
 	}
 	const unsigned long bit =
 		(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-		 location == APPLY_SUSC || location == APPLY_WEAPON_SPELL)
+		 location == APPLY_SUSC || location == APPLY_SPELL ||
+		 location == APPLY_AFF2 || location == APPLY_WEAPON_SPELL)
 			? static_cast<unsigned long>(delta_mod)
 			: 0UL;
 	return listino_affect_xp_to_runes(location, xp_flat, bit);

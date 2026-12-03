@@ -70,6 +70,14 @@ static void catalog_apply_listino_bit_prices(Json& j, int location, unsigned lon
 	ocopy->char_vnum = obj->char_vnum;
 	ocopy->sector = obj->sector;
 	/*
+	 * Owner per class_mult listino (Analyze / rune). Senza questo i clone di
+	 * quote restano senza personal_owner: XP monoclasse e rune che "tolgono"
+	 * un bi mai applicato (es. Charm 40 rune invece di 60).
+	 */
+	std::strncpy(ocopy->personal_owner, obj->personal_owner,
+				 sizeof(ocopy->personal_owner) - 1);
+	ocopy->personal_owner[sizeof(ocopy->personal_owner) - 1] = '\0';
+	/*
 	 * Conserva db_instance_id: serve a object_edit_load_baseline (create-baseline
 	 * premi procarea). Non collegare l'inventario (scratch di analisi).
 	 */
@@ -316,6 +324,47 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 	scrub_zero_modifier_affects(obj);
 }
 
+/*
+ * Merge combat senza slot libero: solo assi dedicati (non totali aggregati).
+ * HITNDAM conta come hr>0 e apriva SPELLPOWER anche a pezzo pieno.
+ */
+struct ScalarCombatMergeFlags {
+	bool hitndam = false;
+	bool hitnsp = false;
+};
+
+[[nodiscard]] static ScalarCombatMergeFlags
+scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
+	ScalarCombatMergeFlags out;
+	if(!obj) {
+		return out;
+	}
+	const int hr_slot = sum_location_mod(obj, APPLY_HITROLL);
+	const int dr_slot = sum_location_mod(obj, APPLY_DAMROLL);
+	const int hr = combat_hitroll_total(obj);
+	const int dr = combat_damroll_total(obj);
+	const int sp = combat_spellpower_total(obj);
+	/* hitroll dedicato + niente dam → si puo' unire in hit-n-dam */
+	if(location == APPLY_DAMROLL && hr_slot > 0 && dr == 0) {
+		out.hitndam = true;
+	}
+	/* damroll dedicato + niente hit → si puo' unire in hit-n-dam */
+	if(location == APPLY_HITROLL && dr_slot > 0 && hr == 0) {
+		out.hitndam = true;
+	}
+	/* hitroll dedicato + niente sp → si puo' unire in hit-n-sp */
+	if(location == APPLY_SPELLPOWER && hr_slot > 0 && sp == 0) {
+		out.hitnsp = true;
+	}
+	if(location == APPLY_HITNDAM && hr > 0 && dr > 0) {
+		out.hitndam = true;
+	}
+	if(location == APPLY_HITNSP && hr > 0 && sp > 0) {
+		out.hitnsp = true;
+	}
+	return out;
+}
+
 [[nodiscard]] static bool scalar_can_edit(const struct obj_data* obj, int location,
 										  int free_slots) noexcept {
 	if(!obj) {
@@ -330,37 +379,8 @@ void object_compact_edit_affects(struct obj_data* obj) noexcept {
 	if(free_slots > 0) {
 		return true;
 	}
-	/*
-	 * Senza slot liberi: solo merge su uno slot combat gia' presente.
-	 * Usare i totali aggregati (combat_*_total) e' sbagliato: HITNDAM conta
-	 * come hr>0 e apriva SPELLPOWER anche a pezzo pieno (niente slot, niente
-	 * HITROLL dedicato da convertire in HITNSP). Stessa trappola per DAMROLL
-	 * se c'e' solo HITNSP. Contano solo gli assi sullo slot dedicato.
-	 */
-	const int hr_slot = sum_location_mod(obj, APPLY_HITROLL);
-	const int dr_slot = sum_location_mod(obj, APPLY_DAMROLL);
-	const int hr = combat_hitroll_total(obj);
-	const int dr = combat_damroll_total(obj);
-	const int sp = combat_spellpower_total(obj);
-	/* hitroll dedicato + niente dam → si puo' unire in hit-n-dam */
-	if(location == APPLY_DAMROLL && hr_slot > 0 && dr == 0) {
-		return true;
-	}
-	/* damroll dedicato + niente hit → si puo' unire in hit-n-dam */
-	if(location == APPLY_HITROLL && dr_slot > 0 && hr == 0) {
-		return true;
-	}
-	/* hitroll dedicato + niente sp → si puo' unire in hit-n-sp */
-	if(location == APPLY_SPELLPOWER && hr_slot > 0 && sp == 0) {
-		return true;
-	}
-	if(location == APPLY_HITNDAM && hr > 0 && dr > 0) {
-		return true;
-	}
-	if(location == APPLY_HITNSP && hr > 0 && sp > 0) {
-		return true;
-	}
-	return false;
+	const auto merge = scalar_combat_merge_flags(obj, location);
+	return merge.hitndam || merge.hitnsp;
 }
 
 [[nodiscard]] static bool object_has_owner_lock(const struct obj_data* obj) noexcept {
@@ -1402,6 +1422,9 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		const bool relative = listino_uses_proto_relative_range(spec.location);
 		const bool has_affect = occupied_slot >= 0 || current_total != 0;
 		const bool can_edit = scalar_can_edit(obj, spec.location, free_slots);
+		/* can_add = solo slot libero vero; merge combat e' un flag dedicato. */
+		const bool can_add = free_slots > 0 && !has_affect;
+		const auto merge = scalar_combat_merge_flags(obj, spec.location);
 		Json j;
 		j["id"] = spec.id;
 		j["label"] = spec.label;
@@ -1415,7 +1438,9 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["kind"] = "scalar";
 		j["has_affect"] = has_affect;
 		j["occupied_slot"] = occupied_slot;
-		j["can_add"] = can_edit && !has_affect;
+		j["can_add"] = can_add;
+		j["can_merge_hitndam"] = merge.hitndam && !has_affect;
+		j["can_merge_hitnsp"] = merge.hitnsp && !has_affect;
 		j["can_edit"] = can_edit;
 		j["current"] = current_total;
 		j["value_floor"] = object_edit_apply_floor(obj, spec.location);
@@ -1557,6 +1582,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["kind"] = "immune";
 		j["listino_group"] = "resistance";
 		j["has_affect"] = has_affect;
+		j["current"] = has_affect ? 1 : 0;
 		j["occupied_slot"] = imm_slot;
 		j["can_add"] = can_add;
 		j["can_edit"] = has_affect || can_add;
@@ -1591,6 +1617,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["kind"] = "m_immune";
 		j["listino_group"] = "immunity";
 		j["has_affect"] = has_affect;
+		j["current"] = has_affect ? 1 : 0;
 		j["occupied_slot"] = slot;
 		j["can_add"] = can_add;
 		j["can_edit"] = has_affect || can_add;
@@ -1632,6 +1659,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["spell_bit"] = sp.bit;
 		j["kind"] = "spell";
 		j["has_affect"] = has_affect;
+		j["current"] = has_affect ? 1 : 0;
 		j["occupied_slot"] = sp_slot;
 		j["can_add"] = can_add;
 		j["can_edit"] = has_affect || can_add;
@@ -2131,6 +2159,16 @@ bool object_quote_affect_target(struct obj_data* obj, int location, int target_m
 	if(!frozen_baseline) {
 		err = "baseline pezzo non disponibile";
 		return false;
+	}
+	/*
+	 * Artifact gia' sul pezzo o pending_artifact (portal setta ITEM_IMMUNE prima
+	 * della quote): allinea il flag anche sulla baseline cosi' Analyze non
+	 * addebita il costo standalone del flag nel before. Altrimenti
+	 * after(affect×1.5) − before(artifact_cost) azzera immunita' economiche
+	 * (es. Charm 60 MXP) e sottostima drain/poison.
+	 */
+	if(IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
+		SET_BIT(frozen_baseline->obj_flags.extra_flags, ITEM_IMMUNE);
 	}
 
 	struct obj_data* clone = portal_clone_obj_state(obj);

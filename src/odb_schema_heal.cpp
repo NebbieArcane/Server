@@ -995,37 +995,63 @@ void heal_v15_edit_listino(DB* db) {
 		return out;
 	};
 
-	for(std::size_t i = 0; i < kEditListinoDefaultsCount; ++i) {
-		const EditListinoDefault& e = kEditListinoDefaults[i];
-		std::ostringstream sql;
-		sql << "INSERT IGNORE INTO `edit_listino` ("
-			   "`code`,`label`,`category`,`xp`,`rune_num`,`rune_den`,`sign`,"
-			   "`cap_obj`,`step`,`on_obj`,`on_pc`,`cap_pc`,`cap_group`,"
-			   "`over_cap`,`over_step`,`over_rune`,`over_xp`,`over_gold`,"
-			   "`over_inc_pct`,`apply_loc`,`apply_bit`,`resist_equiv`,"
-			   "`resist_code`,`buy_step`,`enabled`,`mud_supported`) VALUES ("
-			<< sql_quote(e.code) << ',' << sql_quote(e.label) << ','
-			<< sql_quote(e.category) << ',' << e.xp << ',' << e.rune_num << ','
-			<< (e.rune_den > 0 ? e.rune_den : 1) << ',' << e.sign << ','
-			<< e.cap_obj << ',' << (e.step > 0 ? e.step : 1) << ','
-			<< (e.on_obj ? 1 : 0) << ','
-			<< (e.on_pc ? 1 : 0) << ',' << e.cap_pc << ','
-			<< sql_quote(e.cap_group ? e.cap_group : "") << ','
-			<< e.over_cap << ',' << e.over_step << ',' << e.over_rune << ','
-			<< e.over_xp << ',' << e.over_gold << ',' << e.over_inc_pct << ','
-			<< e.apply_loc << ',' << e.apply_bit << ','
-			<< e.resist_equiv << ','
-			<< sql_quote(e.resist_code ? e.resist_code : "") << ','
-			<< (e.buy_step > 0 ? e.buy_step : 1) << ','
-			<< (e.enabled ? 1 : 0) << ",1)";
-		try {
-			db->execute(sql.str().c_str());
+	/* Bootstrap una tantum: se la tabella e' vuota, copia tutto il seed.
+	 * Codici nuovi aggiunti al seed DOPO il bootstrap non vengono inseriti
+	 * qui: passano da discovery/staging del portale (approve spento).
+	 * Gia' dentro la transaction di account_schema_heal. */
+	unsigned long long edit_listino_count = 0;
+	try {
+		for(const edit_listino& row : db->query<edit_listino>()) {
+			(void)row;
+			++edit_listino_count;
+			break; /* basta sapere se e' vuota */
 		}
-		catch(const std::exception& ex) {
-			mudlog(LOG_SYSERR, "schema heal: INSERT edit_listino %s: %s",
-				   e.code ? e.code : "?", ex.what());
-			throw;
+	}
+	catch(const std::exception& ex) {
+		mudlog(LOG_SYSERR, "schema heal: COUNT edit_listino: %s", ex.what());
+		throw;
+	}
+	if(edit_listino_count == 0) {
+		for(std::size_t i = 0; i < kEditListinoDefaultsCount; ++i) {
+			const EditListinoDefault& e = kEditListinoDefaults[i];
+			std::ostringstream sql;
+			sql << "INSERT IGNORE INTO `edit_listino` ("
+				   "`code`,`label`,`category`,`xp`,`rune_num`,`rune_den`,`sign`,"
+				   "`cap_obj`,`step`,`on_obj`,`on_pc`,`cap_pc`,`cap_group`,"
+				   "`over_cap`,`over_step`,`over_rune`,`over_xp`,`over_gold`,"
+				   "`over_inc_pct`,`apply_loc`,`apply_bit`,`resist_equiv`,"
+				   "`resist_code`,`buy_step`,`enabled`,`mud_supported`) VALUES ("
+				<< sql_quote(e.code) << ',' << sql_quote(e.label) << ','
+				<< sql_quote(e.category) << ',' << e.xp << ',' << e.rune_num << ','
+				<< (e.rune_den > 0 ? e.rune_den : 1) << ',' << e.sign << ','
+				<< e.cap_obj << ',' << (e.step > 0 ? e.step : 1) << ','
+				<< (e.on_obj ? 1 : 0) << ','
+				<< (e.on_pc ? 1 : 0) << ',' << e.cap_pc << ','
+				<< sql_quote(e.cap_group ? e.cap_group : "") << ','
+				<< e.over_cap << ',' << e.over_step << ',' << e.over_rune << ','
+				<< e.over_xp << ',' << e.over_gold << ',' << e.over_inc_pct << ','
+				<< e.apply_loc << ',' << e.apply_bit << ','
+				<< e.resist_equiv << ','
+				<< sql_quote(e.resist_code ? e.resist_code : "") << ','
+				<< (e.buy_step > 0 ? e.buy_step : 1) << ','
+				<< (e.enabled ? 1 : 0) << ",1)";
+			try {
+				db->execute(sql.str().c_str());
+			}
+			catch(const std::exception& ex) {
+				mudlog(LOG_SYSERR, "schema heal: INSERT edit_listino %s: %s",
+					   e.code ? e.code : "?", ex.what());
+				throw;
+			}
 		}
+		mudlog(LOG_CHECK,
+			   "schema heal: edit_listino bootstrap da seed (%zu voci)",
+			   kEditListinoDefaultsCount);
+	} else {
+		mudlog(LOG_CHECK,
+			   "schema heal: edit_listino gia' popolata (%llu): nuovi seed "
+			   "via discovery portale",
+			   edit_listino_count);
 	}
 
 	/* Tabella gia' seminata con il vecchio prezzo AC a punto (1M, rune 3/2):

@@ -140,6 +140,15 @@ edit_listino_rows_for_apply(int apply_loc);
  *  Sola lettura, per l'API del portale edit (listino-status, catalogo). */
 [[nodiscard]] const std::vector<EditListinoEntry>& edit_listino_all_rows();
 
+/**
+ * Snapshot del solo seed C++ (kEditListinoDefaults), senza overlay DB.
+ * Usato da /internal/listino-capabilities per la discovery del portale.
+ */
+[[nodiscard]] std::vector<EditListinoEntry> edit_listino_seed_snapshot();
+
+/** Hash stabile del seed (code+struttura+prezzi default). */
+[[nodiscard]] std::string edit_listino_seed_revision();
+
 /** true se code e' un campo editpool (on_pc=1). */
 [[nodiscard]] bool edit_listino_is_pc_code(const char* code);
 

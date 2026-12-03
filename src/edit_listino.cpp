@@ -20,7 +20,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstring>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -714,6 +716,67 @@ const std::vector<EditListinoEntry>& edit_listino_all_rows() {
 		load_defaults();
 	}
 	return g_rows;
+}
+
+std::vector<EditListinoEntry> edit_listino_seed_snapshot() {
+	std::vector<EditListinoEntry> out;
+	out.reserve(kEditListinoDefaultsCount);
+	for(std::size_t i = 0; i < kEditListinoDefaultsCount; ++i) {
+		out.push_back(from_default(kEditListinoDefaults[i]));
+	}
+	return out;
+}
+
+std::string edit_listino_seed_revision() {
+	/* FNV-1a 64 sul seed strutturale + prezzi default (stabile, no timestamp). */
+	std::uint64_t h = 14695981039346656037ULL;
+	auto mix = [&](std::uint64_t v) {
+		h ^= v;
+		h *= 1099511628211ULL;
+	};
+	auto mix_str = [&](const char* s) {
+		if(s == nullptr) {
+			mix(0ULL);
+			return;
+		}
+		for(const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p) {
+			mix(static_cast<std::uint64_t>(*p));
+		}
+		mix(0xffULL);
+	};
+	mix(static_cast<std::uint64_t>(kEditListinoDefaultsCount));
+	for(std::size_t i = 0; i < kEditListinoDefaultsCount; ++i) {
+		const EditListinoDefault& d = kEditListinoDefaults[i];
+		mix_str(d.code);
+		mix_str(d.label);
+		mix_str(d.category);
+		mix(static_cast<std::uint64_t>(d.xp));
+		mix(static_cast<std::uint64_t>(d.rune_num));
+		mix(static_cast<std::uint64_t>(d.rune_den));
+		mix(static_cast<std::uint64_t>(static_cast<unsigned int>(d.sign)));
+		mix(static_cast<std::uint64_t>(d.cap_obj));
+		mix(static_cast<std::uint64_t>(d.step));
+		mix(static_cast<std::uint64_t>(d.on_obj ? 1 : 0));
+		mix(static_cast<std::uint64_t>(d.on_pc ? 1 : 0));
+		mix(static_cast<std::uint64_t>(d.cap_pc));
+		mix_str(d.cap_group);
+		mix(static_cast<std::uint64_t>(d.over_cap));
+		mix(static_cast<std::uint64_t>(d.over_step));
+		mix(static_cast<std::uint64_t>(d.over_rune));
+		mix(static_cast<std::uint64_t>(d.over_xp));
+		mix(static_cast<std::uint64_t>(d.over_gold));
+		mix(static_cast<std::uint64_t>(d.over_inc_pct));
+		mix(static_cast<std::uint64_t>(static_cast<unsigned int>(d.apply_loc)));
+		mix(static_cast<std::uint64_t>(d.apply_bit));
+		mix(static_cast<std::uint64_t>(static_cast<unsigned int>(d.resist_equiv)));
+		mix_str(d.resist_code);
+		mix(static_cast<std::uint64_t>(d.buy_step));
+		mix(static_cast<std::uint64_t>(d.enabled ? 1 : 0));
+	}
+	std::ostringstream os;
+	os << "seed-fnv1a-" << std::hex << std::nouppercase << h << "-n"
+	   << std::dec << kEditListinoDefaultsCount;
+	return os.str();
 }
 
 bool edit_listino_is_pc_code(const char* code) {
