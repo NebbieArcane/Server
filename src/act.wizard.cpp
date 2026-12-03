@@ -2731,11 +2731,16 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 		(edit.diff.derent - static_cast<long>(derentMega) * 1000000L) / 10000L);
 
 	send_to_char((boost::format(
-		"$c0005Edit value (assoluto): valore=$c0014%ld$c0005 derent=$c0014%ld$c0005 rune=$c0014%d\n\r"
-		"$c0005Vs prototipo: $c0014%d,%d$c0005 MegaXP edit, $c0014%d$c0005 rune, "
+		"$c0005Edit value (assoluto): valore=$c0014%ld$c0005 derent=$c0014%ld$c0005 rune derent=$c0014%d\n\r"
+		"$c0005Vs prototipo: $c0014%d,%d$c0005 MegaXP edit, $c0014%d$c0005 rune derent, "
 		"$c0014%d,%d$c0005 MegaXP derent\n\r")
 		% edit.absolute.valore % edit.absolute.derent % edit.absolute.rune
 		% editMega % editFrac % edit.diff.rune % derentMega % derentFrac).str().c_str(), ch);
+
+	/* Rune alternative del listino (xp oppure rune), distinte dalle rune derent. */
+	if(const std::string listino_alt = FormatListinoAlternativeLines(edit); !listino_alt.empty()) {
+		send_to_char(listino_alt.c_str(), ch);
+	}
 
 	{
 		char owner_line[256];

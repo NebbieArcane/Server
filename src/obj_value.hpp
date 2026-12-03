@@ -6,6 +6,7 @@
 #define __OBJ_VALUE_HPP
 /***************************  System  include ************************************/
 #include <string>
+#include <vector>
 /***************************  Local    include ************************************/
 #include "typedefs.hpp"
 
@@ -29,6 +30,15 @@ struct ExpValue {
 	int rune{};
 };
 
+/** Quota listino di un singolo APPLY vs prototipo (xp con class_mult/artifact, rune alternative). */
+struct ObjListinoAffectQuote {
+	int location{};
+	/** XP listino (scala storage), con segno: negativo = affect sceso vs proto. */
+	long xp{};
+	/** Rune alternative listino (senza class_mult), stesso segno di xp. */
+	int rune{};
+};
+
 /** Report completo per wiz (stat): valori + elenco modifiche vs prototipo. */
 struct ObjEditAnalysis {
 	ExpValue absolute{};
@@ -48,7 +58,22 @@ struct ObjEditAnalysis {
 	double class_mult{1.0};
 	/** Avvisi step/cap (es. AC non a slot di -10). Vuoto se ok. */
 	std::string listino_flags;
+	/**
+	 * Rune alternative del listino per diff.valore ("N MegaXP oppure M rune").
+	 * NON sono le rune derent/cost_per_day di diff.rune.
+	 */
+	int listino_rune{};
+	/** Dettaglio per APPLY di listino_rune (vuoto se nessuna differenza di valore). */
+	std::vector<ObjListinoAffectQuote> listino_affects;
 };
+
+/**
+ * Righe "Listino: N MegaXP oppure M rune" (totale vs proto) con, se per_affect,
+ * una riga per APPLY (solo se sono piu' di uno). Colori inclusi, righe chiuse da \n\r. Stringa vuota se
+ * il listino non ha differenza di valore. Distinta dalle rune derent.
+ */
+[[nodiscard]] std::string FormatListinoAlternativeLines(const ObjEditAnalysis& analysis,
+														bool per_affect = true);
 
 /** Fattore usato in ProvaLocale per cachare value_exp / value_exp_total. */
 inline constexpr long kObjValueStorageScale = 10000L;

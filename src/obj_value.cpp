@@ -975,6 +975,146 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	return surcharge;
 }
 
+/**
+ * Quote listino per APPLY vs baseline: xp (scala storage) con le stesse regole
+ * di AnalyzeObjEditAgainst (per slot, malus a 0 senza PAID_MALUS; solo aggiunte
+ * in modalita' staff incrementale) piu' class_mult e artifact; rune alternative
+ * da EditListinoAffectRunesFromQuotedXp (senza class_mult, come il portale).
+ * Le quote hanno segno (affect scesi vs proto), il totale lo clampa il chiamante.
+ * Il supplemento recupero malus AC/SF (2x) resta nel solo totale xp.
+ */
+[[nodiscard]] std::vector<ObjListinoAffectQuote> ListinoAffectQuotes(
+	const struct obj_data* obj, const struct obj_data* baseline, bool paid_malus,
+	bool incremental, double class_mult, bool artifact_mult) {
+	std::vector<ObjListinoAffectQuote> out;
+	if(obj == nullptr || baseline == nullptr) {
+		return out;
+	}
+
+	/* chiave: (location, modifier solo per APPLY_WEAPON_SPELL) -> valore raw */
+	std::map<std::pair<int, int>, long> raw;
+	const auto key_of = [](int loc, int mod) {
+		return std::make_pair(loc, loc == APPLY_WEAPON_SPELL ? mod : 0);
+	};
+
+	if(!incremental) {
+		const auto add_slots = [&](const struct obj_data* o, long sign) {
+			for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+				const int loc = o->affected[i].location;
+				const int mod = o->affected[i].modifier;
+				if(loc == APPLY_NONE || loc == APPLY_SKIP || mod == 0) {
+					continue;
+				}
+				long v = AffectSlotValue(loc, mod, paid_malus);
+				if(!paid_malus) {
+					v = std::max(0L, v);
+				}
+				raw[key_of(loc, mod)] += sign * v;
+			}
+		};
+		add_slots(obj, 1L);
+		add_slots(baseline, -1L);
+	}
+	else {
+		const auto a = SumAffectsByLocation(obj);
+		const auto b = SumAffectsByLocation(baseline);
+		std::map<int, bool> locs;
+		for(const auto& kv : a) {
+			locs[kv.first] = true;
+		}
+		for(const auto& kv : b) {
+			locs[kv.first] = true;
+		}
+		for(const auto& lk : locs) {
+			const int loc = lk.first;
+			if(is_bitfield_apply(loc)) {
+				const unsigned added = or_affect_bits(obj, loc) & ~or_affect_bits(baseline, loc);
+				if(added != 0) {
+					raw[{loc, 0}] += AffectSlotValue(loc, static_cast<int>(added), paid_malus);
+				}
+				continue;
+			}
+			const long cur = a.count(loc) ? a.at(loc) : 0;
+			const long base = b.count(loc) ? b.at(loc) : 0;
+			if(loc == APPLY_AC || loc == APPLY_SPELLFAIL) {
+				if(cur < base) {
+					raw[{loc, 0}] +=
+						AffectSlotValue(loc, static_cast<int>(cur - base), paid_malus);
+				}
+				continue;
+			}
+			const long base_eff = paid_malus ? base : std::max(0L, base);
+			const long delta = cur - base_eff;
+			if(delta > 0) {
+				raw[{loc, 0}] += AffectSlotValue(loc, static_cast<int>(delta), paid_malus);
+			}
+		}
+	}
+
+	const auto& rules = edit_listino_rules_cache();
+	const int art_den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
+	for(const auto& [key, value] : raw) {
+		if(value == 0) {
+			continue;
+		}
+		const int loc = key.first;
+		long xp = value * kObjValueStorageScale;
+		if(class_mult != 1.0) {
+			xp = static_cast<long>(std::llround(static_cast<double>(xp) * class_mult));
+		}
+		if(artifact_mult) {
+			xp = (xp * rules.artifact_mult_num) / art_den;
+		}
+		if(xp == 0) {
+			continue;
+		}
+
+		unsigned long bit = 0UL;
+		if(loc == APPLY_WEAPON_SPELL) {
+			bit = static_cast<unsigned long>(key.second);
+		}
+		else if(is_bitfield_apply(loc) || loc == APPLY_SUSC) {
+			const unsigned added = or_affect_bits(obj, loc) & ~or_affect_bits(baseline, loc);
+			const unsigned removed = or_affect_bits(baseline, loc) & ~or_affect_bits(obj, loc);
+			bit = static_cast<unsigned long>(xp > 0 ? added : removed);
+		}
+
+		const long abs_xp = xp > 0 ? xp : -xp;
+		const int abs_rune = EditListinoAffectRunesFromQuotedXp(obj, loc, abs_xp, bit);
+		out.push_back(ObjListinoAffectQuote{loc, xp, xp > 0 ? abs_rune : -abs_rune});
+	}
+	return out;
+}
+
+/** "100", "1,5", "0,25": MegaXP con al piu' 2 decimali (centesimi di Mega). */
+[[nodiscard]] std::string FormatMegaXp(long xp) {
+	const bool neg = xp < 0;
+	const long a = neg ? -xp : xp;
+	const long mega = a / 1000000L;
+	const long frac = (a % 1000000L) / 10000L;
+	std::string s = neg ? "-" : "";
+	s += format_thousands(mega);
+	if(frac > 0) {
+		s += ',';
+		if(frac < 10) {
+			s += '0';
+		}
+		s += std::to_string(frac % 10 == 0 ? frac / 10 : frac);
+	}
+	return s;
+}
+
+[[nodiscard]] std::string ListinoAlternativeText(long xp, int rune) {
+	std::string s = "$c0014" + FormatMegaXp(xp) + "$c0007 MegaXP oppure ";
+	if(rune == 0) {
+		s += "$c0014nessuna$c0007 alternativa in rune";
+	}
+	else {
+		s += "$c0014" + format_thousands(rune) + "$c0007 rune";
+	}
+	return s;
+}
+
 } // namespace
 
 ExpValue ScaleObjExpValue(const ExpValue& raw, long scale) noexcept {
@@ -1068,7 +1208,9 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 	}
 
 	/* +50% artifact solo se il pezzo e' (o diventa) ITEM_IMMUNE. */
-	if(report.diff.valore > 0 && IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
+	const bool artifact_mult_applied =
+		report.diff.valore > 0 && IS_OBJ_STAT(obj, ITEM_IMMUNE);
+	if(artifact_mult_applied) {
 		const auto& rules = edit_listino_rules_cache();
 		const int den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
 		report.diff.valore =
@@ -1083,9 +1225,23 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 	 * in vs-proto mostriamo il costo XP pieno, senza sommare anche le rune.
 	 */
 	const bool has_listino_edits = DiffHasValue(report.diff);
+
+	/* Rune alternative del listino (diverse dalle rune derent di diff.rune). */
+	if(report.diff.valore > 0) {
+		report.listino_affects =
+			ListinoAffectQuotes(obj, baseline, paid_malus, staff_incremental_absolute,
+								report.class_mult, artifact_mult_applied);
+		long rune_total = 0;
+		for(const auto& q : report.listino_affects) {
+			rune_total += q.rune;
+		}
+		report.listino_rune = static_cast<int>(std::max(0L, rune_total));
+	}
+
 	if(!has_listino_edits && IS_OBJ_STAT(obj, ITEM_IMMUNE) &&
 	   !IS_OBJ_STAT(baseline, ITEM_IMMUNE)) {
 		report.diff.valore += EditArtifactFlagListinoCost(obj);
+		report.listino_rune += EditArtifactFlagListinoRunes();
 	}
 
 	report.changes = DescribeStructuralDiff(obj, baseline);
@@ -1093,6 +1249,27 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 	report.has_edit = IsMarkedEdited(obj) || DiffHasValue(report.diff) ||
 					  !report.changes.empty();
 	return report;
+}
+
+std::string FormatListinoAlternativeLines(const ObjEditAnalysis& analysis,
+										  bool per_affect) {
+	if(analysis.diff.valore <= 0 && analysis.listino_rune <= 0) {
+		return {};
+	}
+	std::string out = "$c0005Listino$c0007: " +
+					  ListinoAlternativeText(analysis.diff.valore, analysis.listino_rune) +
+					  "\n\r";
+	/* Con un solo APPLY la riga di dettaglio ripeterebbe il totale. */
+	if(per_affect && analysis.listino_affects.size() > 1) {
+		for(const auto& q : analysis.listino_affects) {
+			const bool known = q.location >= APPLY_NONE && q.location < APPLY_SKIP &&
+							   apply_types[q.location] != nullptr &&
+							   apply_types[q.location][0] != '\n';
+			out += std::string("  ") + (known ? apply_types[q.location] : "UNKNOWN") +
+				   ": " + ListinoAlternativeText(q.xp, q.rune) + "\n\r";
+		}
+	}
+	return out;
 }
 
 ObjEditAnalysis AnalyzeProcareaStaffEdit(struct obj_data* obj) {
