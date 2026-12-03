@@ -507,6 +507,78 @@ bool persist_pc_defaults_and_rules() {
 		return false;
 	}
 }
+
+/** Heal-safe: persist seed senza aprire una transaction annidata. */
+[[nodiscard]] std::size_t bootstrap_edit_listino_seed(DB* db) {
+	std::size_t empty_probe = 0;
+	for(const edit_listino& row : db->query<edit_listino>()) {
+		(void)row;
+		++empty_probe;
+		break;
+	}
+
+	std::size_t inserted = 0;
+	if(empty_probe == 0) {
+		const boost::posix_time::ptime now =
+			boost::posix_time::second_clock::universal_time();
+		for(std::size_t i = 0; i < kEditListinoDefaultsCount; ++i) {
+			const EditListinoEntry e = from_default(kEditListinoDefaults[i]);
+			edit_listino row;
+			fill_odb(row, e, now);
+			db->persist(row);
+			++inserted;
+		}
+		mudlog(LOG_CHECK,
+			   "schema heal: edit_listino bootstrap da seed (%zu voci)",
+			   inserted);
+	} else {
+		mudlog(LOG_CHECK,
+			   "schema heal: edit_listino gia' popolata (%zu+): nuovi seed "
+			   "via discovery portale",
+			   empty_probe);
+	}
+
+	const boost::posix_time::ptime now =
+		boost::posix_time::second_clock::universal_time();
+	for(std::size_t i = 0; i < kEditListinoRulesDefaultsCount; ++i) {
+		const EditListinoRuleDefault& r = kEditListinoRulesDefaults[i];
+		if(r.conf_key == nullptr || r.conf_key[0] == '\0') {
+			continue;
+		}
+		const std::string key(r.conf_key);
+		using Q = odb::query<edit_listino_rules>;
+		auto res = db->query<edit_listino_rules>(Q::conf_key == key);
+		if(res.begin() != res.end()) {
+			continue;
+		}
+		edit_listino_rules row;
+		row.conf_key = key;
+		row.num = r.num;
+		row.den = r.den > 0 ? r.den : 1;
+		row.updated_at = now;
+		db->persist(row);
+	}
+
+	for(std::size_t i = 0; i < kEditListinoCapGroupDefaultsCount; ++i) {
+		const EditListinoCapGroupDefault& g = kEditListinoCapGroupDefaults[i];
+		if(g.code == nullptr || g.code[0] == '\0') {
+			continue;
+		}
+		const std::string code(g.code);
+		using Q = odb::query<edit_listino_cap_group>;
+		auto res = db->query<edit_listino_cap_group>(Q::code == code);
+		if(res.begin() != res.end()) {
+			continue;
+		}
+		edit_listino_cap_group row;
+		row.code = code;
+		row.label = g.label ? g.label : "";
+		row.updated_at = now;
+		db->persist(row);
+	}
+
+	return inserted;
+}
 #endif
 
 [[nodiscard]] long long mul_div(long long v, int num, int den) noexcept {
@@ -626,6 +698,22 @@ void finish_load() {
 }
 
 } // namespace
+
+#if USE_MYSQL
+std::size_t edit_listino_odb_bootstrap_if_empty(::odb::database* db) {
+	if(db == nullptr) {
+		return 0;
+	}
+	try {
+		return bootstrap_edit_listino_seed(static_cast<DB*>(db));
+	}
+	catch(const std::exception& ex) {
+		mudlog(LOG_SYSERR, "schema heal: edit_listino ODB bootstrap: %s",
+			   ex.what());
+		throw;
+	}
+}
+#endif
 
 void edit_listino_boot() {
 	load_defaults();

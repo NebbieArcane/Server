@@ -5,10 +5,19 @@
 #ifndef __EDIT_LISTINO_HPP
 #define __EDIT_LISTINO_HPP
 
+#include "flags.hpp"
+
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
+
+#if USE_MYSQL
+/* Fuori da Alarmud: altrimenti odb:: dentro Alarmud ombra ::odb (transaction, …). */
+namespace odb {
+class database;
+}
+#endif
 
 namespace Alarmud {
 
@@ -123,6 +132,16 @@ extern const std::size_t kEditListinoCapGroupDefaultsCount;
 
 void edit_listino_boot();
 void edit_listino_reload();
+
+#if USE_MYSQL
+/**
+ * Bootstrap ODB per schema heal (nessuna transaction propria: usa quella del
+ * chiamante). Se `edit_listino` e' vuota, persiste tutto il seed; rules e
+ * cap_group solo se la chiave manca. Codici nuovi dopo il primo seed restano
+ * al discovery del portale. Ritorna quante righe listino ha inserito.
+ */
+[[nodiscard]] std::size_t edit_listino_odb_bootstrap_if_empty(::odb::database* db);
+#endif
 
 [[nodiscard]] const EditListinoRules& edit_listino_rules_cache();
 /* num/den di broker_fee_percent; fallback 25/1 se manca o den<=0. */
