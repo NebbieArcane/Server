@@ -79,7 +79,9 @@ namespace {
 
 /* Dichiarazioni interne anticipate: usate da do_oedit/ObjEdit
  * e tra loro prima della definizione. */
-void UpdateObjMenu(struct char_data* ch);
+/* invalid_count > 0: tra il menu e il prompt avvisa che la scelta non era
+ * tra 1 e invalid_count (EditorBitMenuInvalid). */
+void UpdateObjMenu(struct char_data* ch, int invalid_count = 0);
 void ChangeObjSpecial(struct char_data* ch, const char* arg, int type);
 void ChangeObjName(struct char_data* ch, const char* arg, int type);
 void ChangeObjShort(struct char_data* ch, const char* arg, int type);
@@ -345,14 +347,14 @@ static const char* ObjLookupTypeName(int type, const char** names) {
 	return nullptr;
 }
 
-static void FormatObjValueDecoded(char* buf, std::size_t buflen, int type_flag, int idx, int value) {
-	buf[0] = '\0';
+/** " (decodifica)" di un value (bit, tipo arma, liquido, spell); "" se non c'e'. */
+static std::string FormatObjValueDecoded(int type_flag, int idx, int value) {
 	const char* name = nullptr;
 	if(const char** bit_names = ObjValueBitNames(type_flag, idx)) {
 		if(value != 0) {
-			std::snprintf(buf, buflen, " (%s)", FormatBitNamesFromMod(value, bit_names).c_str());
+			return " (" + FormatBitNamesFromMod(value, bit_names) + ")";
 		}
-		return;
+		return std::string();
 	}
 	if(type_flag == ITEM_WEAPON && idx == 3) {
 		name = ObjLookupTypeName(value, aszWeaponType);
@@ -364,14 +366,14 @@ static void FormatObjValueDecoded(char* buf, std::size_t buflen, int type_flag, 
 			((type_flag == ITEM_WAND || type_flag == ITEM_STAFF) && idx == 3)) {
 		/* Spell 1-based come in spell_info[] (0 = nessuno): stesso nome di identify. */
 		if(value >= 1) {
-			const std::string spell = spell_display_name(value);
-			std::snprintf(buf, buflen, " (%s)", spell.c_str());
+			return " (" + spell_display_name(value) + ")";
 		}
-		return;
+		return std::string();
 	}
 	if(name != nullptr && name[0] != '\0') {
-		std::snprintf(buf, buflen, " (%s)", name);
+		return std::string(" (") + name + ")";
 	}
+	return std::string();
 }
 
 
@@ -582,16 +584,15 @@ std::map<int, long> ObjAffectsByLocation(const struct obj_affected_type* affs) {
 
 void ObjAppendBitDelta(std::string& out, unsigned long now, unsigned long before,
 					   const char* names[], const char* label) {
-	char bits[MAX_STRING_LENGTH];
 	const unsigned long added = now & ~before;
 	const unsigned long removed = before & ~now;
 	if(added != 0) {
-		sprintbit(added, names, bits);
-		out += std::string("  + ") + label + ": " + bits + " (aggiunto)\n\r";
+		out += std::string("  + ") + label + ": " + format_bit_names(added, names) +
+			   " (aggiunto)\n\r";
 	}
 	if(removed != 0) {
-		sprintbit(removed, names, bits);
-		out += std::string("  - ") + label + ": " + bits + " (rimosso)\n\r";
+		out += std::string("  - ") + label + ": " + format_bit_names(removed, names) +
+			   " (rimosso)\n\r";
 	}
 }
 
@@ -602,33 +603,31 @@ void ObjAppendBitDelta(std::string& out, unsigned long now, unsigned long before
  */
 void ObjAppendScalarDiff(std::string& out, const struct obj_flag_data& a,
 						 const struct obj_flag_data& b) {
-	char buf[MAX_STRING_LENGTH];
 	if(a.weight != b.weight) {
-		std::snprintf(buf, sizeof(buf), "  weight: %d -> %d\n\r", a.weight, b.weight);
-		out += buf;
+		out += "  weight: " + std::to_string(a.weight) + " -> " + std::to_string(b.weight) +
+			   "\n\r";
 	}
 	if(a.cost != b.cost) {
-		std::snprintf(buf, sizeof(buf), "  value (cost): %d -> %d\n\r", a.cost, b.cost);
-		out += buf;
+		out += "  value (cost): " + std::to_string(a.cost) + " -> " +
+			   std::to_string(b.cost) + "\n\r";
 	}
 	if(a.cost_per_day != b.cost_per_day) {
-		std::snprintf(buf, sizeof(buf), "  rent cost: %d -> %d\n\r", a.cost_per_day,
-					  b.cost_per_day);
-		out += buf;
+		out += "  rent cost: " + std::to_string(a.cost_per_day) + " -> " +
+			   std::to_string(b.cost_per_day) + "\n\r";
 	}
 	for(int i = 0; i < 4; ++i) {
 		if(a.value[i] == b.value[i]) {
 			continue;
 		}
-		char d_old[128];
-		char d_new[128];
-		FormatObjValueDecoded(d_old, sizeof(d_old), a.type_flag, i, a.value[i]);
-		FormatObjValueDecoded(d_new, sizeof(d_new), b.type_flag, i, b.value[i]);
 		const char* label = ObjValueLabel(b.type_flag, i);
-		std::snprintf(buf, sizeof(buf), "  value %d%s%s%s: %d%s -> %d%s\n\r", i + 1,
-					  label[0] ? " (" : "", label, label[0] ? ")" : "",
-					  a.value[i], d_old, b.value[i], d_new);
-		out += buf;
+		out += "  value " + std::to_string(i + 1);
+		if(label[0] != '\0') {
+			out += std::string(" (") + label + ")";
+		}
+		out += ": " + std::to_string(a.value[i]) +
+			   FormatObjValueDecoded(a.type_flag, i, a.value[i]) + " -> " +
+			   std::to_string(b.value[i]) +
+			   FormatObjValueDecoded(b.type_flag, i, b.value[i]) + "\n\r";
 	}
 }
 
@@ -663,7 +662,6 @@ std::string ObjStripScalarLines(const std::string& changes) {
 /** Righe "vecchio -> nuovo" tra lo snapshot e l'oggetto attuale (vuoto se uguali). */
 std::string ObjEditSessionDiff(const ObjEditSnapshot& snap, const struct obj_data* obj) {
 	std::string out;
-	char buf[MAX_STRING_LENGTH];
 	const struct obj_flag_data& a = snap.flags;
 	const struct obj_flag_data& b = obj->obj_flags;
 
@@ -678,11 +676,8 @@ std::string ObjEditSessionDiff(const ObjEditSnapshot& snap, const struct obj_dat
 		out += "  description cambiata\n\r";
 	}
 	if(a.type_flag != b.type_flag) {
-		char t_old[128];
-		char t_new[128];
-		sprinttype(a.type_flag, item_types, t_old);
-		sprinttype(b.type_flag, item_types, t_new);
-		out += std::string("  type: ") + t_old + " -> " + t_new + "\n\r";
+		out += "  type: " + format_type_name(a.type_flag, item_types) + " -> " +
+			   format_type_name(b.type_flag, item_types) + "\n\r";
 	}
 	ObjAppendBitDelta(out, b.wear_flags, a.wear_flags, wear_bits, "wear");
 	ObjAppendBitDelta(out, b.extra_flags, a.extra_flags, extra_bits, "extra");
@@ -699,22 +694,19 @@ std::string ObjEditSessionDiff(const ObjEditSnapshot& snap, const struct obj_dat
 	for(const auto& [loc, mod] : now) {
 		const auto it = before.find(loc);
 		if(it == before.end()) {
-			std::snprintf(buf, sizeof(buf), "  + %s by %s (aggiunto)\n\r",
-						  ObjApplyTypeName(loc), ObjApplyModText(loc, mod).c_str());
-			out += buf;
+			out += std::string("  + ") + ObjApplyTypeName(loc) + " by " +
+				   ObjApplyModText(loc, mod) + " (aggiunto)\n\r";
 		}
 		else if(it->second != mod) {
-			std::snprintf(buf, sizeof(buf), "  %s %s -> %s\n\r", ObjApplyTypeName(loc),
-						  ObjApplyModText(loc, it->second).c_str(),
-						  ObjApplyModText(loc, mod).c_str());
-			out += buf;
+			out += std::string("  ") + ObjApplyTypeName(loc) + " " +
+				   ObjApplyModText(loc, it->second) + " -> " + ObjApplyModText(loc, mod) +
+				   "\n\r";
 		}
 	}
 	for(const auto& [loc, mod] : before) {
 		if(now.find(loc) == now.end()) {
-			std::snprintf(buf, sizeof(buf), "  - %s by %s (rimosso)\n\r",
-						  ObjApplyTypeName(loc), ObjApplyModText(loc, mod).c_str());
-			out += buf;
+			out += std::string("  - ") + ObjApplyTypeName(loc) + " by " +
+				   ObjApplyModText(loc, mod) + " (rimosso)\n\r";
 		}
 	}
 	return out;
@@ -738,7 +730,6 @@ void ObjAppendListinoLine(std::string& out, const ExpValue& diff) {
 void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units_by_field,
 					   const std::string& owner_name, int owner_classes,
 					   const char* title, const char* neg_label) {
-	char buf[512];
 	const int n_classes = std::max(1, owner_classes);
 	const double mult = n_classes >= 3   ? kObjValueClassMultTri
 						: n_classes == 2 ? kObjValueClassMultBi
@@ -750,19 +741,16 @@ void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units
 	}
 
 	if(owner_name.empty()) {
-		std::snprintf(buf, sizeof(buf),
-					  "$c0005%s$c0007 (nessun owner ED*/personal, "
-					  "classi=$c00141$c0007 mult=$c00141.0x$c0007):\n\r",
-					  title);
+		out += std::string("$c0005") + title +
+			   "$c0007 (nessun owner ED*/personal, "
+			   "classi=$c00141$c0007 mult=$c00141.0x$c0007):\n\r";
 	}
 	else {
-		std::snprintf(buf, sizeof(buf),
-					  "$c0005%s$c0007 per $c0015%s$c0007 "
-					  "(classi=$c0014%d$c0007 mult=$c0014%.1fx$c0007%s):\n\r",
-					  title, owner_name.c_str(), n_classes, mult,
-					  owner_classes > 0 ? "" : ", classi non risolte");
+		out += std::string("$c0005") + title + "$c0007 per $c0015" + owner_name +
+			   "$c0007 (classi=$c0014" + std::to_string(n_classes) +
+			   "$c0007 mult=$c0014" + EditorFixed(mult, 1) + "x$c0007" +
+			   (owner_classes > 0 ? "" : ", classi non risolte") + "):\n\r";
 	}
-	out += buf;
 
 	long long tot_xp = 0;
 	long long tot_pq = 0;
@@ -772,16 +760,15 @@ void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units
 			continue;
 		}
 		if(units < 0) {
-			std::snprintf(buf, sizeof(buf), "  %-10s %+5d: %s\n\r", row.label, units,
-						  neg_label);
-			out += buf;
+			out += "  " + EditorPadRight(row.label, 10) + " " +
+				   EditorPadLeft(EditorSignedInt(units), 5) + ": " + neg_label + "\n\r";
 			continue;
 		}
 		const auto [xp, pq] = editpool_cost_for_units_n(row.field, units, n_classes);
 		tot_xp += xp;
 		tot_pq += pq;
-		std::snprintf(buf, sizeof(buf), "  %-10s %+5d: $c0014", row.label, units);
-		out += buf;
+		out += "  " + EditorPadRight(row.label, 10) + " " +
+			   EditorPadLeft(EditorSignedInt(units), 5) + ": $c0014";
 		out += format_thousands(xp) + "$c0007 xp  oppure  $c0014" +
 			   format_thousands(pq) + "$c0007 rune\n\r";
 		if(owner != nullptr) {
@@ -812,11 +799,10 @@ void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units
 			}
 			const int room = std::max(0, cap - cur);
 			if(units > room) {
-				std::snprintf(buf, sizeof(buf),
-							  "  $c0011Cap$c0007: listino %s a %d/%d, %d unita' oltre il "
-							  "cap (finiscono in over, nessun bonus).\n\r",
-							  row.label, cur, cap, units - room);
-				out += buf;
+				out += std::string("  $c0011Cap$c0007: listino ") + row.label + " a " +
+					   std::to_string(cur) + "/" + std::to_string(cap) + ", " +
+					   std::to_string(units - room) +
+					   " unita' oltre il cap (finiscono in over, nessun bonus).\n\r";
 			}
 		}
 	}
@@ -954,7 +940,6 @@ static void SendObjEditDiffReportBody(struct char_data* ch, struct obj_data* obj
 			send_to_char(ObjEditSessionCost(it->second, obj).c_str(), ch);
 		}
 	}
-	char buf[512];
 	std::string out;
 
 	if(procarea_obj_is_reward(obj)) {
@@ -1027,30 +1012,23 @@ static void SendObjEditDiffReportBody(struct char_data* ch, struct obj_data* obj
 
 	if(proto_vnum <= 0) {
 		const int cur_vnum = (obj->item_number >= 0) ? obj_index[obj->item_number].iVNum : -1;
-		snprintf(buf, sizeof(buf),
-				 "$c0011Prototipo non disponibile$c0007 (vnum %d, char_vnum %d): "
-				 "niente confronto.\n\r",
-				 cur_vnum, obj->char_vnum);
-		out += buf;
+		out += "$c0011Prototipo non disponibile$c0007 (vnum " + std::to_string(cur_vnum) +
+			   ", char_vnum " + std::to_string(obj->char_vnum) + "): niente confronto.\n\r";
 		if(pool_any) {
 			out += "Edit pool: tutti gli APPLY hp/mana/move/regen contano come edit.\n\r";
 		}
 	}
 	else if(edit.changes.empty() && text_changes.empty() && !pool_any) {
-		snprintf(buf, sizeof(buf),
-				 "L'oggetto e' identico al prototipo (vnum $c0014%d$c0007).\n\r",
-				 proto_vnum);
-		send_to_char(buf, ch);
+		EditorSend(ch, "L'oggetto e' identico al prototipo (vnum $c0014" +
+					   std::to_string(proto_vnum) + "$c0007).\n\r");
 		if(!edit.listino_flags.empty()) {
 			send_to_char(edit.listino_flags.c_str(), ch);
 		}
 		return;
 	}
 	else {
-		snprintf(buf, sizeof(buf),
-				 "$c0005Modifiche vs prototipo$c0007 (vnum $c0014%d$c0007):$c0014\n\r",
-				 proto_vnum);
-		out += buf;
+		out += "$c0005Modifiche vs prototipo$c0007 (vnum $c0014" + std::to_string(proto_vnum) +
+			   "$c0007):$c0014\n\r";
 		out += text_changes;
 		out += edit.changes;
 		out += "$c0007";
@@ -1089,6 +1067,7 @@ static void SendObjEditDiffReport(struct char_data* ch, struct obj_data* obj) {
 
 
 ACTION_FUNC(do_oedit) {
+	/* Buffer di one_argument (API C). */
 	char name[MAX_INPUT_LENGTH];
 	struct obj_data* obj;
 	int i;
@@ -1166,16 +1145,14 @@ ACTION_FUNC(do_oedit) {
 
 namespace {
 
-void UpdateObjMenu(struct char_data* ch) {
-	char buf[255];
+void UpdateObjMenu(struct char_data* ch, int invalid_count) {
 	struct obj_data* obj;
 
 	obj = ch->specials.objedit;
 
 	EditorClear(ch);
 	EditorGoto(ch, 1, 1);
-	sprintf(buf, "Object Name: %s", obj->name);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Object Name: ") + EditorStr(obj->name));
     if(ch->term != VT100)
     {
         send_to_char("\n\r", ch);
@@ -1183,6 +1160,9 @@ void UpdateObjMenu(struct char_data* ch) {
 	EditorGoto(ch, 3, 1);
 	send_to_char("\n\rMenu:\n\r", ch);
 	send_to_char(obj_edit_menu, ch);
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
+	}
 	EditorPrompt(ch, "--> ");
 }
 
@@ -1201,7 +1181,14 @@ void ObjEdit(struct char_data* ch, const char* arg) {
 			oedit_snapshot_clear(ch);
 			return;
 		}
-		switch(atoi(arg)) {
+		/* 0 o soli spazi: menu ridisegnato come prima; testo o numero fuori
+		 * menu: menu ridisegnato con l'avviso. */
+		int choice = 0;
+		if(EditorParseIntRange(arg, 0, 13, &choice) == EditorBitMenuParse::Invalid) {
+			UpdateObjMenu(ch, 13);
+			return;
+		}
+		switch(choice) {
 		case 0:
 			UpdateObjMenu(ch);
 			return;
@@ -1335,7 +1322,9 @@ void ObjEdit(struct char_data* ch, const char* arg) {
 namespace {
 
 void ChangeObjSpecial(struct char_data* ch, const char* arg, int type) {
-	char buf[256], proc[256], parms[256];
+	/* proc/parms: buffer di one_argument/only_argument e chiave di bsearch
+	 * (API C); gli special restano alla fase 6. */
+	char proc[256], parms[256];
 	struct obj_data* obj;
 	struct OtherSpecialProcEntry* op;
 	int i;
@@ -1389,20 +1378,16 @@ void ChangeObjSpecial(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Obj Special: %s %s", 	obj_index[obj->item_number].specname ?
-												obj_index[obj->item_number].specname :
-												"nothing",
-												obj_index[obj->item_number].specparms ?
-												obj_index[obj->item_number].specparms :
-												"");
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Obj Special: ") +
+				   (obj_index[obj->item_number].specname ? obj_index[obj->item_number].specname
+														 : "nothing") +
+				   " " + EditorStr(obj_index[obj->item_number].specparms));
 	EditorPrompt(ch, "\n\r\n\rNew Obj Special (name, parameters), type 'none' for no-special: ");
 
 	return;
 }
 
 void ChangeObjName(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct obj_data* obj;
 
 	if(type != ENTER_CHECK)
@@ -1425,15 +1410,13 @@ void ChangeObjName(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Object Name: %s", obj->name);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Object Name: ") + EditorStr(obj->name));
 	EditorPrompt(ch, "\n\r\n\rNew Object Name: ");
 
 	return;
 }
 
 void ChangeObjShort(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct obj_data* obj;
 
 	if(type != ENTER_CHECK)
@@ -1456,15 +1439,13 @@ void ChangeObjShort(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Object Short Description: %s", obj->short_description);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Object Short Description: ") + EditorStr(obj->short_description));
 	EditorPrompt(ch, "\n\r\n\rNew Object Short Description: ");
 
 	return;
 }
 
 void ChangeObjDesc(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct obj_data* obj;
 
 	if(type != ENTER_CHECK)
@@ -1487,8 +1468,7 @@ void ChangeObjDesc(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Object Description: %s", obj->description);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Object Description: ") + EditorStr(obj->description));
 	EditorPrompt(ch, "\n\r\n\rNew Object Description: ");
 
 	return;
@@ -1570,9 +1550,9 @@ void ChangeObjType(struct char_data* ch, const char* arg, int type) {
 }
 
 void ChangeObjWeight(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct obj_data* obj;
-	long change;
+	int change = 0;
+	const char* const prompt = "\n\r\n\rNew Object Weight: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -1583,7 +1563,16 @@ void ChangeObjWeight(struct char_data* ch, const char* arg, int type) {
 
 	obj=ch->specials.objedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &change);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			EditorValueInvalid(ch, prompt);
+			return;
+		}
+		if(parsed == EditorBitMenuParse::Empty) {
+			ch->specials.oedit = OBJ_MAIN_MENU;
+			UpdateObjMenu(ch);
+			return;
+		}
 		if(change<0) {
 			change=0;
 		}
@@ -1595,18 +1584,17 @@ void ChangeObjWeight(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Object Weight: %d", obj->obj_flags.weight);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Object Weight: ");
+	EditorSend(ch, "Current Object Weight: " + std::to_string(obj->obj_flags.weight));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 
 void ChangeObjCost(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct obj_data* obj;
-	long change;
+	int change = 0;
+	const char* const prompt = "\n\r\n\rNew Object Rental Cost Per Day: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -1617,7 +1605,16 @@ void ChangeObjCost(struct char_data* ch, const char* arg, int type) {
 
 	obj=ch->specials.objedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &change);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			EditorValueInvalid(ch, prompt);
+			return;
+		}
+		if(parsed == EditorBitMenuParse::Empty) {
+			ch->specials.oedit = OBJ_MAIN_MENU;
+			UpdateObjMenu(ch);
+			return;
+		}
 		if(change<0) {
 			change=0;
 		}
@@ -1629,9 +1626,8 @@ void ChangeObjCost(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Object Rental Cost Per Day: %d", obj->obj_flags.cost_per_day);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Object Rental Cost Per Day: ");
+	EditorSend(ch, "Current Object Rental Cost Per Day: " + std::to_string(obj->obj_flags.cost_per_day));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -1651,9 +1647,9 @@ void ObjHitReturn(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeObjPrice(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct obj_data* obj;
-	long change;
+	int change = 0;
+	const char* const prompt = "\n\r\n\rNew Object Value: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -1664,7 +1660,16 @@ void ChangeObjPrice(struct char_data* ch, const char* arg, int type) {
 
 	obj=ch->specials.objedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &change);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			EditorValueInvalid(ch, prompt);
+			return;
+		}
+		if(parsed == EditorBitMenuParse::Empty) {
+			ch->specials.oedit = OBJ_MAIN_MENU;
+			UpdateObjMenu(ch);
+			return;
+		}
 		if(change<0) {
 			change=0;
 		}
@@ -1676,15 +1681,15 @@ void ChangeObjPrice(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Object Value: %d", obj->obj_flags.cost);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Object Value: ");
+	EditorSend(ch, "Current Object Value: " + std::to_string(obj->obj_flags.cost));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 void ChangeObjAffects(struct char_data* ch, const char* arg, int type) {
-	int update;
+	int update = 0;
+	int invalid_count = 0;
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -1693,13 +1698,20 @@ void ChangeObjAffects(struct char_data* ch, const char* arg, int type) {
 			return;
 		}
 
-		update = atoi(arg);
-		if(update == 0) {
-			ChangeObjAffects(ch, "", ENTER_CHECK);
-			return;
+		/* 0 o soli spazi: lista ridisegnata; testo o numero fuori lista:
+		 * lista ridisegnata con l'avviso. */
+		const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, 5, &update);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			invalid_count = 5;
+			update = 0;
+		}
+		else if(parsed == EditorBitMenuParse::Empty) {
+			update = 0;
 		}
 
 		switch(update) {
+		case 0:
+			break;
 		case 1:
 			ch->specials.oedit = CHANGE_OBJ_AFFECT1;
 			ChangeObjAffect(ch, "", ENTER_CHECK);
@@ -1725,9 +1737,6 @@ void ChangeObjAffects(struct char_data* ch, const char* arg, int type) {
 			ChangeObjAffect(ch, "", ENTER_CHECK);
 			return;
 			break;
-		default:
-			ChangeObjAffects(ch, "", ENTER_CHECK);
-			return;
 		}
 
 	}
@@ -1735,6 +1744,9 @@ void ChangeObjAffects(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 	SendObjAffectSlotList(ch);
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
+	}
 	EditorPrompt(ch, "\n\rChange object affect #(1-5) --> ");
 	return;
 }
@@ -2089,7 +2101,8 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeObjValues(struct char_data* ch, const char* arg, int type) {
-	int update;
+	int update = 0;
+	int invalid_count = 0;
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -2098,13 +2111,20 @@ void ChangeObjValues(struct char_data* ch, const char* arg, int type) {
 			return;
 		}
 
-		update = atoi(arg);
-		if(update == 0) {
-			ChangeObjValues(ch, "", ENTER_CHECK);
-			return;
+		/* 0 o soli spazi: lista ridisegnata; testo o numero fuori lista:
+		 * lista ridisegnata con l'avviso. */
+		const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, 4, &update);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			invalid_count = 4;
+			update = 0;
+		}
+		else if(parsed == EditorBitMenuParse::Empty) {
+			update = 0;
 		}
 
 		switch(update) {
+		case 0:
+			break;
 		case 1:
 			ch->specials.oedit = CHANGE_OBJ_VALUE1;
 			ChangeObjValue(ch, "", ENTER_CHECK);
@@ -2125,9 +2145,6 @@ void ChangeObjValues(struct char_data* ch, const char* arg, int type) {
 			ChangeObjValue(ch, "", ENTER_CHECK);
 			return;
 			break;
-		default:
-			ChangeObjValues(ch, "", ENTER_CHECK);
-			return;
 		}
 
 	}
@@ -2135,32 +2152,45 @@ void ChangeObjValues(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 	{
-		char line[256];
-		char decoded[128];
 		const int typ = ch->specials.objedit->obj_flags.type_flag;
 		for(int i = 0; i < 4; i++) {
 			const int val = ch->specials.objedit->obj_flags.value[i];
 			const char* label = ObjValueLabel(typ, i);
-			FormatObjValueDecoded(decoded, sizeof(decoded), typ, i, val);
-			if(label[0] == '\0' && decoded[0] == '\0') {
-				std::snprintf(line, sizeof(line), " %d) %d\n\r", i + 1, val);
+			const std::string decoded = FormatObjValueDecoded(typ, i, val);
+			std::string line = " " + std::to_string(i + 1) + ") ";
+			if(label[0] == '\0' && decoded.empty()) {
+				line += std::to_string(val);
 			}
 			else {
-				std::snprintf(line, sizeof(line), " %d) %-8d %s%s\n\r",
-							  i + 1, val, label, decoded);
+				line += EditorPadRight(std::to_string(val), 8) + " " + label + decoded;
 			}
-			send_to_char(line, ch);
+			line += "\n\r";
+			EditorSend(ch, line);
 		}
+	}
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
 	}
 	EditorPrompt(ch, "\n\rChange object value #(1-4) --> ");
 	return;
 }
 
 
+/* "Object value #N (etichetta) - Enter the new value (last value was V)." */
+std::string ObjValuePrompt(const struct obj_data* obj, int value) {
+	const char* label = ObjValueLabel(obj->obj_flags.type_flag, value);
+	std::string prompt = "Object value #" + std::to_string(value + 1);
+	if(label[0] != '\0') {
+		prompt += std::string(" (") + label + ")";
+	}
+	prompt += " - Enter the new value (last value was " +
+			  std::to_string(obj->obj_flags.value[ value ]) + ").\n\r--> ";
+	return prompt;
+}
+
 void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 	int value = 0;
-	long update;
-	char buf[1024];
+	int update = 0;
 	bool skill=FALSE;
 
 	switch(ch->specials.oedit) {
@@ -2219,7 +2249,16 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 			return;
 		}
 
-		update = atoi(arg);
+		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &update);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			EditorValueInvalid(ch, ObjValuePrompt(ch->specials.objedit, value).c_str());
+			return;
+		}
+		if(parsed == EditorBitMenuParse::Empty) {
+			ch->specials.oedit = OBJ_MAIN_MENU;
+			UpdateObjMenu(ch);
+			return;
+		}
 
 		if(update < 0) {
 			ch->specials.oedit=CHANGE_OBJ_VALUES;
@@ -2519,18 +2558,7 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 
 
 	EditorGoto(ch, 21, 1);
-	{
-		const char* label = ObjValueLabel(ch->specials.objedit->obj_flags.type_flag, value);
-		if(label[0] != '\0') {
-			sprintf(buf, "Object value #%d (%s) - Enter the new value (last value was %d).\n\r--> ",
-					value + 1, label, ch->specials.objedit->obj_flags.value[ value ]);
-		}
-		else {
-			sprintf(buf, "Object value #%d - Enter the new value (last value was %d).\n\r--> ",
-					value + 1, ch->specials.objedit->obj_flags.value[ value ]);
-		}
-	}
-	EditorPrompt(ch, buf);
+	EditorPrompt(ch, ObjValuePrompt(ch->specials.objedit, value).c_str());
 }
 
 

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <charconv>
+#include <limits>
 #include <string>
 #include <string_view>
 /***************************  General include ************************************/
@@ -70,7 +71,9 @@ namespace {
 
 /* Dichiarazioni interne anticipate: usate da do_medit/MobEdit
  * e tra loro prima della definizione. */
-void UpdateMobMenu(struct char_data* ch);
+/* invalid_count > 0: tra il menu e il prompt avvisa che la scelta non era
+ * tra 1 e invalid_count (EditorBitMenuInvalid). */
+void UpdateMobMenu(struct char_data* ch, int invalid_count = 0);
 void ChangeMobSpecial(struct char_data* ch, const char* arg, int type);
 void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type);
 void ChangeMobName(struct char_data* ch, const char* arg, int type);
@@ -255,16 +258,14 @@ ACTION_FUNC(do_medit) {
 
 namespace {
 
-void UpdateMobMenu(struct char_data* ch) {
-	char buf[255];
+void UpdateMobMenu(struct char_data* ch, int invalid_count) {
 	struct char_data* mob;
 
 	mob = ch->specials.mobedit;
 
 	EditorClear(ch);
 	EditorGoto(ch, 1, 1);
-	sprintf(buf, "Mobile Name: %s", GET_NAME(mob));
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Mobile Name: ") + EditorStr(GET_NAME(mob)));
     if(ch->term != VT100)
     {
         send_to_char("\n\r", ch);
@@ -272,6 +273,9 @@ void UpdateMobMenu(struct char_data* ch) {
 	EditorGoto(ch, 3, 1);
 	send_to_char("Menu:\n\r", ch);
 	send_to_char(mob_edit_menu, ch);
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
+	}
 	EditorPrompt(ch, "--> ");
 }
 
@@ -287,7 +291,14 @@ void MobEdit(struct char_data* ch, const char* arg) {
 			GET_POS(ch)=POSITION_STANDING;
 			return;
 		}
-		switch(atoi(arg)) {
+		/* 0 o soli spazi: menu ridisegnato come prima; testo o numero fuori
+		 * menu: menu ridisegnato con l'avviso. */
+		int choice = 0;
+		if(EditorParseIntRange(arg, 0, 23, &choice) == EditorBitMenuParse::Invalid) {
+			UpdateMobMenu(ch, 23);
+			return;
+		}
+		switch(choice) {
 		case 0:
 			UpdateMobMenu(ch);
 			return;
@@ -471,8 +482,27 @@ void MobEdit(struct char_data* ch, const char* arg) {
 
 namespace {
 
+/* Valore di un campo numerico di medit. true: *value letto. false: gia'
+ * gestito (soli spazi: menu principale; non numerico o fuori dagli int:
+ * "Valore non valido." e di nuovo prompt, il campo non cambia). */
+bool MobReadInt(struct char_data* ch, const char* arg, const char* prompt, int* value) {
+	const EditorBitMenuParse parsed = EditorParseIntArg(arg, value);
+	if(parsed == EditorBitMenuParse::Valid) {
+		return true;
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorValueInvalid(ch, prompt);
+		return false;
+	}
+	ch->specials.medit = MOB_MAIN_MENU;
+	UpdateMobMenu(ch);
+	return false;
+}
+
 void ChangeMobSpecial(struct char_data* ch, const char* arg, int type) {
-	char buf[256], proc[256], parms[256];
+	/* proc/parms: buffer di one_argument/only_argument e chiave di bsearch
+	 * (API C); gli special restano alla fase 6. */
+	char proc[256], parms[256];
 	struct char_data* mob;
 	struct OtherSpecialProcEntry* op;
 	int i;
@@ -526,13 +556,9 @@ void ChangeMobSpecial(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Special: %s %s", 	mob_index[mob->nr].specname ?
-													mob_index[mob->nr].specname :
-													"nothing",
-													mob_index[mob->nr].specparms ?
-													mob_index[mob->nr].specparms :
-													"");
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Mobile Special: ") +
+				   (mob_index[mob->nr].specname ? mob_index[mob->nr].specname : "nothing") +
+				   " " + EditorStr(mob_index[mob->nr].specparms));
 	EditorPrompt(ch, "\n\r\n\rNew Mobile Special (name, parameters), type 'none' for no-special: ");
 
 	return;
@@ -547,23 +573,14 @@ void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type) {
 	const char* const prompt = "\n\r\n\rNew Spellpower [0-127]: ";
 
 	if(type != ENTER_CHECK) {
-		std::string_view in = arg ? arg : "";
-		while(!in.empty() && (in.front() == ' ' || in.front() == '\t')) {
-			in.remove_prefix(1);
-		}
-		while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
-							  in.back() == '\n' || in.back() == '\r')) {
-			in.remove_suffix(1);
-		}
-		if(in.empty()) {
+		int value = 0;
+		const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, 127, &value);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-		int value = 0;
-		const char* const last = in.data() + in.size();
-		const auto [ptr, ec] = std::from_chars(in.data(), last, value);
-		if(ec != std::errc() || ptr != last || value < 0 || value > 127) {
+		if(parsed == EditorBitMenuParse::Invalid) {
 			send_to_char("\n\rEh no: serve un numero tra 0 e 127.", ch);
 			EditorPrompt(ch, prompt);
 			return;
@@ -585,7 +602,6 @@ void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobName(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK)
@@ -608,15 +624,13 @@ void ChangeMobName(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Name: %s",GET_NAME(mob));
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Mobile Name: ") + EditorStr(GET_NAME(mob)));
 	EditorPrompt(ch, "\n\r\n\rNew Mobile Name: ");
 
 	return;
 }
 
 void ChangeMobShort(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK)
@@ -639,15 +653,13 @@ void ChangeMobShort(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Short Description: %s", mob->player.short_descr);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Mobile Short Description: ") + EditorStr(mob->player.short_descr));
 	EditorPrompt(ch, "\n\r\n\rNew Mobile Short Description: ");
 
 	return;
 }
 
 void ChangeMobLong(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK)
@@ -670,8 +682,7 @@ void ChangeMobLong(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Long Description: %s", mob->player.long_descr);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Mobile Long Description: ") + EditorStr(mob->player.long_descr));
 	EditorPrompt(ch, "\n\r\n\rNew Mobile Long Description: ");
 
 	return;
@@ -679,7 +690,6 @@ void ChangeMobLong(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobDesc(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK) {
@@ -691,8 +701,7 @@ void ChangeMobDesc(struct char_data* ch, const char* arg, int type) {
 	EditorClear(ch);
 
 	mob=ch->specials.mobedit;
-	sprintf(buf, "Current Mobile Description:\n\r");
-	send_to_char(buf, ch);
+	send_to_char("Current Mobile Description:\n\r", ch);
 	send_to_char(mob->player.description, ch);
 	send_to_char("\n\r\n\rNew Mobile Description:\n\r", ch);
 	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
@@ -702,9 +711,10 @@ void ChangeMobDesc(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	long change;
+	const char* const prompt =
+		"\n\r\n\rNew Alignment [between -1000[evil] and 1000[good]: ";
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -716,7 +726,11 @@ void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		int value = 0;
+		if(!MobReadInt(ch, arg, prompt, &value)) {
+			return;
+		}
+		change = value;
 		if(change<-1000 || change>1000) {
 			change=0;
 		}
@@ -728,9 +742,8 @@ void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Alignment: %d", GET_ALIGNMENT(mob));
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Alignment [between -1000[evil] and 1000[good]: ");
+	EditorSend(ch, "Current Mob Alignment: " + std::to_string(GET_ALIGNMENT(mob)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -738,9 +751,9 @@ void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Maximum Hit Points: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -751,7 +764,14 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		/* max_hit e' uno sh_int: oltre 32767 non ci sta. */
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
+		if(change > std::numeric_limits<sh_int>::max()) {
+			EditorValueInvalid(ch, prompt);
+			return;
+		}
 		if(change<=0) {
 			change=1;
 		}
@@ -763,9 +783,8 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Maximum Hit Points: %d", GET_MAX_HIT(mob));
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Maximum Hit Points: ");
+	EditorSend(ch, "Current Maximum Hit Points: " + std::to_string(GET_MAX_HIT(mob)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -773,9 +792,10 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
-	signed int change;
+	int change;
+	const char* const prompt =
+		"\n\r\n\rNew Mob Armor Class[between -100[armored] and 100[naked]: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -786,12 +806,13 @@ void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
 		if(change<-100 || change>100) {
 			change=0;
 		}
 		mob->points.armor = change;
-		sprintf(buf,"%d %d",change,mob->points.armor);
 		ch->specials.medit = MOB_MAIN_MENU;
 		UpdateMobMenu(ch);
 		return;
@@ -799,9 +820,8 @@ void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Armor Class: %d", mob->points.armor);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Mob Armor Class[between -100[armored] and 100[naked]: ");
+	EditorSend(ch, "Current Mob Armor Class: " + std::to_string(mob->points.armor));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -809,9 +829,9 @@ void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Damroll Plus: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -822,8 +842,12 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<=0 || change>255) {
+		/* damroll e' un sbyte: sopra 127 diventava negativo, ora vale 1
+		 * come gli altri valori fuori intervallo. */
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
+		if(change<=0 || change>std::numeric_limits<sbyte>::max()) {
 			change=1;
 		}
 		mob->points.damroll = change;
@@ -834,9 +858,9 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Damroll Plus: %d", mob->points.damroll);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Damroll Plus: ");
+	EditorSend(ch, "Current Mob Damroll Plus: " +
+				   std::to_string(static_cast<int>(mob->points.damroll)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -844,9 +868,9 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Damage Dice Number of Sides: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -857,7 +881,9 @@ void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
 		if(change<=0 || change>255) {
 			change=1;
 		}
@@ -869,18 +895,18 @@ void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Damage Dice Number of Sides: %d", mob->specials.damsizedice);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Damage Dice Number of Sides: ");
+	EditorSend(ch, "Current Mob Damage Dice Number of Sides: " +
+				   std::to_string(static_cast<int>(mob->specials.damsizedice)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 
 void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Number of Times Damage Dice is rolled: ";
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -892,7 +918,9 @@ void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
 		if(change<=0 || change>255) {
 			change=1;
 		}
@@ -904,10 +932,9 @@ void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Number of Times Damage Dice is rolled: %d",
-			mob->specials.damnodice);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Number of Times Damage Dice is rolled: ");
+	EditorSend(ch, "Current Number of Times Damage Dice is rolled: " +
+				   std::to_string(static_cast<int>(mob->specials.damnodice)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -915,9 +942,9 @@ void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Number of Attacks: ";
 
 	mob=ch->specials.mobedit;
 
@@ -930,7 +957,9 @@ void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
 	}
 
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
 		if(change<1) {
 			change = 1;
 		}
@@ -949,9 +978,9 @@ void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
 		MobHitReturn(ch, "", ENTER_CHECK);
 		return;
 	}
-	sprintf(buf, "Current Mob Number of Attacks: %f", mob->mult_att);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Number of Attacks: ");
+	/* std::to_string(float) scrive come "%f" (6 decimali). */
+	EditorSend(ch, "Current Mob Number of Attacks: " + std::to_string(mob->mult_att));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -969,10 +998,16 @@ void MobHitReturn(struct char_data* ch, const char* arg, int type) {
 	return;
 }
 
+/* Prompt di "Exp": importo per i mob semplici ('S'), expflag per gli altri. */
+const char* MobExpPrompt(const struct char_data* mob) {
+	return mob->specials.mobtype == 'S' ? "\n\r\n\rNew Exp Amount: "
+										: "\n\r\n\rNew Expflag: ";
+}
+
 void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	long change, expamount;
+	const char* const prompt = MobExpPrompt(ch->specials.mobedit);
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -985,7 +1020,11 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		int value = 0;
+		if(!MobReadInt(ch, arg, prompt, &value)) {
+			return;
+		}
+		change = value;
 		if(change<0) {
 			change=0;
 		}
@@ -1001,9 +1040,8 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
 			}
 			mob->specials.exp_flag = change;
 			expamount = DetermineExp(mob, mob->specials.exp_flag) + mob->points.gold;
-			sprintf(buf,"This mobile will have around %ld exp the next time it is "
-					"loaded.\n\r", expamount);
-			send_to_char(buf,ch);
+			EditorSend(ch, "This mobile will have around " + std::to_string(expamount) +
+						   " exp the next time it is loaded.\n\r");
 			ch->specials.medit =  MOB_HIT_RETURN;
 			MobHitReturn(ch, "", ENTER_CHECK);
 			return;
@@ -1017,27 +1055,21 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
 	EditorClear(ch);
 
 	if(mob->specials.mobtype=='S') {
-		sprintf(buf, "Current Mob Exp: %d", GET_EXP(mob));
+		EditorSend(ch, "Current Mob Exp: " + std::to_string(GET_EXP(mob)));
 	}
 	else {
-		sprintf(buf, "Current Mob Expflag: %d", mob->specials.exp_flag);
+		EditorSend(ch, "Current Mob Expflag: " + std::to_string(mob->specials.exp_flag));
 	}
-	send_to_char(buf, ch);
-	if(mob->specials.mobtype=='S') {
-		EditorPrompt(ch, "\n\r\n\rNew Exp Amount: ");
-	}
-	else {
-		EditorPrompt(ch, "\n\r\n\rNew Expflag: ");
-	}
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 
 void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Default Position: ";
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -1050,7 +1082,9 @@ void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
+		if(!MobReadInt(ch, arg, prompt, &change)) {
+			return;
+		}
 		if(change<0 || change>9) {
 			change=0;
 		}
@@ -1068,9 +1102,9 @@ void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
 	send_to_char(" 4 - sleeping        5 - resting\n\r",ch);
 	send_to_char(" 6 - sitting         7 - fighting\n\r",ch);
 	send_to_char(" 8 - standing        9 - mounted\n\r\n\r",ch);
-	sprintf(buf, "Current Mob Default Position: %d", mob->specials.default_pos);
-	send_to_char(buf, ch);
-	EditorPrompt(ch, "\n\r\n\rNew Default Position: ");
+	EditorSend(ch, "Current Mob Default Position: " +
+				   std::to_string(static_cast<int>(mob->specials.default_pos)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -1225,7 +1259,6 @@ void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobSound(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK) {
@@ -1244,8 +1277,7 @@ void ChangeMobSound(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, "Current Mobile Sound:\n\r");
-	send_to_char(buf, ch);
+	send_to_char("Current Mobile Sound:\n\r", ch);
 	send_to_char(mob->player.sounds, ch);
 	send_to_char("\n\r\n\rNew Mobile Sound:\n\r", ch);
 	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
@@ -1255,7 +1287,6 @@ void ChangeMobSound(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobDsound(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK) {
@@ -1274,8 +1305,7 @@ void ChangeMobDsound(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, "Current Mobile Distant Sound:\n\r");
-	send_to_char(buf, ch);
+	send_to_char("Current Mobile Distant Sound:\n\r", ch);
 	send_to_char(mob->player.distant_snds, ch);
 	send_to_char("\n\r\n\rNew Mobile Distant Sound:\n\r", ch);
 	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);

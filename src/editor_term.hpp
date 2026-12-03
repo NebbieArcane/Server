@@ -5,7 +5,9 @@
 #ifndef __EDITOR_TERM_HPP
 #define __EDITOR_TERM_HPP
 /***************************  System  include ************************************/
+#include <cstddef>
 #include <string>
+#include <string_view>
 /***************************  Local    include ************************************/
 namespace Alarmud {
 
@@ -42,6 +44,33 @@ enum class EditorBitMenuParse {
 /** Come EditorParseBitMenuArg, ma accetta qualsiasi intero con segno (niente
  *  intervallo 1..count). Valid: *value e' il numero letto. */
 [[nodiscard]] EditorBitMenuParse EditorParseIntArg(const char* arg, int* value);
+/** arg senza spazi, tab e a capo iniziali/finali (nullptr: vista vuota). */
+[[nodiscard]] std::string_view EditorTrimArg(const char* arg);
+/** Intero in [min, max] (from_chars su tutta la stringa ripulita).
+ *  Empty: invio vuoto. Invalid: non numerico, overflow o fuori intervallo:
+ *  in quel caso *value non viene toccato (mai uno 0 silenzioso). */
+[[nodiscard]] EditorBitMenuParse EditorParseIntRange(const char* arg, int min, int max,
+													 int* value);
+/** Come EditorParseIntRange, su long. */
+[[nodiscard]] EditorBitMenuParse EditorParseLongRange(const char* arg, long min, long max,
+													  long* value);
+/** "Valore non valido." e di nuovo prompt (se non nullptr), per i campi
+ *  numerici senza menu da ridisegnare. */
+void EditorValueInvalid(struct char_data* ch, const char* prompt);
+/** send_to_char per std::string. */
+void EditorSend(struct char_data* ch, const std::string& text);
+/** Campo char* di una struct pronto da concatenare: nullptr diventa "". */
+[[nodiscard]] inline const char* EditorStr(const char* text) {
+	return text != nullptr ? text : "";
+}
+/** text allineato a sinistra su width colonne (come "%-Ns"); mai troncato. */
+[[nodiscard]] std::string EditorPadRight(std::string_view text, std::size_t width);
+/** text allineato a destra su width colonne (come "%Nd"/"%Ns"); mai troncato. */
+[[nodiscard]] std::string EditorPadLeft(std::string_view text, std::size_t width);
+/** Intero con il segno sempre esplicito (come "%+ld"). */
+[[nodiscard]] std::string EditorSignedInt(long value);
+/** Decimale con decimals cifre dopo la virgola (come "%.Nf"). */
+[[nodiscard]] std::string EditorFixed(double value, int decimals);
 /** "Valore non valido: scegli un numero da 1 a N, invio vuoto per uscire." */
 void EditorBitMenuInvalid(struct char_data* ch, int count);
 /** Da "3" al bit 1UL<<2, se 1 <= n <= count; altrimenti 0. */

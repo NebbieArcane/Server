@@ -87,7 +87,9 @@ namespace {
 
 /* Dichiarazioni interne anticipate: usate da do_redit/RoomEdit
  * e tra loro prima della definizione. */
-void UpdateRoomMenu(struct char_data* ch);
+/* invalid_count > 0: tra il menu e il prompt avvisa che la scelta non era
+ * tra 1 e invalid_count (EditorBitMenuInvalid). */
+void UpdateRoomMenu(struct char_data* ch, int invalid_count = 0);
 void ChangeRoomSpecial(struct room_data* rp, struct char_data* ch, const char* arg, int type);
 void ChangeRoomName(struct room_data* rp, struct char_data* ch, const char* arg, int type);
 void ChangeRoomDesc(struct room_data* rp, struct char_data* ch, const char* arg, int type);
@@ -118,19 +120,60 @@ const char* aszExitName[] = {
 };
 
 static void SendCurrentExits(struct room_data* rp, struct char_data* ch) {
-	char line[128];
 	send_to_char("Current exits:\n\r", ch);
 	for(int d = 0; d < 6; d++) {
+		std::string line = "    " + std::to_string(d + 1) + ") " +
+						   EditorPadRight(aszExitName[d], 5) + " ";
 		if(rp->dir_option[d]) {
-			std::snprintf(line, sizeof(line), "    %d) %-5s %ld\n\r",
-						  d + 1, aszExitName[d], rp->dir_option[d]->to_room);
+			line += std::to_string(rp->dir_option[d]->to_room);
 		}
 		else {
-			std::snprintf(line, sizeof(line), "    %d) %-5s (none)\n\r",
-						  d + 1, aszExitName[d]);
+			line += "(none)";
 		}
-		send_to_char(line, ch);
+		line += "\n\r";
+		EditorSend(ch, line);
 	}
+}
+
+/* Schermata comune di "Exits" e "Delete Exits": nome e numero della stanza,
+ * lista delle uscite e, se invalid_count > 0, l'avviso prima del prompt. */
+static void SendExitScreen(struct room_data* rp, struct char_data* ch, int invalid_count) {
+	int x = 0;
+	EditorClear(ch);
+	const std::string name = std::string("Room Name: ") + EditorStr(rp->name);
+	EditorSend(ch, name);
+	if(ch->term != VT100) {
+		x = static_cast<int>(name.size());
+	}
+	EditorGoto(ch, 1, 40);
+	EditorPadToColumn(ch, x, 40);
+	EditorSend(ch, "Room Number: " + std::to_string(rp->number));
+	if(ch->term != VT100) {
+		send_to_char("\n\r\n\r", ch);
+	}
+	EditorGoto(ch, 4, 1);
+	send_to_char(exit_menu, ch);
+	SendCurrentExits(rp, ch);
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
+	}
+	EditorPrompt(ch, "--> ");
+}
+
+/* "Old room # ..." e il prompt della stanza di destinazione dell'uscita dir. */
+static void SendExitNumberPrompt(struct room_data* rp, struct char_data* ch, int dir) {
+	EditorSend(ch, std::string("\n\r\n\rOld room # of ") + aszExitName[ dir ] +
+				   " exit: " + std::to_string(rp->dir_option[dir]->to_room) + ".");
+	EditorPrompt(ch, (std::string("\n\rRoom # of ") + aszExitName[ dir ] +
+					  " exit: ").c_str());
+}
+
+/* "Old key # ..." e il prompt della chiave dell'uscita dir. */
+static void SendExitKeyPrompt(struct room_data* rp, struct char_data* ch, int dir) {
+	EditorSend(ch, std::string("\n\r\n\rOld key # of ") + aszExitName[ dir ] +
+				   " exit: " + std::to_string(rp->dir_option[dir]->key) + ".");
+	EditorPrompt(ch, (std::string("\n\rKey # of ") + aszExitName[ dir ] +
+					  " exit (0 for none): ").c_str());
 }
 
 void ChangeRoomFlags(struct room_data* rp, struct char_data* ch, const char* arg, int type) {
@@ -209,8 +252,7 @@ ACTION_FUNC(do_redit) {
 
 namespace {
 
-void UpdateRoomMenu(struct char_data* ch) {
-	char buf[255];
+void UpdateRoomMenu(struct char_data* ch, int invalid_count) {
 	struct room_data* rp;
     int x = 0;
 
@@ -218,24 +260,23 @@ void UpdateRoomMenu(struct char_data* ch) {
 
 	EditorClear(ch);
 	EditorGoto(ch, 1, 1);
-	sprintf(buf, "Room Name: %s", rp->name);
-	send_to_char(buf, ch);
+	const std::string name = std::string("Room Name: ") + EditorStr(rp->name);
+	EditorSend(ch, name);
     if(ch->term != VT100)
     {
-        x = strlen(buf);
+        x = static_cast<int>(name.size());
     }
 	EditorGoto(ch, 1, 40);
     EditorPadToColumn(ch, x, 40);
-    sprintf(buf, "Number: %ld", rp->number);
-	send_to_char(buf, ch);
+	const std::string number = "Number: " + std::to_string(rp->number);
+	EditorSend(ch, number);
     if(ch->term != VT100)
     {
-        x = strlen(buf);
+        x = static_cast<int>(number.size());
     }
 	EditorGoto(ch, 1, 60);
     EditorPadToColumn(ch, x, 20);
-    sprintf(buf, "Sector Type: %s", sector_types[rp->sector_type]);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Sector Type: ") + sector_types[rp->sector_type]);
     if(ch->term != VT100)
     {
         send_to_char("\n\r\n\r", ch);
@@ -243,6 +284,9 @@ void UpdateRoomMenu(struct char_data* ch) {
 	EditorGoto(ch, 3, 1);
 	send_to_char("Menu:\n\r", ch);
 	send_to_char(edit_menu, ch);
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
+	}
 	EditorPrompt(ch, "--> ");
 }
 
@@ -258,7 +302,14 @@ void RoomEdit(struct char_data* ch, const char* arg) {
 			return;
 		}
 
-		switch(atoi(arg)) {
+		/* 0 o soli spazi: menu ridisegnato come prima; testo o numero fuori
+		 * menu: menu ridisegnato con l'avviso. */
+		int choice = 0;
+		if(EditorParseIntRange(arg, 0, 7, &choice) == EditorBitMenuParse::Invalid) {
+			UpdateRoomMenu(ch, 7);
+			return;
+		}
+		switch(choice) {
 		case 0:
 			UpdateRoomMenu(ch);
 			return;
@@ -459,7 +510,6 @@ void ChangeRoomSpecial(struct room_data* rp, struct char_data* ch, const char* a
 
 
 void ChangeRoomName(struct room_data* rp, struct char_data* ch, const char* arg,int type) {
-	char buf[255];
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -480,8 +530,7 @@ void ChangeRoomName(struct room_data* rp, struct char_data* ch, const char* arg,
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current Room Name: %s", rp->name);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current Room Name: ") + EditorStr(rp->name));
 	EditorPrompt(ch, "\n\r\n\rNew Room Name: ");
 
 	return;
@@ -489,7 +538,6 @@ void ChangeRoomName(struct room_data* rp, struct char_data* ch, const char* arg,
 
 
 void ChangeRoomDesc(struct room_data* rp, struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 
 	if(type != ENTER_CHECK) {
 		ch->specials.edit = MAIN_MENU;
@@ -498,8 +546,7 @@ void ChangeRoomDesc(struct room_data* rp, struct char_data* ch, const char* arg,
 	else {
 		EditorClear(ch);
 
-		sprintf(buf, "Current Room Description:\n\r");
-		send_to_char(buf, ch);
+		send_to_char("Current Room Description:\n\r", ch);
 		send_to_char(rp->description, ch);
 		send_to_char("\n\r\n\rNew Room Description:\n\r", ch);
 		send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
@@ -595,8 +642,7 @@ void ChangeRoomType(struct room_data* rp, struct char_data* ch, const char* arg,
 
 void ChangeExitDir(struct room_data* rp, struct char_data* ch, const char* arg,
 				   int type) {
-	int update, x = 0;
-	char buf[1024];
+	int invalid_count = 0;
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -605,52 +651,25 @@ void ChangeExitDir(struct room_data* rp, struct char_data* ch, const char* arg,
 			return;
 		}
 
-		update = atoi(arg) - 1;
-		if(update == -1) {
-			ChangeExitDir(rp, ch, "", ENTER_CHECK);
+		/* 1-6: direzione; 0 o soli spazi: si ridisegna; altro: avviso. */
+		int choice = 0;
+		const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, 6, &choice);
+		if(parsed == EditorBitMenuParse::Valid && choice >= 1) {
+			ch->specials.edit = CHANGE_EXIT_NORTH + (choice - 1);
+			AddExitToRoom(rp, ch, "", ENTER_CHECK);
 			return;
 		}
-
-		if(update >= 0 && update <= 5) {
-			ch->specials.edit = CHANGE_EXIT_NORTH + update;
-			AddExitToRoom(rp, ch, "", ENTER_CHECK);
-		}
-		else {
-			ChangeExitDir(rp, ch, "", ENTER_CHECK);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			invalid_count = 6;
 		}
 	}
-	else
-    {
-        EditorClear(ch);
-        sprintf(buf, "Room Name: %s", rp->name);
-        send_to_char(buf, ch);
-        if(ch->term != VT100)
-        {
-            x = strlen(buf);
-        }
-        EditorGoto(ch, 1, 40);
-        EditorPadToColumn(ch, x, 40);
-        sprintf(buf, "Room Number: %ld", rp->number);
-        send_to_char(buf, ch);
-        if(ch->term != VT100)
-        {
-            send_to_char("\n\r\n\r", ch);
-        }
-        EditorGoto(ch, 4, 1);
-        send_to_char(exit_menu, ch);
-        SendCurrentExits(rp, ch);
-        EditorPrompt(ch, "--> ");
-	}
+	SendExitScreen(rp, ch, invalid_count);
 }
 
 
 void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 				   int type) {
 	int update, dir, i = 0;
-	char buf[255];
-
-#if 0
-#endif
 
 	dir = ch->specials.edit - CHANGE_EXIT_NORTH;
 
@@ -659,11 +678,7 @@ void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 		parsed = EditorParseBitMenuArg(arg, 9, &update);
 		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.edit = CHANGE_NUMBER_NORTH + dir;
-			sprintf(buf, "\n\r\n\rOld room # of %s exit: %ld.",
-					aszExitName[ dir ], rp->dir_option[dir]->to_room);
-			send_to_char(buf, ch);
-			sprintf(buf, "\n\rRoom # of %s exit: ", aszExitName[ dir ]);
-			EditorPrompt(ch, buf);
+			SendExitNumberPrompt(rp, ch, dir);
 			ChangeExitNumber(rp, ch, "", ENTER_CHECK);
 			return;
 		}
@@ -685,11 +700,11 @@ void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 	}
 
 	{
-		snprintf(buf, sizeof(buf), "Flags of %s exit:", aszExitName[ dir ]);
+		const std::string title = std::string("Flags of ") + aszExitName[ dir ] + " exit:";
 		const EditorBitWord words[] = {
 			{static_cast<unsigned long>(rp->dir_option[dir]->exit_info), exit_bits, 9},
 		};
-		EditorShowBitMenuWords(ch, buf, words, 1, nullptr, true);
+		EditorShowBitMenuWords(ch, title.c_str(), words, 1, nullptr, true);
 	}
 	if(parsed == EditorBitMenuParse::Invalid) {
 		EditorBitMenuInvalid(ch, 9);
@@ -700,26 +715,25 @@ void AddExitToRoom(struct room_data* rp, struct char_data* ch, const char* arg,
 
 
 void ChangeExitNumber(struct room_data* rp, struct char_data* ch, const char* arg, int type) {
-	int dir, update;
-	char buf[255];
-
-	dir = ch->specials.edit - CHANGE_NUMBER_NORTH;
+	const int dir = ch->specials.edit - CHANGE_NUMBER_NORTH;
 
 	if(type == ENTER_CHECK) {
 		return;
 	}
 
-	if(arg && *arg) {
-		update = atoi(arg);
-
+	/* Invio vuoto: la stanza di destinazione resta quella di prima. */
+	int update = 0;
+	const EditorBitMenuParse parsed = EditorParseIntArg(arg, &update);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		send_to_char("\n\rValore non valido.\n\r", ch);
+		SendExitNumberPrompt(rp, ch, dir);
+		return;
+	}
+	if(parsed == EditorBitMenuParse::Valid) {
 		if(update < 0 || update > WORLD_SIZE) {
-			sprintf(buf,"\n\rRoom number must be between 0 and %d.\n\r",WORLD_SIZE);
-			send_to_char(buf, ch);
-			sprintf(buf, "\n\r\n\rOld room # of %s exit: %ld.",
-					aszExitName[ dir ], rp->dir_option[dir]->to_room);
-			send_to_char(buf, ch);
-			sprintf(buf, "\n\rRoom # of %s exit: ", aszExitName[ dir ]);
-			EditorPrompt(ch, buf);
+			EditorSend(ch, "\n\rRoom number must be between 0 and " +
+						   std::to_string(WORLD_SIZE) + ".\n\r");
+			SendExitNumberPrompt(rp, ch, dir);
 			return;
 		}
 
@@ -728,11 +742,7 @@ void ChangeExitNumber(struct room_data* rp, struct char_data* ch, const char* ar
 
 	ch->specials.edit = CHANGE_KEY_NORTH + dir;
 
-	sprintf(buf, "\n\r\n\rOld key # of %s exit: %ld.",
-			aszExitName[ dir ], rp->dir_option[dir]->key);
-	send_to_char(buf, ch);
-	sprintf(buf, "\n\rKey # of %s exit (0 for none): ", aszExitName[ dir ]);
-	EditorPrompt(ch, buf);
+	SendExitKeyPrompt(rp, ch, dir);
 
 	ChangeKeyNumber(rp, ch, "", ENTER_CHECK);
 }
@@ -740,30 +750,28 @@ void ChangeExitNumber(struct room_data* rp, struct char_data* ch, const char* ar
 
 void ChangeKeyNumber(struct room_data* rp, struct char_data* ch, const char* arg,
 					 int type) {
-	int dir;
-	int update;
-	char buf[255];
-
-	dir = ch->specials.edit - CHANGE_KEY_NORTH;
+	const int dir = ch->specials.edit - CHANGE_KEY_NORTH;
 
 	if(type == ENTER_CHECK) {
 		return;
 	}
 
-	if(arg && *arg) {
-		update = atoi(arg);
-
+	/* Invio vuoto: la chiave resta quella di prima. */
+	int update = 0;
+	const EditorBitMenuParse parsed = EditorParseIntArg(arg, &update);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		send_to_char("\n\rValore non valido.\n\r", ch);
+		SendExitKeyPrompt(rp, ch, dir);
+		return;
+	}
+	if(parsed == EditorBitMenuParse::Valid) {
 		if(!rp->dir_option[dir]->keyword) {
 			rp->dir_option[dir]->keyword = (char*)strdup("");
 		}
 
 		if(update < 0) {
 			send_to_char("\n\rKey number must be greater than 0.\n\r", ch);
-			sprintf(buf, "\n\r\n\rOld key # of %s exit: %ld.",
-					aszExitName[ dir ], rp->dir_option[ dir ]->key);
-			send_to_char(buf, ch);
-			sprintf(buf, "\n\rKey # of %s exit (0 for none): ", aszExitName[ dir ]);
-			EditorPrompt(ch, buf);
+			SendExitKeyPrompt(rp, ch, dir);
 			return;
 		}
 
@@ -771,21 +779,19 @@ void ChangeKeyNumber(struct room_data* rp, struct char_data* ch, const char* arg
 	}
 
 	ch->specials.edit =  CHANGE_EXIT_KEYWORD_NORTH + dir;
-	sprintf(buf, "\n\rOld %s exit keywords: ", aszExitName[ dir ]);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("\n\rOld ") + aszExitName[ dir ] + " exit keywords: ");
 	if(rp->dir_option[ dir ]->keyword && *(rp->dir_option[ dir ]->keyword)) {
 		send_to_char(rp->dir_option[ dir ]->keyword, ch);
 	}
 	else {
 		send_to_char("(none)", ch);
 	}
-	sprintf(buf, "\n\rInsert %s exit keywords: ", aszExitName[ dir ]);
-	EditorPrompt(ch, buf);
+	EditorPrompt(ch, (std::string("\n\rInsert ") + aszExitName[ dir ] +
+					  " exit keywords: ").c_str());
 }
 
 void ChangeExitKeyword(struct room_data* rp, struct char_data* ch, const char* arg,
 					   int type) {
-	char buf[ 255 ];
 	int dir = ch->specials.edit - CHANGE_EXIT_KEYWORD_NORTH;
 
 	if(rp->dir_option[ dir ]->keyword) {
@@ -799,8 +805,7 @@ void ChangeExitKeyword(struct room_data* rp, struct char_data* ch, const char* a
 
 	EditorClear(ch);
 
-	sprintf(buf, "Current %s exit description:\n\r", aszExitName[ dir ]);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("Current ") + aszExitName[ dir ] + " exit description:\n\r");
 	if(rp->dir_option[ dir ]->general_description &&
 			*rp->dir_option[ dir ]->general_description) {
 		send_to_char(rp->dir_option[ dir ]->general_description, ch);
@@ -808,8 +813,7 @@ void ChangeExitKeyword(struct room_data* rp, struct char_data* ch, const char* a
 	else {
 		send_to_char("(none)", ch);
 	}
-	sprintf(buf, "\n\r\n\rNew %s exit description:\n\r", aszExitName[ dir ]);
-	send_to_char(buf, ch);
+	EditorSend(ch, std::string("\n\r\n\rNew ") + aszExitName[ dir ] + " exit description:\n\r");
 	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
 	EditorBeginText(ch, &rp->dir_option[ dir ]->general_description);
 	ch->specials.edit =  CHANGE_EXIT_DESC;
@@ -818,8 +822,7 @@ void ChangeExitKeyword(struct room_data* rp, struct char_data* ch, const char* a
 
 void DeleteExit(struct room_data* rp, struct char_data* ch, const char* arg, int type)
 {
-    int update, x = 0;
-    char buf[1024];
+    int invalid_count = 0;
 
     if(type != ENTER_CHECK)
     {
@@ -830,15 +833,12 @@ void DeleteExit(struct room_data* rp, struct char_data* ch, const char* arg, int
             return;
         }
 
-        update = atoi(arg) - 1;
-        if(update == -1)
+        /* 1-6: direzione; 0 o soli spazi: si ridisegna; altro: avviso. */
+        int choice = 0;
+        const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, 6, &choice);
+        if(parsed == EditorBitMenuParse::Valid && choice >= 1)
         {
-            DeleteExit(rp, ch, "", ENTER_CHECK);
-            return;
-        }
-
-        if(update >= 0 && update <= 5)
-        {
+            const int update = choice - 1;
             if(rp->dir_option[update])
             {
                 free(rp->dir_option[update]->general_description);
@@ -848,43 +848,22 @@ void DeleteExit(struct room_data* rp, struct char_data* ch, const char* arg, int
             }
             else
             {
-                sprintf(buf, "\n\rThere is not any exits to %s.\n\r", aszExitName[ update ] );
-                send_to_char(buf, ch);
+                EditorSend(ch, std::string("\n\rThere is not any exits to ") +
+                               aszExitName[ update ] + ".\n\r");
                 DeleteExit(rp, ch, "", ENTER_CHECK);
                 return;
             }
-            sprintf(buf, "\n\rDone. Deleted exit to %s.\n\r", aszExitName[ update ] );
-            send_to_char(buf, ch);
+            EditorSend(ch, std::string("\n\rDone. Deleted exit to ") +
+                           aszExitName[ update ] + ".\n\r");
             DeleteExit(rp, ch, "", ENTER_CHECK);
             return;
         }
-        else
+        if(parsed == EditorBitMenuParse::Invalid)
         {
-            DeleteExit(rp, ch, "", ENTER_CHECK);
+            invalid_count = 6;
         }
     }
-    else
-    {
-        EditorClear(ch);
-        sprintf(buf, "Room Name: %s", rp->name);
-        send_to_char(buf, ch);
-        if(ch->term != VT100)
-        {
-            x = strlen(buf);
-        }
-        EditorGoto(ch, 1, 40);
-        EditorPadToColumn(ch, x, 40);
-        sprintf(buf, "Room Number: %ld", rp->number);
-        send_to_char(buf, ch);
-        if(ch->term != VT100)
-        {
-            send_to_char("\n\r\n\r", ch);
-        }
-        EditorGoto(ch, 4, 1);
-        send_to_char(exit_menu, ch);
-        SendCurrentExits(rp, ch);
-        EditorPrompt(ch, "--> ");
-    }
+    SendExitScreen(rp, ch, invalid_count);
 }
 } // namespace
 

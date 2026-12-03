@@ -9,6 +9,8 @@
 #include <charconv>
 #include <cstring>
 #include <initializer_list>
+#include <limits>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,60 +95,111 @@ int EditorCountNames(const char* const* names) {
 	return n;
 }
 
-EditorBitMenuParse EditorParseBitMenuArg(const char* arg, int count, int* index) {
+std::string_view EditorTrimArg(const char* arg) {
 	if(arg == nullptr) {
-		return EditorBitMenuParse::Empty;
+		return std::string_view();
 	}
 	std::string_view in(arg);
-	while(!in.empty() && (in.front() == ' ' || in.front() == '\t' ||
-						  in.front() == '\n' || in.front() == '\r')) {
+	const auto is_blank = [](char c) {
+		return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+	};
+	while(!in.empty() && is_blank(in.front())) {
 		in.remove_prefix(1);
 	}
-	while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
-						  in.back() == '\n' || in.back() == '\r')) {
+	while(!in.empty() && is_blank(in.back())) {
 		in.remove_suffix(1);
 	}
-	if(in.empty()) {
-		return EditorBitMenuParse::Empty;
-	}
-	int value = 0;
-	const char* const last = in.data() + in.size();
-	const auto [ptr, ec] = std::from_chars(in.data(), last, value);
-	if(ec != std::errc() || ptr != last || value < 1 || value > count) {
-		return EditorBitMenuParse::Invalid;
-	}
-	if(index != nullptr) {
-		*index = value - 1;
-	}
-	return EditorBitMenuParse::Valid;
+	return in;
 }
 
-EditorBitMenuParse EditorParseIntArg(const char* arg, int* value) {
-	if(arg == nullptr) {
-		return EditorBitMenuParse::Empty;
-	}
-	std::string_view in(arg);
-	while(!in.empty() && (in.front() == ' ' || in.front() == '\t' ||
-						  in.front() == '\n' || in.front() == '\r')) {
-		in.remove_prefix(1);
-	}
-	while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
-						  in.back() == '\n' || in.back() == '\r')) {
-		in.remove_suffix(1);
-	}
+namespace {
+
+/** from_chars su tutta la vista ripulita, poi l'intervallo [min, max]. */
+template<typename T>
+EditorBitMenuParse EditorParseNumber(const char* arg, T min, T max, T* value) {
+	const std::string_view in = EditorTrimArg(arg);
 	if(in.empty()) {
 		return EditorBitMenuParse::Empty;
 	}
-	int parsed = 0;
+	T parsed {};
 	const char* const last = in.data() + in.size();
 	const auto [ptr, ec] = std::from_chars(in.data(), last, parsed);
-	if(ec != std::errc() || ptr != last) {
+	if(ec != std::errc() || ptr != last || parsed < min || parsed > max) {
 		return EditorBitMenuParse::Invalid;
 	}
 	if(value != nullptr) {
 		*value = parsed;
 	}
 	return EditorBitMenuParse::Valid;
+}
+
+} // namespace
+
+EditorBitMenuParse EditorParseBitMenuArg(const char* arg, int count, int* index) {
+	int value = 0;
+	const EditorBitMenuParse parsed = EditorParseNumber<int>(arg, 1, count, &value);
+	if(parsed == EditorBitMenuParse::Valid && index != nullptr) {
+		*index = value - 1;
+	}
+	return parsed;
+}
+
+EditorBitMenuParse EditorParseIntArg(const char* arg, int* value) {
+	return EditorParseNumber<int>(arg, std::numeric_limits<int>::min(),
+								  std::numeric_limits<int>::max(), value);
+}
+
+EditorBitMenuParse EditorParseIntRange(const char* arg, int min, int max, int* value) {
+	return EditorParseNumber<int>(arg, min, max, value);
+}
+
+EditorBitMenuParse EditorParseLongRange(const char* arg, long min, long max, long* value) {
+	return EditorParseNumber<long>(arg, min, max, value);
+}
+
+void EditorValueInvalid(struct char_data* ch, const char* prompt) {
+	if(ch == nullptr) {
+		return;
+	}
+	send_to_char("Valore non valido.\n\r", ch);
+	if(prompt != nullptr) {
+		EditorPrompt(ch, prompt);
+	}
+}
+
+void EditorSend(struct char_data* ch, const std::string& text) {
+	if(ch != nullptr) {
+		send_to_char(text.c_str(), ch);
+	}
+}
+
+std::string EditorPadRight(std::string_view text, std::size_t width) {
+	std::string out(text);
+	if(out.size() < width) {
+		out.append(width - out.size(), ' ');
+	}
+	return out;
+}
+
+std::string EditorPadLeft(std::string_view text, std::size_t width) {
+	std::string out;
+	if(text.size() < width) {
+		out.assign(width - text.size(), ' ');
+	}
+	out += text;
+	return out;
+}
+
+std::string EditorSignedInt(long value) {
+	return (value >= 0 ? "+" : "") + std::to_string(value);
+}
+
+std::string EditorFixed(double value, int decimals) {
+	std::ostringstream out;
+	out.setf(std::ios::fixed, std::ios::floatfield);
+	out.precision(decimals);
+	out << value;
+	return out.str();
 }
 
 namespace {
