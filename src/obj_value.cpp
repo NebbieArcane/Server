@@ -1384,7 +1384,10 @@ namespace {
 		return 0;
 	}
 
-	const bool allow_on_pc = IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS);
+	/* Recupero malus (apply_malus_tariff): include voci pool on_pc anche senza
+	 * flag gia' sul pezzo (proto/premio con malus HIT/MANA/MOVE/...). */
+	const bool allow_on_pc =
+		IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS) || apply_malus_tariff;
 	const long raw = AffectSlotValue(location, delta_mod, allow_on_pc);
 	if(raw <= 0) {
 		return 0;

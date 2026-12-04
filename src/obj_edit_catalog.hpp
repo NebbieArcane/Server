@@ -51,10 +51,10 @@ bool inventory_row_is_worn(int wearpos) noexcept;
 [[nodiscard]] Json object_edit_catalog_json(const struct obj_data* obj);
 
 /**
- * true se l'edit migliora un malus listino (es. INT -3→0, AC +10→0).
+ * true se l'edit migliora un malus listino (es. INT -3→0, AC +10→0, MOVE -30→0).
  * In quel caso il portale addebita la tariffa 2× e deve settare ITEM2_PAID_MALUS.
- * Pool on_pc (SF/MOVE/...): true solo se il pezzo ha gia' ITEM2_PAID_MALUS
- * (niente auto-flag dalla sola rimozione pool).
+ * Pool on_pc (HIT/MANA/MOVE/regen/SF) sul pezzo: stessi criteri dei malus oggetto
+ * (proto, premio Dimensione, procarea-reward); non serve PAID_MALUS gia' presente.
  */
 [[nodiscard]] bool object_edit_recovers_listino_malus(const struct obj_data* obj,
 													 int location,

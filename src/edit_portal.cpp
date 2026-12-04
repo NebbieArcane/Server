@@ -1691,7 +1691,7 @@ constexpr int kLabGiveQtyMax = 20;
 		<< obj->obj_flags.weight << ',' << obj->obj_flags.timer << ','
 		<< obj->obj_flags.bitvector << ',' << name_lit << ',' << sd_lit << ','
 		<< desc_lit << ", 0, 0, "
-		<< (obj->db_instance_id != 0 ? std::to_string(obj->db_instance_id) : "0")
+		<< (obj->db_instance_id != 0 ? std::to_string(obj->db_instance_id) : "NULL")
 		<< ", 0)";
 	if(!portal_mysql_insert(db, ins.str(), out_inventory_id, err, "lab:inv_ins")) {
 		return false;
@@ -3488,13 +3488,18 @@ struct ToonInventoryEditScan {
 				return fail_affect("il toon target e collegato al mud", 409);
 			}
 
-			/* Pool su eq: bloccato, salvo clear gratis di affect nativi sul pezzo. */
-			const bool allow_native_pool_clear =
-				clear_slot &&
-				(edit_pool_is_pool_apply(location) || location == APPLY_SAVE_ALL);
+			/*
+			 * Pool su eq: bloccato in ingresso. Quote/apply (malus→0 a 2× o clear
+			 * bonus gratis) passano dopo la materializzazione del pezzo.
+			 * Qui lasciamo passare clear_slot e target 0: la validazione vera e'
+			 * in apply_target_modifier / object_edit_recovers_listino_malus.
+			 */
+			const bool allow_pool_obj_path =
+				(edit_pool_is_pool_apply(location) || location == APPLY_SAVE_ALL) &&
+				(clear_slot || target_modifier == 0);
 			if(flag.empty() &&
 			   edit_system_blocked_on_object(location, target_modifier) &&
-			   !(allow_native_pool_clear)) {
+			   !(allow_pool_obj_path)) {
 				if(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
 				   location == APPLY_SUSC) {
 					return fail_affect(
@@ -4500,25 +4505,13 @@ struct ToonInventoryEditScan {
 											 target_toon_id, target_name.c_str());
 				}
 				/*
-				 * Prototipo grezzo (es. trash/other o RARO) resterebbe nascosto
-				 * dalla lista inventario del portale. Come lab-clone: personalizza
-				 * sul target, crea object_instance e poi inserisce in inventario.
+				 * Come oload: prototipo grezzo in inventario, senza PERSONAL,
+				 * ITEM2_EDIT ne' object_instance. Per pezzi gia' editati usare
+				 * lab-clone-instance.
 				 */
 				obj->db_instance_id = 0;
 				if(obj->char_vnum <= 0) {
 					obj->char_vnum = vnum;
-				}
-				portal_apply_personalize(obj, target_name.c_str());
-				if(!IS_OBJ_STAT2(obj, ITEM2_EDIT)) {
-					SET_BIT(obj->obj_flags.extra_flags2, ITEM2_EDIT);
-				}
-				std::string persist_err;
-				if(!portal_persist_object_instance_mysql(obj, vnum,
-														 target_name.c_str(),
-														 persist_err)) {
-					extract_obj(obj);
-					return portal_audit_fail(req, persist_err.c_str(), 500,
-											 target_toon_id, target_name.c_str());
 				}
 				unsigned long long inv_id = 0;
 				std::string ins_err;
@@ -4530,7 +4523,7 @@ struct ToonInventoryEditScan {
 				Json row;
 				row["inventory_id"] = inv_id;
 				row["vnum"] = vnum;
-				row["instance_id"] = obj->db_instance_id;
+				row["instance_id"] = nullptr;
 				row["short_desc"] =
 					obj->short_description ? obj->short_description : "";
 				created.push_back(row);
