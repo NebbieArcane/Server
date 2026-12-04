@@ -345,7 +345,19 @@ namespace {
 	const auto& rules = edit_listino_rules_cache();
 	const int den = rules.malus_mult_den > 0 ? rules.malus_mult_den : 1;
 	const long malus = (unit * static_cast<long>(rules.malus_mult_num)) / den;
-	return SignedAffectCost(mod, unit, malus) / static_cast<long>(step);
+	long total = SignedAffectCost(mod, unit, malus) / static_cast<long>(step);
+	/*
+	 * Voce pool PG (on_pc, non on_obj) usata su un OGGETTO (recupero malus con
+	 * PAID_MALUS): il seed e' il prezzo base dell'editpool; la pagina pubblica
+	 * (Move 10 = 15 Mxp, Hit 10 = 45...) e' gia' x artifact_mult. Su oggetto la
+	 * base e' il prezzo pubblicato, poi ci sono x2 malus ed eventuale Artifact.
+	 * L'editpool sul personaggio non passa di qui e resta invariato.
+	 */
+	if(allow_on_pc && !e->on_obj && e->on_pc) {
+		const int art_den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
+		total = (total * static_cast<long>(rules.artifact_mult_num)) / art_den;
+	}
+	return total;
 }
 
 /*
@@ -409,27 +421,6 @@ namespace {
 		}
 	}
 	return valore;
-}
-
-/* Come CheckValueObj ma i contributi affect negativi valgono 0 (malus ignorati). */
-[[nodiscard]] ExpValue CheckValueObjNonNegAffects(const struct obj_data* obj) {
-	if(obj == nullptr) {
-		return {};
-	}
-
-	long valore = 0;
-	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
-		const long slot =
-			AffectSlotValue(obj->affected[i].location, obj->affected[i].modifier);
-		valore += std::max(0L, slot);
-	}
-
-	const long dayUnits = static_cast<long>(
-		std::ceil(static_cast<double>(obj->obj_flags.cost_per_day) / 1000.0));
-	const long derent = dayUnits * (kObjValuePriceExp / 10000);
-	const int rune = static_cast<int>(dayUnits * kObjValuePriceRune);
-
-	return ExpValue{valore, derent, rune};
 }
 
 [[nodiscard]] ExpValue DiffFromRaw(const ExpValue& edited, const ExpValue& original) noexcept {
@@ -940,48 +931,24 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	return edit_listino_class_mult(class_count);
 }
 
-/**
- * +1× listino (scala storage, senza class/artifact) sul tratto di malus AC/SF
- * recuperato verso 0. DiffFromRaw gia' conta 1×; insieme fanno la tariffa 2×.
- */
-[[nodiscard]] long LowerIsBetterMalusRecoverySurcharge(
-	const struct obj_data* edited, const struct obj_data* baseline) {
-	if(!edited || !baseline) {
-		return 0;
-	}
-	const auto a = SumAffectsByLocation(edited);
-	const auto b = SumAffectsByLocation(baseline);
-	long surcharge = 0;
-	auto add_loc = [&](int loc) {
-		const long cur = a.count(loc) ? a.at(loc) : 0;
-		const long base = b.count(loc) ? b.at(loc) : 0;
-		/* Malus se > 0; recupero verso max(cur, 0). */
-		if(base <= 0 || cur >= base) {
-			return;
-		}
-		const long toward_zero = base - std::max(cur, 0L);
-		if(toward_zero <= 0) {
-			return;
-		}
-		/* Miglioramento AC/SF: modifier negativo nella AffectSlotValue. */
-		const long raw =
-			AffectSlotValue(loc, static_cast<int>(-toward_zero), false);
-		if(raw > 0) {
-			surcharge += raw * kObjValueStorageScale;
-		}
-	};
-	add_loc(APPLY_AC);
-	add_loc(APPLY_SPELLFAIL);
-	return surcharge;
-}
+/* Motore unico del prezzo listino per APPLY (definiti piu' sotto, stesso
+ * namespace anonimo): usati da stat/oedit (ListinoAffectQuotes) e dal portale
+ * (EditAffectDeltaListinoCost/Runes). */
+[[nodiscard]] ObjListinoAffectQuote ListinoDeltaQuote(const struct obj_data* obj, int location,
+													  int delta_mod, bool apply_malus_tariff,
+													  bool use_artifact, double class_mult);
 
 /**
- * Quote listino per APPLY vs baseline: xp (scala storage) con le stesse regole
- * di AnalyzeObjEditAgainst (per slot, malus a 0 senza PAID_MALUS; solo aggiunte
- * in modalita' staff incrementale) piu' class_mult e artifact; rune alternative
- * da EditListinoAffectRunesFromQuotedXp (senza class_mult, come il portale).
- * Le quote hanno segno (affect scesi vs proto), il totale lo clampa il chiamante.
- * Il supplemento recupero malus AC/SF (2x) resta nel solo totale xp.
+ * Quote listino per APPLY vs baseline, con lo stesso motore del portale
+ * (ListinoDeltaQuote = EditAffectDeltaListinoCost/Runes):
+ * - recupero malus verso 0 (solo con PAID_MALUS): x malus_mult su xp e rune;
+ * - bonus oltre 0: 1x; malus che passa a bonus = malus->0 a 2x + 0->bonus a 1x;
+ * - class_mult solo sugli xp, artifact_mult su xp e rune.
+ * Senza PAID_MALUS i malus della baseline non costano (contano da 0); in
+ * modalita' staff incrementale AC/SF recuperati restano a 1x come prima.
+ * Solo fuori dalla modalita' incrementale: bonus scesi/bit tolti danno quote
+ * negative (1x); il totale lo clampa il chiamante. Peggiorare dentro la zona
+ * malus non da' credito.
  */
 [[nodiscard]] std::vector<ObjListinoAffectQuote> ListinoAffectQuotes(
 	const struct obj_data* obj, const struct obj_data* baseline, bool paid_malus,
@@ -991,97 +958,133 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 		return out;
 	}
 
-	/* chiave: (location, modifier solo per APPLY_WEAPON_SPELL) -> valore raw */
-	std::map<std::pair<int, int>, long> raw;
-	const auto key_of = [](int loc, int mod) {
-		return std::make_pair(loc, loc == APPLY_WEAPON_SPELL ? mod : 0);
+	std::map<int, ObjListinoAffectQuote> acc;
+	const auto add = [&](int loc, long delta_mod, bool malus_tariff, int sign) {
+		if(delta_mod == 0) {
+			return;
+		}
+		const ObjListinoAffectQuote q = ListinoDeltaQuote(
+			obj, loc, static_cast<int>(delta_mod), malus_tariff, artifact_mult, class_mult);
+		ObjListinoAffectQuote& slot = acc[loc];
+		slot.location = loc;
+		slot.xp += static_cast<long>(sign) * q.xp;
+		slot.rune += sign * q.rune;
 	};
 
+	/* APPLY_WEAPON_SPELL: il modifier e' il numero dello spell, non una quantita'. */
+	std::map<int, bool> spells_obj;
+	std::map<int, bool> spells_base;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		if(obj->affected[i].location == APPLY_WEAPON_SPELL && obj->affected[i].modifier != 0) {
+			spells_obj[obj->affected[i].modifier] = true;
+		}
+		if(baseline->affected[i].location == APPLY_WEAPON_SPELL &&
+		   baseline->affected[i].modifier != 0) {
+			spells_base[baseline->affected[i].modifier] = true;
+		}
+	}
+	for(const auto& kv : spells_obj) {
+		if(spells_base.count(kv.first) == 0) {
+			add(APPLY_WEAPON_SPELL, kv.first, false, 1);
+		}
+	}
 	if(!incremental) {
-		const auto add_slots = [&](const struct obj_data* o, long sign) {
-			for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
-				const int loc = o->affected[i].location;
-				const int mod = o->affected[i].modifier;
-				if(loc == APPLY_NONE || loc == APPLY_SKIP || mod == 0) {
-					continue;
-				}
-				long v = AffectSlotValue(loc, mod, paid_malus);
-				if(!paid_malus) {
-					v = std::max(0L, v);
-				}
-				raw[key_of(loc, mod)] += sign * v;
-			}
-		};
-		add_slots(obj, 1L);
-		add_slots(baseline, -1L);
-	}
-	else {
-		const auto a = SumAffectsByLocation(obj);
-		const auto b = SumAffectsByLocation(baseline);
-		std::map<int, bool> locs;
-		for(const auto& kv : a) {
-			locs[kv.first] = true;
-		}
-		for(const auto& kv : b) {
-			locs[kv.first] = true;
-		}
-		for(const auto& lk : locs) {
-			const int loc = lk.first;
-			if(is_bitfield_apply(loc)) {
-				const unsigned added = or_affect_bits(obj, loc) & ~or_affect_bits(baseline, loc);
-				if(added != 0) {
-					raw[{loc, 0}] += AffectSlotValue(loc, static_cast<int>(added), paid_malus);
-				}
-				continue;
-			}
-			const long cur = a.count(loc) ? a.at(loc) : 0;
-			const long base = b.count(loc) ? b.at(loc) : 0;
-			if(loc == APPLY_AC || loc == APPLY_SPELLFAIL) {
-				if(cur < base) {
-					raw[{loc, 0}] +=
-						AffectSlotValue(loc, static_cast<int>(cur - base), paid_malus);
-				}
-				continue;
-			}
-			const long base_eff = paid_malus ? base : std::max(0L, base);
-			const long delta = cur - base_eff;
-			if(delta > 0) {
-				raw[{loc, 0}] += AffectSlotValue(loc, static_cast<int>(delta), paid_malus);
+		for(const auto& kv : spells_base) {
+			if(spells_obj.count(kv.first) == 0) {
+				add(APPLY_WEAPON_SPELL, kv.first, false, -1);
 			}
 		}
 	}
 
-	const auto& rules = edit_listino_rules_cache();
-	const int art_den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
-	for(const auto& [key, value] : raw) {
-		if(value == 0) {
-			continue;
+	/* Senza PAID_MALUS (confronto pieno col proto) i malus contano 0 slot per
+	 * slot, come faceva CheckValueObjNonNegAffects: sommo solo gli slot "buoni". */
+	const bool good_only = !paid_malus && !incremental;
+	const auto sum_for = [good_only](const struct obj_data* o) {
+		if(!good_only) {
+			return SumAffectsByLocation(o);
 		}
-		const int loc = key.first;
-		long xp = value * kObjValueStorageScale;
-		if(class_mult != 1.0) {
-			xp = static_cast<long>(std::llround(static_cast<double>(xp) * class_mult));
+		std::map<int, long> m;
+		for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+			const int l = o->affected[i].location;
+			const int md = o->affected[i].modifier;
+			if(l == APPLY_NONE || l == APPLY_SKIP || md == 0) {
+				continue;
+			}
+			const EditListinoEntry* le = edit_listino_find_apply(l, 0UL);
+			const bool lower = le != nullptr && le->sign < 0;
+			if(is_bitfield_apply(l) || l == APPLY_WEAPON_SPELL || (lower ? md < 0 : md > 0)) {
+				m[l] += md;
+			}
 		}
-		if(artifact_mult) {
-			xp = (xp * rules.artifact_mult_num) / art_den;
-		}
-		if(xp == 0) {
-			continue;
-		}
+		return m;
+	};
+	const auto a = sum_for(obj);
+	const auto b = sum_for(baseline);
+	std::map<int, bool> locs;
+	for(const auto& kv : a) {
+		locs[kv.first] = true;
+	}
+	for(const auto& kv : b) {
+		locs[kv.first] = true;
+	}
 
-		unsigned long bit = 0UL;
+	for(const auto& lk : locs) {
+		const int loc = lk.first;
 		if(loc == APPLY_WEAPON_SPELL) {
-			bit = static_cast<unsigned long>(key.second);
+			continue;
 		}
-		else if(is_bitfield_apply(loc) || loc == APPLY_SUSC) {
-			const unsigned added = or_affect_bits(obj, loc) & ~or_affect_bits(baseline, loc);
-			const unsigned removed = or_affect_bits(baseline, loc) & ~or_affect_bits(obj, loc);
-			bit = static_cast<unsigned long>(xp > 0 ? added : removed);
+		if(is_bitfield_apply(loc)) {
+			const unsigned now = or_affect_bits(obj, loc);
+			const unsigned before = or_affect_bits(baseline, loc);
+			add(loc, static_cast<int>(now & ~before), false, 1);
+			if(!incremental) {
+				add(loc, static_cast<int>(before & ~now), false, -1);
+			}
+			continue;
 		}
 
-		const long abs_xp = xp > 0 ? xp : -xp;
-		const int abs_rune = EditListinoAffectRunesFromQuotedXp(obj, loc, abs_xp, bit);
-		out.push_back(ObjListinoAffectQuote{loc, xp, xp > 0 ? abs_rune : -abs_rune});
+		const EditListinoEntry* e = edit_listino_find_apply(loc, 0UL);
+		if(e == nullptr) {
+			continue;
+		}
+		/* "Bonta'": positiva = bonus, negativa = malus (AC/SF: sign < 0). */
+		const bool lower_better = e->sign < 0;
+		const long cur = a.count(loc) ? a.at(loc) : 0;
+		const long base = b.count(loc) ? b.at(loc) : 0;
+		const long gc = lower_better ? -cur : cur;
+		const long gb = lower_better ? -base : base;
+		const auto to_mod = [lower_better](long good_delta) {
+			return lower_better ? -good_delta : good_delta;
+		};
+
+		/* Recupero malus baseline verso 0. */
+		if(gb < 0 && gc > gb) {
+			const long rec = std::min(gc, 0L) - gb;
+			if(paid_malus) {
+				add(loc, to_mod(rec), true, 1);
+			}
+			else if(incremental && lower_better) {
+				add(loc, to_mod(rec), false, 1);
+			}
+		}
+		/* Bonus oltre max(base, 0). */
+		const long bonus_from = std::max(gb, 0L);
+		if(gc > bonus_from) {
+			add(loc, to_mod(gc - bonus_from), false, 1);
+		}
+		/* Bonus sceso vs baseline (solo confronto pieno col prototipo). */
+		if(!incremental) {
+			const long lost_to = std::max(gc, 0L);
+			if(bonus_from > lost_to) {
+				add(loc, to_mod(bonus_from - lost_to), false, -1);
+			}
+		}
+	}
+
+	for(const auto& kv : acc) {
+		if(kv.second.xp != 0 || kv.second.rune != 0) {
+			out.push_back(kv.second);
+		}
 	}
 	return out;
 }
@@ -1161,61 +1164,41 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 	const ExpValue edited = CheckValueObj(obj, paid_malus);
 	const ExpValue base_val = CheckValueObj(baseline, paid_malus);
 
+	/* Derent/rune derent: confronto su cost_per_day (indipendente dagli affect). */
 	if(staff_incremental_absolute) {
 		/* Solo affect aggiunti vs baseline; togliere rolled/proto non e' negativo. */
-		const long inc = IncrementalStaffAffectValore(obj, baseline);
-		report.absolute.valore = ClampNonNegative(inc);
+		report.absolute.valore = ClampNonNegative(IncrementalStaffAffectValore(obj, baseline));
 		report.absolute.derent = ClampNonNegative(edited.derent - base_val.derent);
 		report.absolute.rune =
 			static_cast<int>(ClampNonNegative(static_cast<long>(edited.rune - base_val.rune)));
-		report.diff.valore = ClampNonNegative(inc * kObjValueStorageScale);
-		report.diff.derent =
-			ClampNonNegative((base_val.derent - edited.derent) * kObjValueStorageScale);
-		report.diff.rune = static_cast<int>(
-			ClampNonNegative(static_cast<long>(base_val.rune - edited.rune)));
-	}
-	else if(paid_malus) {
-		/* Recupero malus proto (anche on_pc/pool) nel costo listino. */
-		report.diff = DiffFromRaw(edited, base_val);
-		report.absolute = edited;
 	}
 	else {
-		/* Senza PAID_MALUS: malus proto/pezzo non gonfiano il diff (es. forziere
-		 * MOVE -30 tolto da dispel); on_pc resta escluso. */
-		report.diff =
-			DiffFromRaw(CheckValueObjNonNegAffects(obj), CheckValueObjNonNegAffects(baseline));
 		report.absolute = edited;
 	}
-
-	/*
-	 * AC/spellfail (sign < 0): AffectSlotValue non applica malus_mult.
-	 * DiffFromRaw conta il recupero a 1×; con PAID_MALUS aggiungiamo +1× sul
-	 * tratto malus→0 cosi' la tariffa totale sul malus e' 2× (allineata al portale).
-	 * Prima di class_mult/artifact cosi' tutti i moltiplicatori restano coerenti.
-	 */
-	if(paid_malus && !staff_incremental_absolute) {
-		report.diff.valore = ClampNonNegative(
-			report.diff.valore + LowerIsBetterMalusRecoverySurcharge(obj, baseline));
-	}
+	const ExpValue cost_diff = DiffFromRaw(edited, base_val);
+	report.diff.derent = cost_diff.derent;
+	report.diff.rune = cost_diff.rune;
 
 	report.owner_name = ResolveEditOwnerName(obj);
 	report.owner_classes = ResolveOwnerClassCount(report.owner_name);
 	report.class_mult = ClassMultFromCount(report.owner_classes);
-	if(report.class_mult != 1.0 && report.diff.valore > 0) {
-		report.diff.valore =
-			static_cast<long>(std::llround(static_cast<double>(report.diff.valore) *
-										   report.class_mult));
-	}
 
-	/* +50% artifact solo se il pezzo e' (o diventa) ITEM_IMMUNE. */
-	const bool artifact_mult_applied =
-		report.diff.valore > 0 && IS_OBJ_STAT(obj, ITEM_IMMUNE);
-	if(artifact_mult_applied) {
-		const auto& rules = edit_listino_rules_cache();
-		const int den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
-		report.diff.valore =
-			(report.diff.valore * rules.artifact_mult_num) / den;
+	/*
+	 * Valore edit = somma delle quote per APPLY, calcolate con lo stesso motore
+	 * del portale (malus x2 su xp e rune, class_mult solo xp, +50% artifact se il
+	 * pezzo e' o diventa ITEM_IMMUNE). Unica verita' tra stat, oedit e portale.
+	 */
+	const bool artifact_mult_applied = IS_OBJ_STAT(obj, ITEM_IMMUNE);
+	std::vector<ObjListinoAffectQuote> quotes =
+		ListinoAffectQuotes(obj, baseline, paid_malus, staff_incremental_absolute,
+							report.class_mult, artifact_mult_applied);
+	long xp_total = 0;
+	long rune_total = 0;
+	for(const auto& q : quotes) {
+		xp_total += q.xp;
+		rune_total += q.rune;
 	}
+	report.diff.valore = ClampNonNegative(xp_total);
 
 	/*
 	 * Flag ARTIFACT aggiunto vs baseline: solo se NON ci sono gia' edit
@@ -1228,13 +1211,7 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 
 	/* Rune alternative del listino (diverse dalle rune derent di diff.rune). */
 	if(report.diff.valore > 0) {
-		report.listino_affects =
-			ListinoAffectQuotes(obj, baseline, paid_malus, staff_incremental_absolute,
-								report.class_mult, artifact_mult_applied);
-		long rune_total = 0;
-		for(const auto& q : report.listino_affects) {
-			rune_total += q.rune;
-		}
+		report.listino_affects = std::move(quotes);
 		report.listino_rune = static_cast<int>(std::max(0L, rune_total));
 	}
 
@@ -1373,12 +1350,13 @@ namespace {
 }
 
 /**
- * XP listino affect (scala storage). apply_class_mult=false → rune path.
+ * Motore unico XP listino per un delta di APPLY (scala storage):
+ * AffectSlotValue a 1x, x class_mult (1.0 per le rune), x malus_mult se
+ * recupero malus, x artifact_mult se use_artifact.
  */
-[[nodiscard]] long EditAffectDeltaListinoCostImpl(struct obj_data* obj, int location,
-												  int delta_mod, bool apply_malus_tariff,
-												  bool pending_artifact,
-												  bool apply_class_mult) {
+[[nodiscard]] long ListinoAffectXpCore(const struct obj_data* obj, int location,
+									   int delta_mod, bool apply_malus_tariff,
+									   bool use_artifact, double class_mult) {
 	if(obj == nullptr || location == APPLY_NONE || location == APPLY_SKIP ||
 	   delta_mod == 0) {
 		return 0;
@@ -1394,14 +1372,8 @@ namespace {
 	}
 
 	long scaled = raw * kObjValueStorageScale;
-	if(apply_class_mult) {
-		const std::string owner = ResolveEditOwnerName(obj);
-		const int classes = ResolveOwnerClassCount(owner);
-		const double mult = ClassMultFromCount(classes);
-		if(mult != 1.0) {
-			scaled = static_cast<long>(
-				std::llround(static_cast<double>(scaled) * mult));
-		}
+	if(class_mult != 1.0) {
+		scaled = static_cast<long>(std::llround(static_cast<double>(scaled) * class_mult));
 	}
 
 	const auto& rules = edit_listino_rules_cache();
@@ -1410,13 +1382,41 @@ namespace {
 		scaled = (scaled * rules.malus_mult_num) / mden;
 	}
 
-	const bool use_artifact =
-		pending_artifact || IS_OBJ_STAT(obj, ITEM_IMMUNE);
 	if(use_artifact && scaled > 0) {
 		const int den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
 		scaled = (scaled * rules.artifact_mult_num) / den;
 	}
 	return scaled;
+}
+
+/**
+ * XP listino affect (scala storage). apply_class_mult=false → rune path.
+ */
+[[nodiscard]] long EditAffectDeltaListinoCostImpl(struct obj_data* obj, int location,
+												  int delta_mod, bool apply_malus_tariff,
+												  bool pending_artifact,
+												  bool apply_class_mult) {
+	if(obj == nullptr || location == APPLY_NONE || location == APPLY_SKIP ||
+	   delta_mod == 0) {
+		return 0;
+	}
+	double mult = 1.0;
+	if(apply_class_mult) {
+		const std::string owner = ResolveEditOwnerName(obj);
+		mult = ClassMultFromCount(ResolveOwnerClassCount(owner));
+	}
+	const bool use_artifact = pending_artifact || IS_OBJ_STAT(obj, ITEM_IMMUNE);
+	return ListinoAffectXpCore(obj, location, delta_mod, apply_malus_tariff,
+							   use_artifact, mult);
+}
+
+/* Bit da passare al rapporto xp->rune: il delta stesso per i bitfield. */
+[[nodiscard]] unsigned long listino_rune_bit(int location, int delta_mod) noexcept {
+	return (location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
+			location == APPLY_SUSC || location == APPLY_SPELL ||
+			location == APPLY_AFF2 || location == APPLY_WEAPON_SPELL)
+			   ? static_cast<unsigned long>(delta_mod)
+			   : 0UL;
 }
 
 /** Rapporto XP (scala storage) / rune per unita' di modifier (o bit). */
@@ -1505,6 +1505,21 @@ namespace {
 	return std::max(0, static_cast<int>(std::ceil(rune - 1e-9)));
 }
 
+[[nodiscard]] ObjListinoAffectQuote ListinoDeltaQuote(const struct obj_data* obj, int location,
+													  int delta_mod, bool apply_malus_tariff,
+													  bool use_artifact, double class_mult) {
+	ObjListinoAffectQuote q;
+	q.location = location;
+	q.xp = ListinoAffectXpCore(obj, location, delta_mod, apply_malus_tariff, use_artifact,
+							   class_mult);
+	/* Rune: stesso delta, malus e artifact, MAI class_mult. */
+	const long xp_flat = class_mult == 1.0
+		? q.xp
+		: ListinoAffectXpCore(obj, location, delta_mod, apply_malus_tariff, use_artifact, 1.0);
+	q.rune = listino_affect_xp_to_runes(location, xp_flat, listino_rune_bit(location, delta_mod));
+	return q;
+}
+
 } // namespace
 
 long EditAffectDeltaListinoCost(struct obj_data* obj, int location, int delta_mod,
@@ -1521,13 +1536,8 @@ int EditAffectDeltaListinoRunes(struct obj_data* obj, int location, int delta_mo
 	if(xp_flat <= 0) {
 		return 0;
 	}
-	const unsigned long bit =
-		(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
-		 location == APPLY_SUSC || location == APPLY_SPELL ||
-		 location == APPLY_AFF2 || location == APPLY_WEAPON_SPELL)
-			? static_cast<unsigned long>(delta_mod)
-			: 0UL;
-	return listino_affect_xp_to_runes(location, xp_flat, bit);
+	return listino_affect_xp_to_runes(location, xp_flat,
+									  listino_rune_bit(location, delta_mod));
 }
 
 int EditListinoAffectRunesFromQuotedXp(const struct obj_data* obj, int location,

@@ -233,6 +233,15 @@ bool obj_edit_listino_pc_pool_spec(int location, ObjEditListinoSpec& out) noexce
 			return false;
 		}
 		fill_scalar_spec(*e, out);
+		/* Su oggetto la base del pool e' il prezzo pubblicato (seed x artifact_mult),
+		 * come AffectSlotValue; poi 2x malus ed eventuale Artifact in quote. */
+		{
+			const auto& r = edit_listino_rules_cache();
+			const int art_den = r.artifact_mult_den > 0 ? r.artifact_mult_den : 1;
+			out.positive_unit_raw =
+				(out.positive_unit_raw * static_cast<long>(r.artifact_mult_num)) / art_den;
+			out.negative_unit_raw = malus_raw(out.positive_unit_raw);
+		}
 		/* Solo azzeramento malus: non si comprano bonus pool sull'eq. */
 		out.min_total = 0;
 		out.max_total = 0;
