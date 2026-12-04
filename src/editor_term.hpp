@@ -57,6 +57,10 @@ enum class EditorBitMenuParse {
 /** "Valore non valido." e di nuovo prompt (se non nullptr), per i campi
  *  numerici senza menu da ridisegnare. */
 void EditorValueInvalid(struct char_data* ch, const char* prompt);
+/** "Valore non valido: inserisci un numero da MIN a MAX." e di nuovo prompt
+ *  (se non nullptr). Il campo non va toccato: lo gestisce il chiamante. */
+void EditorValueRangeInvalid(struct char_data* ch, long min, long max,
+							 const char* prompt);
 /** send_to_char per std::string. */
 void EditorSend(struct char_data* ch, const std::string& text);
 /** Campo char* di una struct pronto da concatenare: nullptr diventa "". */

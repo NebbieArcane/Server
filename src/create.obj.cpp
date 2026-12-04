@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstddef>
+#include <limits>
 #include <algorithm>
 #include <map>
 #include <string>
@@ -712,13 +713,19 @@ std::string ObjEditSessionDiff(const ObjEditSnapshot& snap, const struct obj_dat
 	return out;
 }
 
-/** Riga "Listino oggetto (come stat)" se c'e' differenza di valore. */
-void ObjAppendListinoLine(std::string& out, const ExpValue& diff) {
+/**
+ * Riga "Listino oggetto (come stat)" (xp e rune derent) piu' la riga
+ * "Listino: N MegaXP oppure M rune" del pagamento alternativo, con il
+ * dettaglio per APPLY quando sono piu' di uno.
+ */
+void ObjAppendListinoLine(std::string& out, const ObjEditAnalysis& analysis) {
+	const ExpValue& diff = analysis.diff;
 	if(diff.valore > 0 || diff.rune > 0) {
 		out += "$c0005Listino oggetto (come stat)$c0007: $c0014" +
 			   format_thousands(diff.valore) + "$c0007 xp, $c0014" +
-			   format_thousands(diff.rune) + "$c0007 rune\n\r";
+			   format_thousands(diff.rune) + "$c0007 rune derent\n\r";
 	}
+	out += FormatListinoAlternativeLines(analysis, true);
 }
 
 /**
@@ -876,7 +883,7 @@ std::string ObjEditSessionCost(const ObjEditSnapshot& snap, struct obj_data* obj
 		out += "Costo sessione: 0.\n\r";
 		return out;
 	}
-	ObjAppendListinoLine(out, sess.diff);
+	ObjAppendListinoLine(out, sess);
 	if(pool_any) {
 		ObjAppendPoolCost(out, delta, sess.owner_name, sess.owner_classes,
 						  "Costo sessione edit pool", "in meno, nessun rimborso");
@@ -1032,7 +1039,7 @@ static void SendObjEditDiffReportBody(struct char_data* ch, struct obj_data* obj
 		out += text_changes;
 		out += edit.changes;
 		out += "$c0007";
-		ObjAppendListinoLine(out, edit.diff);
+		ObjAppendListinoLine(out, edit);
 		out += edit.listino_flags;
 	}
 
@@ -1563,18 +1570,16 @@ void ChangeObjWeight(struct char_data* ch, const char* arg, int type) {
 
 	obj=ch->specials.objedit;
 	if(type != ENTER_CHECK) {
-		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &change);
+		const EditorBitMenuParse parsed = EditorParseIntRange(
+			arg, 0, std::numeric_limits<int>::max(), &change);
 		if(parsed == EditorBitMenuParse::Invalid) {
-			EditorValueInvalid(ch, prompt);
+			EditorValueRangeInvalid(ch, 0, std::numeric_limits<int>::max(), prompt);
 			return;
 		}
 		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
-		}
-		if(change<0) {
-			change=0;
 		}
 		obj->obj_flags.weight = change;
 		ch->specials.oedit = OBJ_MAIN_MENU;
@@ -1605,18 +1610,16 @@ void ChangeObjCost(struct char_data* ch, const char* arg, int type) {
 
 	obj=ch->specials.objedit;
 	if(type != ENTER_CHECK) {
-		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &change);
+		const EditorBitMenuParse parsed = EditorParseIntRange(
+			arg, 0, std::numeric_limits<int>::max(), &change);
 		if(parsed == EditorBitMenuParse::Invalid) {
-			EditorValueInvalid(ch, prompt);
+			EditorValueRangeInvalid(ch, 0, std::numeric_limits<int>::max(), prompt);
 			return;
 		}
 		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
-		}
-		if(change<0) {
-			change=0;
 		}
 		obj->obj_flags.cost_per_day = change;
 		ch->specials.oedit = OBJ_MAIN_MENU;
@@ -1660,18 +1663,16 @@ void ChangeObjPrice(struct char_data* ch, const char* arg, int type) {
 
 	obj=ch->specials.objedit;
 	if(type != ENTER_CHECK) {
-		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &change);
+		const EditorBitMenuParse parsed = EditorParseIntRange(
+			arg, 0, std::numeric_limits<int>::max(), &change);
 		if(parsed == EditorBitMenuParse::Invalid) {
-			EditorValueInvalid(ch, prompt);
+			EditorValueRangeInvalid(ch, 0, std::numeric_limits<int>::max(), prompt);
 			return;
 		}
 		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
-		}
-		if(change<0) {
-			change=0;
 		}
 		obj->obj_flags.cost = change;
 		ch->specials.oedit = OBJ_MAIN_MENU;
@@ -2037,9 +2038,15 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 
 	{
 		int parsed_mod = 0;
-		const EditorBitMenuParse ip = EditorParseIntArg(arg, &parsed_mod);
+		const int vmin = std::numeric_limits<int>::min();
+		const int vmax = std::numeric_limits<int>::max();
+		const EditorBitMenuParse ip = EditorParseIntRange(arg, vmin, vmax, &parsed_mod);
 		if(ip == EditorBitMenuParse::Invalid) {
-			send_to_char("Valore non valido.\n\r", ch);
+			const std::string prompt =
+				"\n\r\n\rAffect #" + std::to_string(affect) + " " +
+				ObjApplyTypeName(ch->specials.objedit->affected[affect-1].location) +
+				" - Enter new Modifier (return for 0): ";
+			EditorValueRangeInvalid(ch, vmin, vmax, prompt.c_str());
 			return;
 		}
 		/* Invio vuoto = 0, come il prompt "return for 0". */
@@ -2249,20 +2256,17 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 			return;
 		}
 
-		const EditorBitMenuParse parsed = EditorParseIntArg(arg, &update);
+		const int vmin = std::numeric_limits<int>::min();
+		const int vmax = std::numeric_limits<int>::max();
+		const EditorBitMenuParse parsed = EditorParseIntRange(arg, vmin, vmax, &update);
 		if(parsed == EditorBitMenuParse::Invalid) {
-			EditorValueInvalid(ch, ObjValuePrompt(ch->specials.objedit, value).c_str());
+			EditorValueRangeInvalid(ch, vmin, vmax,
+									ObjValuePrompt(ch->specials.objedit, value).c_str());
 			return;
 		}
 		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
-			return;
-		}
-
-		if(update < 0) {
-			ch->specials.oedit=CHANGE_OBJ_VALUES;
-			ChangeObjValues(ch,"",ENTER_CHECK);
 			return;
 		}
 

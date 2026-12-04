@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
 /***************************  General include ************************************/
@@ -174,6 +175,15 @@ static void SendExitKeyPrompt(struct room_data* rp, struct char_data* ch, int di
 				   " exit: " + std::to_string(rp->dir_option[dir]->key) + ".");
 	EditorPrompt(ch, (std::string("\n\rKey # of ") + aszExitName[ dir ] +
 					  " exit (0 for none): ").c_str());
+}
+
+static std::string RiverSpeedPrompt(const struct room_data* rp) {
+	return "\n\rRiver Speed (current: " + std::to_string(rp->river_speed) + "): ";
+}
+
+static std::string RiverDirPrompt(const struct room_data* rp) {
+	return "\n\rRiver Direction (0 - 5, current: " +
+		   std::to_string(rp->river_dir) + "): ";
 }
 
 void ChangeRoomFlags(struct room_data* rp, struct char_data* ch, const char* arg, int type) {
@@ -573,9 +583,7 @@ void ChangeRoomType(struct room_data* rp, struct char_data* ch, const char* arg,
 			if(parsed == EditorBitMenuParse::Valid) {
 				rp->sector_type = update;
 				if(rp->sector_type == SECT_WATER_NOSWIM) {
-					EditorPrompt(ch, ("\n\rRiver Speed (current: " +
-									  std::to_string(rp->river_speed) +
-									  "): ").c_str());
+					EditorPrompt(ch, RiverSpeedPrompt(rp).c_str());
 					ch->specials.edit = CHANGE_TYPE2;
 				}
 				else {
@@ -587,38 +595,35 @@ void ChangeRoomType(struct room_data* rp, struct char_data* ch, const char* arg,
 			/* Non valido: si ridisegna il menu con l'avviso, qui sotto. */
 		}
 		else {
-			const EditorBitMenuParse ip = EditorParseIntArg(arg, &update);
-			if(ip == EditorBitMenuParse::Empty) {
-				ch->specials.edit = MAIN_MENU;
-				UpdateRoomMenu(ch);
-				return;
-			}
-			if(ip == EditorBitMenuParse::Invalid) {
-				send_to_char("Valore non valido.\n\r", ch);
-				if(ch->specials.edit == CHANGE_TYPE2) {
-					EditorPrompt(ch, ("\n\rRiver Speed (current: " +
-									  std::to_string(rp->river_speed) +
-									  "): ").c_str());
+			if(ch->specials.edit == CHANGE_TYPE2) {
+				/* Input 1..INT_MAX: il valore salvato resta n-1 (0 = niente
+				 * corrente, come nel pulse del fiume). */
+				const EditorBitMenuParse ip = EditorParseIntRange(
+					arg, 1, std::numeric_limits<int>::max(), &update);
+				if(ip == EditorBitMenuParse::Empty) {
+					ch->specials.edit = MAIN_MENU;
+					UpdateRoomMenu(ch);
+					return;
 				}
-				else if(ch->specials.edit == CHANGE_TYPE3) {
-					EditorPrompt(ch, ("\n\rRiver Direction (0 - 5, current: " +
-									  std::to_string(rp->river_dir) +
-									  "): ").c_str());
+				if(ip == EditorBitMenuParse::Invalid) {
+					EditorValueRangeInvalid(ch, 1, std::numeric_limits<int>::max(),
+											RiverSpeedPrompt(rp).c_str());
+					return;
 				}
-				return;
-			}
-
-			switch(ch->specials.edit) {
-			case CHANGE_TYPE2:
-				/* Come prima: il valore salvato e' n-1. */
 				rp->river_speed = update - 1;
-				EditorPrompt(ch, ("\n\rRiver Direction (0 - 5, current: " +
-								  std::to_string(rp->river_dir) + "): ").c_str());
+				EditorPrompt(ch, RiverDirPrompt(rp).c_str());
 				ch->specials.edit = CHANGE_TYPE3;
 				return;
-			case CHANGE_TYPE3:
-				if(update < 0 || update > 5) {
-					send_to_char("Direction must be between 0 and 5.\n\r", ch);
+			}
+			if(ch->specials.edit == CHANGE_TYPE3) {
+				const EditorBitMenuParse ip = EditorParseIntRange(arg, 0, 5, &update);
+				if(ip == EditorBitMenuParse::Empty) {
+					ch->specials.edit = MAIN_MENU;
+					UpdateRoomMenu(ch);
+					return;
+				}
+				if(ip == EditorBitMenuParse::Invalid) {
+					EditorValueRangeInvalid(ch, 0, 5, RiverDirPrompt(rp).c_str());
 					return;
 				}
 				rp->river_dir = update;
@@ -723,20 +728,13 @@ void ChangeExitNumber(struct room_data* rp, struct char_data* ch, const char* ar
 
 	/* Invio vuoto: la stanza di destinazione resta quella di prima. */
 	int update = 0;
-	const EditorBitMenuParse parsed = EditorParseIntArg(arg, &update);
+	const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, WORLD_SIZE, &update);
 	if(parsed == EditorBitMenuParse::Invalid) {
-		send_to_char("\n\rValore non valido.\n\r", ch);
+		EditorValueRangeInvalid(ch, 0, WORLD_SIZE, nullptr);
 		SendExitNumberPrompt(rp, ch, dir);
 		return;
 	}
 	if(parsed == EditorBitMenuParse::Valid) {
-		if(update < 0 || update > WORLD_SIZE) {
-			EditorSend(ch, "\n\rRoom number must be between 0 and " +
-						   std::to_string(WORLD_SIZE) + ".\n\r");
-			SendExitNumberPrompt(rp, ch, dir);
-			return;
-		}
-
 		rp->dir_option[dir]->to_room = update;
 	}
 
@@ -756,23 +754,19 @@ void ChangeKeyNumber(struct room_data* rp, struct char_data* ch, const char* arg
 		return;
 	}
 
-	/* Invio vuoto: la chiave resta quella di prima. */
-	int update = 0;
-	const EditorBitMenuParse parsed = EditorParseIntArg(arg, &update);
+	/* Invio vuoto: la chiave resta quella di prima. 0 = nessuna (come il
+	 * prompt); il motore tratta anche key < 0 come nessuna chiave. */
+	long update = 0;
+	const EditorBitMenuParse parsed = EditorParseLongRange(
+		arg, 0, std::numeric_limits<long>::max(), &update);
 	if(parsed == EditorBitMenuParse::Invalid) {
-		send_to_char("\n\rValore non valido.\n\r", ch);
+		EditorValueRangeInvalid(ch, 0, std::numeric_limits<long>::max(), nullptr);
 		SendExitKeyPrompt(rp, ch, dir);
 		return;
 	}
 	if(parsed == EditorBitMenuParse::Valid) {
 		if(!rp->dir_option[dir]->keyword) {
 			rp->dir_option[dir]->keyword = (char*)strdup("");
-		}
-
-		if(update < 0) {
-			send_to_char("\n\rKey number must be greater than 0.\n\r", ch);
-			SendExitKeyPrompt(rp, ch, dir);
-			return;
 		}
 
 		rp->dir_option[dir]->key = update;

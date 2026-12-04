@@ -167,6 +167,20 @@ void EditorValueInvalid(struct char_data* ch, const char* prompt) {
 	}
 }
 
+void EditorValueRangeInvalid(struct char_data* ch, long min, long max,
+							 const char* prompt) {
+	if(ch == nullptr) {
+		return;
+	}
+	const std::string msg =
+		"Valore non valido: inserisci un numero da " + std::to_string(min) +
+		" a " + std::to_string(max) + ".\n\r";
+	send_to_char(msg.c_str(), ch);
+	if(prompt != nullptr) {
+		EditorPrompt(ch, prompt);
+	}
+}
+
 void EditorSend(struct char_data* ch, const std::string& text) {
 	if(ch != nullptr) {
 		send_to_char(text.c_str(), ch);

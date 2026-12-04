@@ -482,16 +482,18 @@ void MobEdit(struct char_data* ch, const char* arg) {
 
 namespace {
 
-/* Valore di un campo numerico di medit. true: *value letto. false: gia'
- * gestito (soli spazi: menu principale; non numerico o fuori dagli int:
- * "Valore non valido." e di nuovo prompt, il campo non cambia). */
-bool MobReadInt(struct char_data* ch, const char* arg, const char* prompt, int* value) {
-	const EditorBitMenuParse parsed = EditorParseIntArg(arg, value);
+/* Valore di un campo numerico di medit in [min, max]. true: *value letto.
+ * false: gia' gestito (soli spazi: menu principale; non numerico o fuori
+ * range: avviso "inserisci un numero da MIN a MAX." e di nuovo prompt, il
+ * campo non cambia). */
+bool MobReadInt(struct char_data* ch, const char* arg, const char* prompt,
+				int min, int max, int* value) {
+	const EditorBitMenuParse parsed = EditorParseIntRange(arg, min, max, value);
 	if(parsed == EditorBitMenuParse::Valid) {
 		return true;
 	}
 	if(parsed == EditorBitMenuParse::Invalid) {
-		EditorValueInvalid(ch, prompt);
+		EditorValueRangeInvalid(ch, min, max, prompt);
 		return false;
 	}
 	ch->specials.medit = MOB_MAIN_MENU;
@@ -574,15 +576,7 @@ void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type) {
 
 	if(type != ENTER_CHECK) {
 		int value = 0;
-		const EditorBitMenuParse parsed = EditorParseIntRange(arg, 0, 127, &value);
-		if(parsed == EditorBitMenuParse::Empty) {
-			ch->specials.medit = MOB_MAIN_MENU;
-			UpdateMobMenu(ch);
-			return;
-		}
-		if(parsed == EditorBitMenuParse::Invalid) {
-			send_to_char("\n\rEh no: serve un numero tra 0 e 127.", ch);
-			EditorPrompt(ch, prompt);
+		if(!MobReadInt(ch, arg, prompt, 0, 127, &value)) {
 			return;
 		}
 		GET_BASE_SPELLPOWER(mob) = static_cast<sbyte>(value);
@@ -727,13 +721,10 @@ void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
 		int value = 0;
-		if(!MobReadInt(ch, arg, prompt, &value)) {
+		if(!MobReadInt(ch, arg, prompt, -1000, 1000, &value)) {
 			return;
 		}
 		change = value;
-		if(change<-1000 || change>1000) {
-			change=0;
-		}
 		GET_ALIGNMENT(mob) = change;
 		ch->specials.medit = MOB_MAIN_MENU;
 		UpdateMobMenu(ch);
@@ -764,16 +755,10 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		/* max_hit e' uno sh_int: oltre 32767 non ci sta. */
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		/* max_hit e' uno sh_int: 1..32767 (0 o meno prima diventava 1). */
+		if(!MobReadInt(ch, arg, prompt, 1, std::numeric_limits<sh_int>::max(),
+					   &change)) {
 			return;
-		}
-		if(change > std::numeric_limits<sh_int>::max()) {
-			EditorValueInvalid(ch, prompt);
-			return;
-		}
-		if(change<=0) {
-			change=1;
 		}
 		mob->points.max_hit = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -806,11 +791,8 @@ void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		if(!MobReadInt(ch, arg, prompt, -100, 100, &change)) {
 			return;
-		}
-		if(change<-100 || change>100) {
-			change=0;
 		}
 		mob->points.armor = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -842,13 +824,11 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		/* damroll e' un sbyte: sopra 127 diventava negativo, ora vale 1
-		 * come gli altri valori fuori intervallo. */
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		/* damroll e' un sbyte: 1..127 (prima i valori fuori range
+		 * diventavano 1, e sopra 127 il campo si corrompeva). */
+		if(!MobReadInt(ch, arg, prompt, 1, std::numeric_limits<sbyte>::max(),
+					   &change)) {
 			return;
-		}
-		if(change<=0 || change>std::numeric_limits<sbyte>::max()) {
-			change=1;
 		}
 		mob->points.damroll = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -881,11 +861,9 @@ void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		/* damsizedice e' un ubyte: 1..255. */
+		if(!MobReadInt(ch, arg, prompt, 1, 255, &change)) {
 			return;
-		}
-		if(change<=0 || change>255) {
-			change=1;
 		}
 		mob->specials.damsizedice = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -918,11 +896,9 @@ void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		/* damnodice e' un ubyte: 1..255. */
+		if(!MobReadInt(ch, arg, prompt, 1, 255, &change)) {
 			return;
-		}
-		if(change<=0 || change>255) {
-			change=1;
 		}
 		mob->specials.damnodice = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -957,11 +933,11 @@ void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
 	}
 
 	if(type != ENTER_CHECK) {
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		/* mult_att e' un float, ma l'editor accetta solo interi; non c'e'
+		 * un tetto nel codice, resta il range del valore letto (int). */
+		if(!MobReadInt(ch, arg, prompt, 1, std::numeric_limits<int>::max(),
+					   &change)) {
 			return;
-		}
-		if(change<1) {
-			change = 1;
 		}
 		mob->mult_att = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -1021,23 +997,17 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
 		int value = 0;
-		if(!MobReadInt(ch, arg, prompt, &value)) {
+		const int exp_min = 0;
+		const int exp_max = (mob->specials.mobtype == 'S')
+							? std::numeric_limits<int>::max() : 32;
+		if(!MobReadInt(ch, arg, prompt, exp_min, exp_max, &value)) {
 			return;
 		}
 		change = value;
-		if(change<0) {
-			change=0;
-		}
 		if(mob->specials.mobtype=='S') {
 			GET_EXP(mob) = change;
 		}
 		else {
-			if(change>32) {
-				send_to_char("That expflag is too high!\n\r",ch);
-				ch->specials.medit =  MOB_HIT_RETURN;
-				MobHitReturn(ch, "", ENTER_CHECK);
-				return;
-			}
 			mob->specials.exp_flag = change;
 			expamount = DetermineExp(mob, mob->specials.exp_flag) + mob->points.gold;
 			EditorSend(ch, "This mobile will have around " + std::to_string(expamount) +
@@ -1082,11 +1052,8 @@ void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		if(!MobReadInt(ch, arg, prompt, &change)) {
+		if(!MobReadInt(ch, arg, prompt, 0, 9, &change)) {
 			return;
-		}
-		if(change<0 || change>9) {
-			change=0;
 		}
 		mob->specials.default_pos = change;
 		ch->specials.medit = MOB_MAIN_MENU;
