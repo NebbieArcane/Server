@@ -1038,6 +1038,44 @@ void heal_v15_edit_listino(DB* db) {
 		}
 	}
 
+	/* Pool PG: il seed e' ora il prezzo di TABELLA (base ovunque; l'editpool
+	 * applica x1.5 in codice). Riallinea le sole righe ancora ai vecchi valori
+	 * di seed (= tabella / 1.5); righe modificate dal portale non si toccano. */
+	try {
+		struct PoolSeedMove {
+			const char* code;
+			long old_xp;
+			int old_num;
+			int old_den;
+			long new_xp;
+			int new_num;
+			int new_den;
+		};
+		static const PoolSeedMove kMoves[] = {
+			{"hit", 3000000L, 3, 1, 4500000L, 9, 2},
+			{"mana", 1500000L, 22, 15, 2250000L, 11, 5},
+			{"move", 1000000L, 1, 1, 1500000L, 3, 2},
+			{"mana_regen", 3000000L, 44, 15, 4500000L, 22, 5},
+			{"hit_regen", 3000000L, 44, 15, 4500000L, 22, 5},
+			{"move_regen", 2000000L, 4, 1, 3000000L, 6, 1},
+		};
+		for(const PoolSeedMove& m : kMoves) {
+			std::ostringstream sql;
+			sql << "UPDATE `edit_listino` SET `xp`=" << m.new_xp
+				<< ", `rune_num`=" << m.new_num << ", `rune_den`=" << m.new_den
+				<< ", `updated_at`=CURRENT_TIMESTAMP WHERE `code`="
+				<< sql_quote(m.code) << " AND `xp`=" << m.old_xp
+				<< " AND `rune_num`=" << m.old_num
+				<< " AND `rune_den`=" << m.old_den;
+			db->execute(sql.str().c_str());
+		}
+	}
+	catch(const std::exception& ex) {
+		mudlog(LOG_SYSERR, "schema heal: UPDATE edit_listino pool base: %s",
+			   ex.what());
+		throw;
+	}
+
 	/* buy_step ufficiale del pool solo se ancora al default 1. */
 	try {
 		db->execute(

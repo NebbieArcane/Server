@@ -233,9 +233,10 @@ bool obj_edit_listino_pc_pool_spec(int location, ObjEditListinoSpec& out) noexce
 			return false;
 		}
 		fill_scalar_spec(*e, out);
-		/* Su oggetto la base del pool e' il prezzo pubblicato (seed x artifact_mult),
-		 * come AffectSlotValue; poi 2x malus ed eventuale Artifact in quote. */
-		{
+		/* Su oggetto la base del pool e' il seed (= prezzo di tabella), come
+		 * AffectSlotValue; poi 2x malus ed eventuale Artifact in quote.
+		 * Spellfail (prezzo senza Artifact) mantiene il x artifact_mult storico. */
+		if(e->apply_loc == APPLY_SPELLFAIL) {
 			const auto& r = edit_listino_rules_cache();
 			const int art_den = r.artifact_mult_den > 0 ? r.artifact_mult_den : 1;
 			out.positive_unit_raw =

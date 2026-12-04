@@ -37,7 +37,12 @@ namespace Alarmud {
 
 /* Seed del listino unico: unica sorgente dei default (e fallback se il DB
  * e' vuoto o manca una riga). Prezzi BASE, senza moltiplicatore artifact.
- * Per i campi pool la pagina pubblica e' gia' con artifact: qui va il base. */
+ * Campi pool (hit/mana/move/regen): qui c'e' il prezzo di TABELLA del listino
+ * pubblico (HP 10 = 45 Mxp / 45 rune, Mana 10 = 22.5 / 22, Move 10 = 15 / 15,
+ * regen 5 = 22.5 / 22, Move regen 5 = 15 / 30), che e' la base ovunque:
+ *  - editpool sul PG: base x artifact_mult (1.5) su xp e rune, poi xp x classi;
+ *  - oggetto (bonus esistente / recupero malus PAID_MALUS): base, x2 il malus,
+ *    x1.5 se Artifact. */
 const EditListinoDefault kEditListinoDefaults[] = {
 	{"none", "Nessuno", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_NONE, 0UL, 0, "", 1, 0},
 	{"sex", "Sesso", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SEX, 0UL, 0, "", 1, 0},
@@ -88,12 +93,12 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"wis", "Saggezza", "stat", 15000000L, 15, 1, 1, 3, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_WIS, 0UL, 0, "", 1, 1},
 	{"con", "Costituzione", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_CON, 0UL, 0, "", 1, 0},
 	{"chr", "Carisma", "stat", 15000000L, 10, 1, 1, 3, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_CHR, 0UL, 0, "", 1, 1},
-	{"mana", "Mana", "pool", 1500000L, 22, 15, 1, 0, 1, 0, 1, 150, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA, 0UL, 0, "", 10, 1},
-	{"hit", "Hit", "pool", 3000000L, 3, 1, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT, 0UL, 0, "", 10, 1},
-	{"move", "Move", "pool", 1000000L, 1, 1, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE, 0UL, 0, "", 10, 1},
-	{"mana_regen", "Mana regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA_REGEN, 0UL, 0, "", 5, 1},
-	{"hit_regen", "Hit regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT_REGEN, 0UL, 0, "", 5, 1},
-	{"move_regen", "Move regen", "pool", 2000000L, 4, 1, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE_REGEN, 0UL, 0, "", 5, 1},
+	{"mana", "Mana", "pool", 2250000L, 11, 5, 1, 0, 1, 0, 1, 150, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA, 0UL, 0, "", 10, 1},
+	{"hit", "Hit", "pool", 4500000L, 9, 2, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT, 0UL, 0, "", 10, 1},
+	{"move", "Move", "pool", 1500000L, 3, 2, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE, 0UL, 0, "", 10, 1},
+	{"mana_regen", "Mana regen", "pool", 4500000L, 22, 5, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA_REGEN, 0UL, 0, "", 5, 1},
+	{"hit_regen", "Hit regen", "pool", 4500000L, 22, 5, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT_REGEN, 0UL, 0, "", 5, 1},
+	{"move_regen", "Move regen", "pool", 3000000L, 6, 1, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE_REGEN, 0UL, 0, "", 5, 1},
 	{"spellfail", "Spellfail", "pool", 20000000L, 24, 1, -1, 0, 1, 0, 1, 100, "", 50, 1, 24, 20000000L, 100000L, 50, APPLY_SPELLFAIL, 0UL, 0, "", 1, 1},
 	{"ac", "Classe armatura", "combat", 10000000L, 15, 1, -1, 40, 10, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_AC, 0UL, 0, "", 1, 1},
 	{"hitroll", "Hitroll", "combat", 45000000L, 50, 1, 1, 2, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_HITROLL, 0UL, 0, "", 1, 1},
@@ -345,19 +350,11 @@ namespace {
 	const auto& rules = edit_listino_rules_cache();
 	const int den = rules.malus_mult_den > 0 ? rules.malus_mult_den : 1;
 	const long malus = (unit * static_cast<long>(rules.malus_mult_num)) / den;
-	long total = SignedAffectCost(mod, unit, malus) / static_cast<long>(step);
-	/*
-	 * Voce pool PG (on_pc, non on_obj) usata su un OGGETTO (recupero malus con
-	 * PAID_MALUS): il seed e' il prezzo base dell'editpool; la pagina pubblica
-	 * (Move 10 = 15 Mxp, Hit 10 = 45...) e' gia' x artifact_mult. Su oggetto la
-	 * base e' il prezzo pubblicato, poi ci sono x2 malus ed eventuale Artifact.
-	 * L'editpool sul personaggio non passa di qui e resta invariato.
-	 */
-	if(allow_on_pc && !e->on_obj && e->on_pc) {
-		const int art_den = rules.artifact_mult_den > 0 ? rules.artifact_mult_den : 1;
-		total = (total * static_cast<long>(rules.artifact_mult_num)) / art_den;
-	}
-	return total;
+	/* Il seed delle voci pool (on_pc) e' gia' il prezzo di tabella: su un
+	 * OGGETTO (bonus esistente o recupero malus con PAID_MALUS) vale cosi' com'e',
+	 * poi x2 malus ed eventuale Artifact. Il x1.5 dell'editpool sta solo in
+	 * edit_listino_normal_cost (personaggio). */
+	return SignedAffectCost(mod, unit, malus) / static_cast<long>(step);
 }
 
 /*
@@ -1107,8 +1104,9 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	return s;
 }
 
-[[nodiscard]] std::string ListinoAlternativeText(long xp, int rune) {
-	std::string s = "$c0014" + FormatMegaXp(xp) + "$c0007 MegaXP oppure ";
+[[nodiscard]] std::string ListinoAlternativeText(long xp_total, int rune,
+												int n_classes) {
+	std::string s = FormatListinoXpAmount(xp_total, n_classes) + " oppure ";
 	if(rune == 0) {
 		s += "$c0014nessuna$c0007 alternativa in rune";
 	}
@@ -1118,7 +1116,26 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	return s;
 }
 
+[[nodiscard]] long listino_xp_scaled_from_mono(long xp_mono, int n_classes) noexcept {
+	const auto [cn, cd] = edit_listino_class_mult_frac(n_classes);
+	const int den = cd > 0 ? cd : 1;
+	return static_cast<long>((static_cast<long long>(std::max(0L, xp_mono)) *
+							  static_cast<long long>(cn)) /
+							 static_cast<long long>(den));
+}
+
 } // namespace
+
+std::string FormatListinoXpAmount(long xp_total, int n_classes) {
+	const int n = std::max(1, n_classes);
+	if(n > 1) {
+		const long per = ApplyListinoXpClassSplit(xp_total, n);
+		return "$c0014" + FormatMegaXp(per) +
+			   "$c0007 MegaXP per ogni classe (totale $c0014" + FormatMegaXp(xp_total) +
+			   "$c0007)";
+	}
+	return "$c0014" + FormatMegaXp(xp_total) + "$c0007 MegaXP";
+}
 
 ExpValue ScaleObjExpValue(const ExpValue& raw, long scale) noexcept {
 	return ExpValue{
@@ -1233,17 +1250,38 @@ std::string FormatListinoAlternativeLines(const ObjEditAnalysis& analysis,
 	if(analysis.diff.valore <= 0 && analysis.listino_rune <= 0) {
 		return {};
 	}
-	std::string out = "$c0005Listino$c0007: " +
-					  ListinoAlternativeText(analysis.diff.valore, analysis.listino_rune) +
-					  "\n\r";
+	std::string out;
+	const int n_owner = analysis.owner_classes;
+	/* Classi non risolte: il totale e' a moltiplicatore 1.0 (mono). Si mostrano
+	 * anche bi e tri, con XP per ogni classe, cosi' lo stat resta leggibile
+	 * anche senza un PG di riferimento. */
+	if(n_owner <= 0 && analysis.diff.valore > 0) {
+		const long mono = analysis.diff.valore;
+		out += "$c0005Listino$c0007:\n\r";
+		out += "  monoclasse: " +
+			   ListinoAlternativeText(mono, analysis.listino_rune, 1) + "\n\r";
+		for(int n : {2, 3}) {
+			const long total = listino_xp_scaled_from_mono(mono, n);
+			out += (n == 2 ? "  biclasse: " : "  triclasse: ") +
+				   ListinoAlternativeText(total, analysis.listino_rune, n) + "\n\r";
+		}
+	}
+	else {
+		out += "$c0005Listino$c0007: " +
+			   ListinoAlternativeText(analysis.diff.valore, analysis.listino_rune,
+									  std::max(1, n_owner)) +
+			   "\n\r";
+	}
 	/* Con un solo APPLY la riga di dettaglio ripeterebbe il totale. */
 	if(per_affect && analysis.listino_affects.size() > 1) {
+		/* Le quote hanno gia' il class_mult dell'owner (1.0 se non risolto). */
+		const int n_line = std::max(1, n_owner);
 		for(const auto& q : analysis.listino_affects) {
 			const bool known = q.location >= APPLY_NONE && q.location < APPLY_SKIP &&
 							   apply_types[q.location] != nullptr &&
 							   apply_types[q.location][0] != '\n';
 			out += std::string("  ") + (known ? apply_types[q.location] : "UNKNOWN") +
-				   ": " + ListinoAlternativeText(q.xp, q.rune) + "\n\r";
+				   ": " + ListinoAlternativeText(q.xp, q.rune, n_line) + "\n\r";
 		}
 	}
 	return out;

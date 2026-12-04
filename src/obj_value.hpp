@@ -68,9 +68,17 @@ struct ObjEditAnalysis {
 };
 
 /**
+ * Quota XP listino: "N MegaXP" oppure, se n_classes>1,
+ * "N MegaXP per ogni classe (totale T)". Colori inclusi, senza "oppure rune".
+ */
+[[nodiscard]] std::string FormatListinoXpAmount(long xp_total, int n_classes);
+
+/**
  * Righe "Listino: N MegaXP oppure M rune" (totale vs proto) con, se per_affect,
- * una riga per APPLY (solo se sono piu' di uno). Colori inclusi, righe chiuse da \n\r. Stringa vuota se
- * il listino non ha differenza di valore. Distinta dalle rune derent.
+ * una riga per APPLY (solo se sono piu' di uno). Se owner_classes>1 la cifra XP
+ * e' per ogni classe, con il totale tra parentesi. Se le classi dell'owner non
+ * sono note, elenca mono/bi/tri. Colori inclusi, righe chiuse da \n\r.
+ * Stringa vuota se il listino non ha differenza di valore. Distinta dalle rune derent.
  */
 [[nodiscard]] std::string FormatListinoAlternativeLines(const ObjEditAnalysis& analysis,
 														bool per_affect = true);

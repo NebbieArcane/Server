@@ -2723,19 +2723,21 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 		}
 	}
 
-	const int editMega = static_cast<int>(edit.diff.valore / 1000000L);
-	const int editFrac = static_cast<int>(
-		(edit.diff.valore - static_cast<long>(editMega) * 1000000L) / 10000L);
-	const int derentMega = static_cast<int>(edit.diff.derent / 1000000L);
-	const int derentFrac = static_cast<int>(
-		(edit.diff.derent - static_cast<long>(derentMega) * 1000000L) / 10000L);
-
-	send_to_char((boost::format(
-		"$c0005Edit value (assoluto): valore=$c0014%ld$c0005 derent=$c0014%ld$c0005 rune derent=$c0014%d\n\r"
-		"$c0005Vs prototipo: $c0014%d,%d$c0005 MegaXP edit, $c0014%d$c0005 rune derent, "
-		"$c0014%d,%d$c0005 MegaXP derent\n\r")
-		% edit.absolute.valore % edit.absolute.derent % edit.absolute.rune
-		% editMega % editFrac % edit.diff.rune % derentMega % derentFrac).str().c_str(), ch);
+	{
+		std::ostringstream ev;
+		ev << "$c0005Edit value (assoluto): valore=$c0014" << edit.absolute.valore
+		   << "$c0005 derent (affitto)=$c0014" << edit.absolute.derent
+		   << "$c0005 rune derent (affitto)=$c0014" << edit.absolute.rune
+		   << "\n\r";
+		ev << "$c0005Vs prototipo: " << FormatListinoXpAmount(edit.diff.valore,
+															  edit.owner_classes);
+		if(edit.diff.derent != 0 || edit.diff.rune != 0) {
+			ev << ", affitto (derent): $c0014" << format_thousands(edit.diff.derent)
+			   << "$c0007 xp, $c0014" << edit.diff.rune << "$c0007 rune";
+		}
+		ev << "\n\r";
+		send_to_char(ev.str().c_str(), ch);
+	}
 
 	/* Rune alternative del listino (xp oppure rune), distinte dalle rune derent. */
 	if(const std::string listino_alt = FormatListinoAlternativeLines(edit); !listino_alt.empty()) {
@@ -8747,10 +8749,11 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 } // namespace
 
 /**
- * Costo sulle unita' applicate:
- * - listino ufficiale + x1.5 artifact solo se ITEM_IMMUNE sul pezzo
- * - XP: (listino x artifact_mult? x mult) / n_classi
- * - rune: ceil(listino x artifact_mult? x mult)  - solo x mult, no /n_classi
+ * Costo sulle unita' applicate (il seed del listino e' il prezzo di tabella):
+ * - il giocatore paga sempre tabella x artifact_mult (1.5) nell'editpool
+ * - XP: (tabella x 1.5 x mult) / n_classi, scalati A OGNI classe
+ *   (totale = valore x n_classi)
+ * - rune: ceil(tabella x 1.5)  - mai x mult classi, mai /n_classi
  * mult: mono 1.0, bi kObjValueClassMultBi, tri kObjValueClassMultTri.
  */
 std::pair<long, int> editpool_cost_for_units_n(EditPoolField field, int units,
@@ -9026,7 +9029,7 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 /** Testo del costo effettivo: "pagati ...", "rimborsati ..." o "gratis". */
 [[nodiscard]] static std::string editpool_cost_text(bool need_pay, bool refund,
 													long long xp, int pq,
-													long long gold) {
+													long long gold, int n_classes) {
 	if(!need_pay) {
 		return "gratis";
 	}
@@ -9034,7 +9037,8 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 	out << (refund ? "rimborsati " : "pagati ");
 	bool any = false;
 	if(xp > 0) {
-		out << "$c0014" << format_thousands(xp) << "$c0007 xp";
+		out << "$c0014" << format_thousands(xp) << "$c0007 xp"
+			<< (n_classes > 1 ? " per ogni classe" : "");
 		any = true;
 	}
 	if(pq > 0) {
@@ -9118,7 +9122,8 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 		"delta effettivo $c0014%+d$c0007 "
 		"(richiesto %+d, scartati %d), %s. Persistenza MySQL: %s.\n\r");
 	const std::string cost_text =
-		editpool_cost_text(need_pay, p.is_refund, paid_xp, paid_pq, paid_gold);
+		editpool_cost_text(need_pay, p.is_refund, paid_xp, paid_pq, paid_gold,
+						   std::max(1, HowManyClasses(vict)));
 	done % GET_NAME(vict) % (p.on_over ? "over " : "") %
 		edit_pool_field_name(p.field) % p.applied % p.requested % p.overflow %
 		cost_text % (ok ? "ok" : "FALLITA");
@@ -9138,7 +9143,8 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 		bool any = false;
 		if(paid_xp > 0) {
 			paid << "$c0014" << format_thousands(paid_xp)
-				 << "$c0007 punti esperienza";
+				 << "$c0007 punti esperienza"
+				 << (HowManyClasses(vict) > 1 ? " per ogni classe" : "");
 			any = true;
 		}
 		if(paid_pq > 0) {
@@ -9358,14 +9364,15 @@ ACTION_FUNC(do_editpool) {
 	const int over_cap = edit_listino_over_cap(listino_code);
 	if(on_over && requested > 0 && over_cap <= 0) {
 		const auto [xp, pq] = editpool_cost_for_units(*field, requested, vict);
+		const bool multi_cls = HowManyClasses(vict) > 1;
 		boost::format warn(
 			"$c0011Inutile$c0007: aggiungere over su %s non da' bonus in gioco.\n\r"
-			"Spesa teorica per %+d %s: $c0014%s$c0007 xp oppure "
+			"Spesa teorica per %+d %s: $c0014%s$c0007 xp%s oppure "
 			"$c0014%s$c0007 rune.\n\r"
 			"Nessuna modifica applicata.\n\r");
 		warn % edit_pool_field_name(*field) % requested %
 			edit_pool_field_name(*field) % format_thousands(xp) %
-			format_thousands(pq);
+			(multi_cls ? " per ogni classe" : "") % format_thousands(pq);
 		send_to_char(warn.str().c_str(), ch);
 		return;
 	}
@@ -9539,21 +9546,29 @@ ACTION_FUNC(do_editpool) {
 	if(on_over) {
 		prev << "  over a slot: (base+(n-1)*base*inc/100) x artifact x class_mult;\n\r"
 			 << "  rune=ceil(over_rune x artifact) a slot (no class); "
-				"xp ripartito tra le classi, oro e rune no.\n\r"
+				"xp = totale / n classi, scalati a ogni classe; oro e rune no.\n\r"
 			 << "  spesa/rimborso (addebito PG): $c0014" << format_thousands(xp)
-			 << "$c0007 xp, $c0014" << format_thousands(pq)
+			 << "$c0007 xp" << (n_cls > 1 ? " per ogni classe" : "")
+			 << ", $c0014" << format_thousands(pq)
 			 << "$c0007 rune e $c0014" << format_thousands(gold)
 			 << "$c0007 oro\n\r";
 		if(n_cls > 1 && xp_total > xp) {
-			prev << "  totale xp listino (prima della ripartizione): $c0014"
+			prev << "  totale xp listino (somma delle classi): $c0014"
 				 << format_thousands(xp_total) << "$c0007\n\r";
 		}
 	} else {
-		prev << "  (xp=(listino x artifact x mult)/n, "
-				"rune=ceil(listino x artifact x mult))\n\r"
+		prev << "  (xp per classe = listino x1.5 x mult / n classi; "
+				"rune = ceil(listino x1.5), mai x mult)\n\r"
 			 << "  spesa/rimborso (unita' applicate): $c0014"
-			 << format_thousands(xp) << "$c0007 xp  oppure  $c0014"
+			 << format_thousands(xp) << "$c0007 xp"
+			 << (n_cls > 1 ? " per ogni classe" : "") << "  oppure  $c0014"
 			 << format_thousands(pq) << "$c0007 rune\n\r";
+		if(n_cls > 1) {
+			const EditListinoCost nc = edit_listino_normal_cost(
+				listino_code, std::abs(pend.applied), n_cls);
+			prev << "  totale xp (somma delle " << n_cls << " classi): $c0014"
+				 << format_thousands(nc.xp_total) << "$c0007\n\r";
+		}
 	}
 	send_to_char(prev.str().c_str(), ch);
 

@@ -714,16 +714,36 @@ std::string ObjEditSessionDiff(const ObjEditSnapshot& snap, const struct obj_dat
 }
 
 /**
- * Riga "Listino oggetto (come stat)" (xp e rune derent) piu' la riga
- * "Listino: N MegaXP oppure M rune" del pagamento alternativo, con il
- * dettaglio per APPLY quando sono piu' di uno.
+ * Riga "Listino oggetto (come stat)" (xp listino e, solo se presenti, costi
+ * derent/affitto) piu' la riga "Listino: N MegaXP oppure M rune" del
+ * pagamento alternativo, con il dettaglio per APPLY quando sono piu' di uno.
+ * Le rune derent sono il costo d'affitto (cost_per_day), non le rune del listino.
  */
 void ObjAppendListinoLine(std::string& out, const ObjEditAnalysis& analysis) {
 	const ExpValue& diff = analysis.diff;
-	if(diff.valore > 0 || diff.rune > 0) {
-		out += "$c0005Listino oggetto (come stat)$c0007: $c0014" +
-			   format_thousands(diff.valore) + "$c0007 xp, $c0014" +
-			   format_thousands(diff.rune) + "$c0007 rune derent\n\r";
+	if(diff.valore > 0 || diff.derent > 0 || diff.rune > 0) {
+		out += "$c0005Listino oggetto (come stat)$c0007: ";
+		if(diff.valore > 0) {
+			const int n = analysis.owner_classes;
+			if(n > 1) {
+				const long per = ApplyListinoXpClassSplit(diff.valore, n);
+				out += "$c0014" + format_thousands(per) +
+					   "$c0007 xp per ogni classe (totale $c0014" +
+					   format_thousands(diff.valore) + "$c0007)";
+			}
+			else {
+				out += "$c0014" + format_thousands(diff.valore) + "$c0007 xp";
+			}
+		}
+		else {
+			out += "$c00140$c0007 xp";
+		}
+		if(diff.derent > 0 || diff.rune > 0) {
+			out += ", affitto (derent): $c0014" + format_thousands(diff.derent) +
+				   "$c0007 xp, $c0014" + format_thousands(diff.rune) +
+				   "$c0007 rune";
+		}
+		out += "\n\r";
 	}
 	out += FormatListinoAlternativeLines(analysis, true);
 }
@@ -776,7 +796,8 @@ void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units
 		tot_pq += pq;
 		out += "  " + EditorPadRight(row.label, 10) + " " +
 			   EditorPadLeft(EditorSignedInt(units), 5) + ": $c0014";
-		out += format_thousands(xp) + "$c0007 xp  oppure  $c0014" +
+		out += format_thousands(xp) + "$c0007 xp" +
+			   (n_classes > 1 ? " per ogni classe" : "") + "  oppure  $c0014" +
 			   format_thousands(pq) + "$c0007 rune\n\r";
 		if(owner != nullptr) {
 			const int cap = edit_pool_field_cap(row.field);
@@ -813,7 +834,8 @@ void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units
 			}
 		}
 	}
-	out += "  Totale: $c0014" + format_thousands(tot_xp) + "$c0007 xp  oppure  $c0014" +
+	out += "  Totale: $c0014" + format_thousands(tot_xp) + "$c0007 xp" +
+		   (n_classes > 1 ? " per ogni classe" : "") + "  oppure  $c0014" +
 		   format_thousands(tot_pq) + "$c0007 rune\n\r";
 	if(owner != nullptr && GetMaxLevel(owner) >= DIO_MINORE) {
 		out += "$c0010Nota$c0007: owner livello >= 53, edit listino gratis.\n\r";
