@@ -77,7 +77,7 @@ struct ObjEditListinoSpec {
 [[nodiscard]] bool obj_edit_listino_spec(int location, ObjEditListinoSpec& out) noexcept;
 /**
  * Voce pool on_pc (HIT/MANA/MOVE/regen/SPELLFAIL): non vendibile sull'eq, ma
- * usata per prezzare il recupero malus se ITEM2_PAID_MALUS.
+ * usata per prezzare il recupero malus pool sul pezzo (tariffa 2×).
  */
 [[nodiscard]] bool obj_edit_listino_pc_pool_spec(int location,
 												ObjEditListinoSpec& out) noexcept;
