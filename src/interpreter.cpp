@@ -2463,6 +2463,77 @@ NANNY_FUNC(con_qclass) {
 
 static inline void send_zero_gold_warning(struct char_data *ch);
 
+#if USE_MYSQL
+/* Se il portale ha una sessione o un job aperto su questo toon, mostra il
+ * messaggio di blocco e riporta il descrittore al menu giusto.
+ * Da CON_SLCT resta al menu del personaggio (d->character intatto, niente
+ * extract). Da CON_PWDOK torna alla lista toon o al prompt del nome.
+ * Ritorna true se l'ingresso va rifiutato. */
+static bool deny_if_portal_locked(struct descriptor_data *d,
+                                  unsigned long long toon_id,
+                                  const std::string &name) {
+  if (!d || !edit_portal_session_blocks_login(Sql::getMysql(), toon_id,
+                                              name.c_str())) {
+    return false;
+  }
+  SEND_TO_Q(
+      "\n\r"
+      "**********************************************\n\r"
+      "*  PERSONAGGIO BLOCCATO DAL PORTALE EDIT     *\n\r"
+      "**********************************************\n\r"
+      "\n\r"
+      "Questo personaggio e' in sessione sul portale edit\n\r"
+      "(anche come target di uno staff), oppure c'e' un\n\r"
+      "salvataggio edit ancora in corso.\n\r"
+      "Non puoi entrare in gioco finche' non e' tutto chiuso.\n\r"
+      "\n\r"
+      "Come sbloccarlo (modo corretto):\n\r"
+      "  1) apri il portale edit\n\r"
+      "  2) se serve, seleziona di nuovo questo personaggio\n\r"
+      "  3) attendi l'esito di eventuali pagamenti in corso\n\r"
+      "  4) usa Logout / Deseleziona (chiude la sessione edit)\n\r"
+      "\n\r"
+      "Se uno staff ti stava editando, attendi che chiuda la\n\r"
+      "sessione o che scada (pochi minuti di inattivita').\n\r"
+      "\n\r",
+      d);
+  if (STATE(d) == CON_SLCT) {
+    SEND_TO_Q(MENU, d);
+    return true;
+  }
+  if (d->AccountData.authorized) {
+    toonList(d, "");
+    SET_STATE(d, CON_ACCOUNT_TOON);
+  } else {
+    SET_STATE(d, CON_NME);
+    SEND_TO_Q("Nome: ", d);
+  }
+  return true;
+}
+#else
+static bool deny_if_portal_locked(struct descriptor_data *, unsigned long long,
+                                  const std::string &) {
+  return false;
+}
+#endif
+
+/* PG gia' in character_list senza descriptor (linkdead): e' una
+ * riconnessione, non un nuovo ingresso. */
+static bool is_linkdead_in_game(const char *name) {
+  if (!name || !*name) {
+    return false;
+  }
+  for (struct char_data *tmp_ch = character_list; tmp_ch;
+       tmp_ch = tmp_ch->next) {
+    if ((!str_cmp(GET_NAME(tmp_ch), name) && !tmp_ch->desc && !IS_NPC(tmp_ch)) ||
+        (IS_NPC(tmp_ch) && tmp_ch->orig &&
+         !str_cmp(GET_NAME(tmp_ch->orig), name))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 NANNY_FUNC(con_slct) {
   switch (firstChar(d->currentInput)) {
   case '0':
@@ -2516,6 +2587,15 @@ NANNY_FUNC(con_slct) {
       break;
     }
 #if USE_MYSQL
+    {
+      const std::string slct_name(GET_NAME(d->character));
+      toonPtr slct_pg = Sql::getOne<toon>(toonQuery::name == slct_name);
+      const unsigned long long slct_id =
+          (slct_pg && slct_pg->id) ? slct_pg->id : 0ULL;
+      if (deny_if_portal_locked(d, slct_id, slct_name)) {
+        break;
+      }
+    }
     /* Dopo morte/resurrect al menu: RAM puo' avere exp post-morte; ricarica da
      * DB. */
     if (IS_PC(d->character) &&
@@ -3008,37 +3088,11 @@ NANNY_FUNC(con_pwdok) {
       }
       return false;
     }
-    if (pg && pg->id &&
-        edit_portal_session_blocks_login(Sql::getMysql(), pg->id,
-                                         toon_name.c_str())) {
-      SEND_TO_Q(
-          "\n\r"
-          "**********************************************\n\r"
-          "*  PERSONAGGIO BLOCCATO DAL PORTALE EDIT     *\n\r"
-          "**********************************************\n\r"
-          "\n\r"
-          "Questo personaggio e' in sessione sul portale edit\n\r"
-          "(anche come target di uno staff), oppure c'e' un\n\r"
-          "salvataggio edit ancora in corso.\n\r"
-          "Non puoi entrare in gioco finche' non e' tutto chiuso.\n\r"
-          "\n\r"
-          "Come sbloccarlo (modo corretto):\n\r"
-          "  1) apri il portale edit\n\r"
-          "  2) se serve, seleziona di nuovo questo personaggio\n\r"
-          "  3) attendi l'esito di eventuali pagamenti in corso\n\r"
-          "  4) usa Logout / Deseleziona (chiude la sessione edit)\n\r"
-          "\n\r"
-          "Se uno staff ti stava editando, attendi che chiuda la\n\r"
-          "sessione o che scada (pochi minuti di inattivita').\n\r"
-          "\n\r",
-          d);
-      if (d->AccountData.authorized) {
-        toonList(d, "");
-        SET_STATE(d, CON_ACCOUNT_TOON);
-      } else {
-        SET_STATE(d, CON_NME);
-        SEND_TO_Q("Nome: ", d);
-      }
+    /* Se il PG e' gia' in gioco linkdead, non bloccare: il portale lo
+     * considera comunque online e non applica le modifiche. Bloccare la
+     * riconnessione lo lascerebbe appeso fino alla scadenza della sessione. */
+    if (pg && pg->id && !is_linkdead_in_game(toon_name.c_str()) &&
+        deny_if_portal_locked(d, pg->id, toon_name)) {
       return false;
     }
 #endif
