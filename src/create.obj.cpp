@@ -6,11 +6,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cctype>
 #include <cstddef>
 #include <limits>
 #include <algorithm>
 #include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -97,6 +99,7 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type);
 void ChangeAffectMod(struct char_data* ch, const char* arg, int type);
 void ChangeObjValues(struct char_data* ch, const char* arg, int type);
 void ChangeObjValue(struct char_data* ch, const char* arg, int type);
+std::string ObjValuePrompt(const struct obj_data* obj, int value);
 
 static const char* ObjApplyTypeName(int location) {
 	if(location >= APPLY_NONE && location < APPLY_SKIP &&
@@ -173,170 +176,521 @@ static void SendObjAffectSlotList(struct char_data* ch) {
 	}
 }
 
-static const char* ObjValueLabel(int type_flag, int idx) {
+/* ------------------------------------------------------------------------
+ * Tabella dei value degli oggetti (oedit voce 11 "Object values").
+ * Per ogni tipo di oggetto e per ognuno dei 4 value: etichetta breve, testo
+ * di aiuto e tipo di input. Lista, decodifica, report, prompt e parsing
+ * leggono tutti da qui (ObjValueSpecFor).
+ * ------------------------------------------------------------------------ */
+enum class ObjValueKind {
+	Number, /* intero in [min, max] */
+	Choice, /* scelta da una lista: names (numero = indice) oppure items */
+	Bits,   /* menu a bit, nomi da ObjValueBitNames */
+	Spell   /* spell esistente; -1 = nessuna se allow_none; i numeri di skill diventano 1 */
+};
+
+/** Voce numerata di una lista di scelta con numeri espliciti. */
+struct ObjValueItem {
+	int number;
+	const char* label;
+};
+
+struct ObjValueSpec {
+	ObjValueKind kind;
+	const char* label;               /* etichetta breve ("" = nessuna) */
+	const char* help;                /* aiuto mostrato sopra il prompt, senza \n\r iniziali */
+	int min;                         /* Number */
+	int max;                         /* Number */
+	const char* const* names;        /* Choice: tabella nomi terminata da "\n" */
+	const ObjValueItem* items;       /* Choice: voci esplicite (alternativa a names) */
+	int nitems;
+	bool strict;                     /* Choice: accetta solo i valori della lista */
+	bool allow_none;                 /* Spell: accetta -1 = nessuna spell */
+};
+
+constexpr int kObjValueIntMin = std::numeric_limits<int>::min();
+constexpr int kObjValueIntMax = std::numeric_limits<int>::max();
+constexpr const char* kObjValueUnusedHelp = "Value not used for this item type.";
+
+constexpr ObjValueSpec VNum(const char* label, const char* help,
+							int min = kObjValueIntMin, int max = kObjValueIntMax) {
+	return {ObjValueKind::Number, label, help, min, max, nullptr, nullptr, 0, false, false};
+}
+constexpr ObjValueSpec VUnused(const char* help = kObjValueUnusedHelp) {
+	return VNum("unused", help);
+}
+constexpr ObjValueSpec VSpell(const char* label, const char* help, bool allow_none = false) {
+	return {ObjValueKind::Spell, label, help, allow_none ? -1 : 1, kObjValueIntMax,
+			nullptr, nullptr, 0, false, allow_none};
+}
+constexpr ObjValueSpec VBits(const char* label) {
+	return {ObjValueKind::Bits, label, "", 0, 0, nullptr, nullptr, 0, false, false};
+}
+constexpr ObjValueSpec VNames(const char* label, const char* help,
+							  const char* const* names) {
+	return {ObjValueKind::Choice, label, help, 0, 0, names, nullptr, 0, true, false};
+}
+constexpr ObjValueSpec VItems(const char* label, const char* help,
+							  const ObjValueItem* items, int n) {
+	return {ObjValueKind::Choice, label, help, kObjValueIntMin, kObjValueIntMax,
+			nullptr, items, n, false, false};
+}
+
+/* Tipo di attacco della trappola: codici del messaggio di danno (non una
+ * tabella contigua), quindi si accetta anche un numero fuori elenco. */
+const ObjValueItem kTrapAttackItems[] = {
+	{10, "blasted"},  {26, "seared"},  {67, "corroded"}, {327, "frozen"},
+	{331, "pounded"}, {332, "pierced"}, {333, "sliced"},  {-2, "teleport"},
+	{-3, "sleep"},    {-4, "poison"},
+};
+constexpr int kTrapAttackCount =
+	static_cast<int>(sizeof(kTrapAttackItems) / sizeof(kTrapAttackItems[0]));
+
+struct ObjTypeValues {
+	int type_flag;
+	ObjValueSpec v[4];
+};
+
+const ObjTypeValues kObjValueRows[] = {
+	{ITEM_LIGHT, {
+		VNum("colour (not used)", "Value1 is the colour (not used by the code)."),
+		VNum("type (not used)", "Value2 is the type (not used by the code)."),
+		VNum("hours (-1 = infinite)",
+			 "Value3 is the number of hours the light source will last.\n\r"
+			 "-1 = infinite (no flame, works underwater), 0 = burned out."),
+		VUnused()}},
+	{ITEM_SCROLL, {
+		VNum("level", "Value1 is the level of casting this scroll casts."),
+		VSpell("spell 1", "Value2 is the first spell this scroll casts."),
+		VSpell("spell 2", "Value3 is the second spell this scroll casts (-1 = none).", true),
+		VSpell("spell 3", "Value4 is the third spell this scroll casts (-1 = none).", true)}},
+	{ITEM_POTION, {
+		VNum("level", "Value1 is the level of the spells this potion casts."),
+		VSpell("spell 1", "Value2 is the first spell this potion casts."),
+		VSpell("spell 2", "Value3 is the second spell this potion casts (-1 = none).", true),
+		VSpell("spell 3", "Value4 is the third spell this potion casts (-1 = none).", true)}},
+	{ITEM_WAND, {
+		VNum("level", "Value1 is the level of casting this wand casts."),
+		VNum("max charges",
+			 "Value2 is the max number of charges (shop price scales with Value3/Value2)."),
+		VNum("charges left", "Value3 is the number of charges the wand has left."),
+		VSpell("spell", "Value4 is the spell the wand casts.")}},
+	{ITEM_STAFF, {
+		VNum("level", "Value1 is the level of casting this staff casts."),
+		VNum("max charges",
+			 "Value2 is the max number of charges (shop price scales with Value3/Value2)."),
+		VNum("charges left", "Value3 is the number of charges the staff has left."),
+		VSpell("spell", "Value4 is the spell the staff casts.")}},
+	{ITEM_WEAPON, {
+		VNum("reserved", "Value1 is reserved for now."),
+		VNum("dice count", "Value2 is the number of times the damage dice is rolled."),
+		VNum("dice sides", "Value3 is the number of sides the damage dice has."),
+		VNames("damage type", "Value4 is the type of weapon damage.", aszWeaponType)}},
+	{ITEM_FIREWEAPON, {
+		VNum("strength required", "Value1 is the strength required to draw."),
+		VNum("max range (not used)",
+			 "Value2 is the max range [in rooms] (not used by the code:\n\r"
+			 "range comes from strength, plus Value3)."),
+		VNum("bonus range", "Value3 is the bonus range [in rooms]."),
+		VNum("missile type",
+			 "Value4 is the type of missile (must match the Value4 of missile).")}},
+	{ITEM_MISSILE, {
+		VNum("break chance", "Value1 is the % chance that the missile will break.", 0, 100),
+		VNum("dice count", "Value2 is the number of times the damage die is rolled."),
+		VNum("dice sides", "Value3 is the number of sides on the damage die."),
+		VNum("missile type",
+			 "Value4 is the type of missile\n\r"
+			 "(must match the Value4 of the fire weapon).")}},
+	{ITEM_ARMOR, {
+		VNum("AC apply", "Value1 is the Armor Class Apply."),
+		VNum("full strength", "Value2 is the Full Strengh of the armor."),
+		VUnused(),
+		VUnused()}},
+	{ITEM_TRAP, {
+		VBits("trigger flags"),
+		VItems("damage type", "Value2 is the attack type of the trap.",
+			   kTrapAttackItems, kTrapAttackCount),
+		VNum("level", "Value3 is the trap level (damage is 3 x level)."),
+		VNum("charges", "Value4 are the number of trap charges left.")}},
+	{ITEM_CONTAINER, {
+		VNum("max weight",
+			 "Value1 is the max weight (container + contents) that can fit."),
+		VBits("lock flags"),
+		VNum("key vnum (-1 = none)",
+			 "Value3 is the vnum of the key that opens it (-1 = no key)."),
+		VNum("corpse",
+			 "Value4 determines whether the container is a corpse (1=yes, 0=no).", 0, 1)}},
+	{ITEM_DRINKCON, {
+		VNum("capacity", "Value1 is the amount of fluid the container can hold."),
+		VNum("fluid left", "Value2 is the amount of fluid left."),
+		VNames("liquid", "Value3 is the type of liquid in the container.", drinks),
+		VBits("flags (1=poison 2=endless)")}},
+	{ITEM_KEY, {
+		VNum("keytype (not used)",
+			 "Value1 is the keytype (not used by the code:\n\r"
+			 "doors and containers check the key vnum)."),
+		VUnused(), VUnused(), VUnused()}},
+	{ITEM_FOOD, {
+		VNum("fullness", "Value1 is how full you get from eating the food."),
+		VUnused(), VUnused(),
+		VNum("poisoned", "Value4 is whether the food is poisoned (1=yes, 0=no).", 0, 1)}},
+	{ITEM_MONEY, {
+		VNum("coins", "Value1 is the number of coins."),
+		VUnused(), VUnused(), VUnused()}},
+	{ITEM_AUDIO, {
+		VNum("sound interval (pulses)",
+			 "Value1 is how often the object plays its sound, in pulses\n\r"
+			 "(4 pulses = 1 second, checked every 4 seconds, 1 in 3 chance).\n\r"
+			 "0 = never. The sound is the action description."),
+		VUnused(), VUnused(), VUnused()}},
+	{ITEM_CLAN_SYMBOL, {
+		VNum("prince toon_id",
+			 "Value1 (V0) is the prince toon_id (MySQL toon.id) for the clan."),
+		VUnused("Value not used for clan symbols (leave 0)."),
+		VUnused("Value not used for clan symbols (leave 0)."),
+		VUnused("Value not used for clan symbols (leave 0).")}},
+};
+
+/* Tipi senza value: stessa riga "unused" per tutti e quattro. */
+const int kObjUnusedTypes[] = {
+	ITEM_NONE, ITEM_TREASURE, ITEM_WORN, ITEM_OTHER, ITEM_TRASH, ITEM_NOTE,
+	ITEM_PEN, ITEM_BOAT, ITEM_BOARD, ITEM_TREE, ITEM_ROCK, ITEM_M_GEM,
+	ITEM_M_MINERAL, ITEM_BAR, ITEM_JEWEL,
+};
+
+/** Riga della tabella per (tipo, value 0..3). Tipo sconosciuto o idx fuori
+ *  range: nessuna etichetta, "Value not used for this item type.". */
+const ObjValueSpec& ObjValueSpecFor(int type_flag, int idx) {
+	static const ObjValueSpec kUnused = VUnused();
+	static const ObjValueSpec kUnknown = VNum("", kObjValueUnusedHelp);
 	if(idx < 0 || idx > 3) {
-		return "";
+		return kUnknown;
 	}
-	switch(type_flag) {
-	case ITEM_LIGHT:
-		if(idx == 0) {
-			return "colour (not used)";
+	for(const ObjTypeValues& row : kObjValueRows) {
+		if(row.type_flag == type_flag) {
+			return row.v[idx];
 		}
-		if(idx == 1) {
-			return "type (not used)";
+	}
+	for(const int t : kObjUnusedTypes) {
+		if(t == type_flag) {
+			return kUnused;
 		}
-		if(idx == 2) {
-			return "hours (-1 = infinite)";
+	}
+	return kUnknown;
+}
+
+/** Nomi dei bit del value (nullptr se la riga non e' un menu a bit). */
+const char** ObjValueBits(int type_flag, int idx) {
+	if(ObjValueSpecFor(type_flag, idx).kind != ObjValueKind::Bits) {
+		return nullptr;
+	}
+	return ObjValueBitNames(type_flag, idx);
+}
+
+/** text senza i codici colore "$cNNNN" (le colonne dei menu li contano). */
+std::string ObjStripColourCodes(const char* text) {
+	const std::string_view in = text != nullptr ? text : "";
+	std::string out;
+	out.reserve(in.size());
+	for(std::size_t i = 0; i < in.size();) {
+		if(in[i] == '$' && i + 6 <= in.size() && in[i + 1] == 'c' &&
+				std::isdigit(static_cast<unsigned char>(in[i + 2])) &&
+				std::isdigit(static_cast<unsigned char>(in[i + 3])) &&
+				std::isdigit(static_cast<unsigned char>(in[i + 4])) &&
+				std::isdigit(static_cast<unsigned char>(in[i + 5]))) {
+			i += 6;
+			continue;
 		}
-		return "unused";
-	case ITEM_SCROLL:
-	case ITEM_POTION:
-		if(idx == 0) {
-			return "level";
+		out += in[i++];
+	}
+	return out;
+}
+
+/** Voci di una scelta, nell'ordine della tabella (names: numero = indice).
+ *  labels tiene le etichette senza colori; items le referenzia: tenerli vivi
+ *  insieme finche' il menu non e' stato mostrato. */
+void ObjValueChoiceItems(const ObjValueSpec& spec, std::vector<std::string>& labels,
+						 std::vector<EditorChoiceItem>& items) {
+	std::vector<int> numbers;
+	if(spec.names != nullptr) {
+		const int n = EditorCountNames(spec.names);
+		for(int i = 0; i < n; i++) {
+			numbers.push_back(i);
+			labels.push_back(ObjStripColourCodes(spec.names[i]));
 		}
-		if(idx == 1) {
-			return "spell 1";
+	}
+	else if(spec.items != nullptr) {
+		for(int i = 0; i < spec.nitems; i++) {
+			numbers.push_back(spec.items[i].number);
+			labels.push_back(ObjStripColourCodes(spec.items[i].label));
 		}
-		if(idx == 2) {
-			return "spell 2";
-		}
-		return "spell 3";
-	case ITEM_WAND:
-	case ITEM_STAFF:
-		if(idx == 0) {
-			return "level";
-		}
-		if(idx == 1) {
-			return "max charges";
-		}
-		if(idx == 2) {
-			return "charges left";
-		}
-		return "spell";
-	case ITEM_WEAPON:
-		if(idx == 0) {
-			return "reserved";
-		}
-		if(idx == 1) {
-			return "dice count";
-		}
-		if(idx == 2) {
-			return "dice sides";
-		}
-		return "damage type";
-	case ITEM_FIREWEAPON:
-		if(idx == 0) {
-			return "strength required";
-		}
-		if(idx == 1) {
-			return "max range (not used)";
-		}
-		if(idx == 2) {
-			return "bonus range";
-		}
-		return "missile type";
-	case ITEM_MISSILE:
-		if(idx == 0) {
-			return "break chance";
-		}
-		if(idx == 1) {
-			return "dice count";
-		}
-		if(idx == 2) {
-			return "dice sides";
-		}
-		return "missile type";
-	case ITEM_ARMOR:
-		if(idx == 0) {
-			return "AC apply";
-		}
-		if(idx == 1) {
-			return "full strength";
-		}
-		return "unused";
-	case ITEM_TRAP:
-		if(idx == 0) {
-			return "trigger flags";
-		}
-		if(idx == 1) {
-			return "damage type";
-		}
-		if(idx == 2) {
-			return "level";
-		}
-		return "charges";
-	case ITEM_CONTAINER:
-		if(idx == 0) {
-			return "max weight";
-		}
-		if(idx == 1) {
-			return "lock flags";
-		}
-		if(idx == 2) {
-			return "key vnum (-1 = none)";
-		}
-		return "corpse";
-	case ITEM_DRINKCON:
-		if(idx == 0) {
-			return "capacity";
-		}
-		if(idx == 1) {
-			return "fluid left";
-		}
-		if(idx == 2) {
-			return "liquid";
-		}
-		return "flags (1=poison 2=endless)";
-	case ITEM_KEY:
-		if(idx == 0) {
-			return "keytype (not used)";
-		}
-		return "unused";
-	case ITEM_FOOD:
-		if(idx == 0) {
-			return "fullness";
-		}
-		if(idx == 3) {
-			return "poisoned";
-		}
-		return "unused";
-	case ITEM_MONEY:
-		if(idx == 0) {
-			return "coins";
-		}
-		return "unused";
-	case ITEM_AUDIO:
-		if(idx == 0) {
-			return "sound interval (pulses)";
-		}
-		return "unused";
-	case ITEM_CLAN_SYMBOL:
-		if(idx == 0) {
-			return "prince toon_id";
-		}
-		return "unused";
-	case ITEM_NONE:
-	case ITEM_TREASURE:
-	case ITEM_WORN:
-	case ITEM_OTHER:
-	case ITEM_TRASH:
-	case ITEM_NOTE:
-	case ITEM_PEN:
-	case ITEM_BOAT:
-	case ITEM_BOARD:
-	case ITEM_TREE:
-	case ITEM_ROCK:
-	case ITEM_M_GEM:
-	case ITEM_M_MINERAL:
-	case ITEM_BAR:
-	case ITEM_JEWEL:
-		return "unused";
-	default:
-		return "";
+	}
+	items.reserve(numbers.size());
+	for(std::size_t i = 0; i < numbers.size(); i++) {
+		items.push_back(EditorChoiceItem{numbers[i], labels[i].c_str()});
 	}
 }
 
-static const char* ObjLookupTypeName(int type, const char** names) {
+/** Intervallo accettato da una riga: numero, spell o scelta stretta. */
+void ObjValueRange(const ObjValueSpec& spec, int* min, int* max) {
+	if(spec.kind == ObjValueKind::Choice && spec.strict) {
+		*min = 0;
+		*max = std::max(0, EditorCountNames(spec.names) - 1);
+		return;
+	}
+	*min = spec.min;
+	*max = spec.max;
+}
+
+/** Numeri di skill (non di spell): sugli slot spell diventano 1. */
+bool ObjValueIsSkillNumber(int n) {
+	return (n >= 45 && n <= 52) || (n >= 120 && n <= 127) ||
+		   (n >= 129 && n <= 163) || (n >= 180 && n <= 187);
+}
+
+/** Quanti nomi ci sono in spells[] (spell 1-based, come spell_display_name). */
+int ObjValueSpellTableCount() {
+	int count = 0;
+	while(spells[count] != nullptr && spells[count][0] != '\n') {
+		++count;
+	}
+	return count;
+}
+
+/** Nome visibile definito, non vuoto, non interno ("!...") e non UNDEFINED(N). */
+bool ObjValueSpellHasName(int n) {
+	const std::string name = spell_display_name(n);
+	if(name.empty() || name[0] == '!') {
+		return false;
+	}
+	return name.compare(0, 10, "UNDEFINED(") != 0;
+}
+
+/** Spell utilizzabile su un oggetto: nome definito e spell_pointer in spell_info. */
+bool ObjValueIsExistingSpell(int n) {
+	if(!ObjValueSpellHasName(n) || n <= 0 || n >= MAX_SPL_LIST) {
+		return false;
+	}
+	return spell_info[n].spell_pointer != nullptr;
+}
+
+/** true se n e' accettabile per questo slot (prima del controllo skill -> 1). */
+bool ObjValueSpellAllowed(int n, bool allow_none) {
+	if(allow_none && n == -1) {
+		return true;
+	}
+	if(ObjValueIsSkillNumber(n)) {
+		return true;
+	}
+	return ObjValueIsExistingSpell(n);
+}
+
+constexpr int kObjSpellListMax = 32; /* 16 righe x 2 colonne, come lo schermo VT100 */
+
+/** Voci il cui nome visibile inizia con prefix (case-insensitive).
+ *  include_skills: anche i numeri di skill, per risolvere un nome come "sneak". */
+void ObjValueCollectSpells(std::string_view prefix, bool include_skills,
+						   std::vector<std::string>& labels,
+						   std::vector<int>& numbers) {
+	const std::string pref(prefix);
+	const int count = ObjValueSpellTableCount();
+	for(int i = 1; i <= count; i++) {
+		const bool ok = include_skills
+							? (ObjValueIsExistingSpell(i) || ObjValueIsSkillNumber(i))
+							: ObjValueIsExistingSpell(i);
+		if(!ok) {
+			continue;
+		}
+		const std::string name = spell_display_name(i);
+		if(!pref.empty() && !is_abbrev(pref.c_str(), name.c_str())) {
+			continue;
+		}
+		numbers.push_back(i);
+		labels.push_back(name);
+	}
+}
+
+void ObjValueMakeSpellItems(const std::vector<std::string>& labels,
+							const std::vector<int>& numbers,
+							std::vector<EditorChoiceItem>& items) {
+	items.reserve(numbers.size());
+	for(std::size_t i = 0; i < numbers.size(); i++) {
+		items.push_back(EditorChoiceItem{numbers[i], labels[i].c_str()});
+	}
+}
+
+void ObjShowSpellMatches(struct char_data* ch, const char* title,
+						 const std::vector<EditorChoiceItem>& items) {
+	EditorShowChoiceMenuItems(ch, title, items.data(),
+							  static_cast<int>(items.size()),
+							  EditorChoiceLayout{2, 4, 20});
+}
+
+void ObjValueSpellUsage(struct char_data* ch, bool allow_none) {
+	EditorSend(ch,
+			   "Inserisci il numero o il nome della spell (inizio del nome, senza "
+			   "distinzione tra maiuscole e minuscole).\n\r"
+			   "? seguito da un prefisso elenca le spell che iniziano cosi' "
+			   "(esempio: ?fire).\n\r");
+	if(allow_none) {
+		EditorSend(ch, "-1 = nessuna spell.\n\r");
+	}
+}
+
+void ObjValueSpellInvalid(struct char_data* ch, const struct obj_data* obj, int value,
+						  bool allow_none) {
+	if(allow_none) {
+		send_to_char("Valore non valido: inserisci il numero o il nome di una spell "
+					 "esistente, oppure -1 per nessuna spell.\n\r",
+					 ch);
+	}
+	else {
+		send_to_char("Valore non valido: inserisci il numero o il nome di una spell "
+					 "esistente.\n\r",
+					 ch);
+	}
+	EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
+}
+
+void ObjValueSpellReprompt(struct char_data* ch, const struct obj_data* obj, int value) {
+	EditorGoto(ch, 21, 1);
+	EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
+}
+
+/** Parsing dell'input di uno slot Spell. true = valore scritto e stato cambiato. */
+bool ObjParseSpellArg(struct char_data* ch, struct obj_data* obj, int value,
+					  const ObjValueSpec& spec, const char* arg) {
+	const std::string_view in = EditorTrimArg(arg);
+	if(in.empty()) {
+		return false; /* il chiamante torna al menu principale */
+	}
+
+	const bool allow_none = spec.allow_none;
+	const std::string text(in);
+
+	if(text[0] == '?') {
+		const std::string_view rest = EditorTrimArg(text.c_str() + 1);
+		if(rest.empty()) {
+			ObjValueSpellUsage(ch, allow_none);
+			EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
+			return false;
+		}
+		std::vector<std::string> labels;
+		std::vector<int> numbers;
+		ObjValueCollectSpells(rest, false, labels, numbers);
+		if(numbers.empty()) {
+			EditorSend(ch, std::string("Nessuna spell inizia con \"") + std::string(rest) +
+							   "\".\n\r");
+			EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
+			return false;
+		}
+		if(static_cast<int>(numbers.size()) > kObjSpellListMax) {
+			EditorSend(ch,
+					   "Troppe corrispondenze (" + std::to_string(numbers.size()) +
+						   "). Affina il prefisso (esempio: ?fire).\n\r");
+			EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
+			return false;
+		}
+		std::vector<EditorChoiceItem> items;
+		ObjValueMakeSpellItems(labels, numbers, items);
+		const std::string title = std::string("\n\rSpell che iniziano con \"") +
+								  std::string(rest) + "\":";
+		ObjShowSpellMatches(ch, title.c_str(), items);
+		ObjValueSpellReprompt(ch, obj, value);
+		return false;
+	}
+
+	int update = 0;
+	const EditorBitMenuParse as_number = EditorParseIntArg(text.c_str(), &update);
+	if(as_number == EditorBitMenuParse::Valid) {
+		if(!ObjValueSpellAllowed(update, allow_none)) {
+			ObjValueSpellInvalid(ch, obj, value, allow_none);
+			return false;
+		}
+		if(ObjValueIsSkillNumber(update)) {
+			send_to_char("You must use a spell number, not a skill!\n\r"
+						 "Setting modifier to 1 (armor spell).\n\r",
+						 ch);
+			obj->obj_flags.value[value] = 1;
+			ch->specials.oedit = OBJ_HIT_RETURN;
+			ObjHitReturn(ch, "", ENTER_CHECK);
+			return true;
+		}
+		obj->obj_flags.value[value] = update;
+		ch->specials.oedit = CHANGE_OBJ_VALUES;
+		ChangeObjValues(ch, "", ENTER_CHECK);
+		return true;
+	}
+
+	/* Nome o prefisso, case-insensitive (come is_abbrev / old_search_block). */
+	std::vector<std::string> labels;
+	std::vector<int> numbers;
+	ObjValueCollectSpells(text, true, labels, numbers);
+	int chosen = 0;
+	int exact = 0;
+	int nexact = 0;
+	for(std::size_t i = 0; i < labels.size(); i++) {
+		/* match esatto: stessa lunghezza e prefisso case-insensitive (is_abbrev). */
+		if(text.size() == labels[i].size() &&
+				is_abbrev(text.c_str(), labels[i].c_str())) {
+			exact = numbers[i];
+			++nexact;
+		}
+	}
+	if(nexact == 1) {
+		chosen = exact;
+	}
+	else if(numbers.size() == 1) {
+		chosen = numbers[0];
+	}
+	else if(numbers.empty() || static_cast<int>(numbers.size()) > kObjSpellListMax) {
+		if(numbers.size() > static_cast<std::size_t>(kObjSpellListMax)) {
+			EditorSend(ch,
+					   "Troppe corrispondenze (" + std::to_string(numbers.size()) +
+						   "). Affina il nome o usa il numero.\n\r");
+			EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
+		}
+		else {
+			ObjValueSpellInvalid(ch, obj, value, allow_none);
+		}
+		return false;
+	}
+	else {
+		std::vector<EditorChoiceItem> items;
+		ObjValueMakeSpellItems(labels, numbers, items);
+		ObjShowSpellMatches(ch, "\n\rPrefisso ambiguo, corrispondenze:", items);
+		send_to_char("Prefisso ambiguo: indica un nome piu' preciso o il numero.\n\r", ch);
+		ObjValueSpellReprompt(ch, obj, value);
+		return false;
+	}
+
+	/* Un nome di spell valida si accetta anche se il numero cade in un
+	 * intervallo "skill" storico; il blocco skill -> 1 resta sui numeri e
+	 * sui nomi che sono solo skill (niente spell_pointer). */
+	if(ObjValueIsExistingSpell(chosen)) {
+		obj->obj_flags.value[value] = chosen;
+		ch->specials.oedit = CHANGE_OBJ_VALUES;
+		ChangeObjValues(ch, "", ENTER_CHECK);
+		return true;
+	}
+	if(ObjValueIsSkillNumber(chosen)) {
+		send_to_char("You must use a spell number, not a skill!\n\r"
+					 "Setting modifier to 1 (armor spell).\n\r",
+					 ch);
+		obj->obj_flags.value[value] = 1;
+		ch->specials.oedit = OBJ_HIT_RETURN;
+		ObjHitReturn(ch, "", ENTER_CHECK);
+		return true;
+	}
+	ObjValueSpellInvalid(ch, obj, value, allow_none);
+	return false;
+}
+
+static const char* ObjValueLabel(int type_flag, int idx) {
+	return ObjValueSpecFor(type_flag, idx).label;
+}
+
+static const char* ObjLookupTypeName(int type, const char* const* names) {
 	if(names == nullptr || type < 0) {
 		return nullptr;
 	}
@@ -348,31 +702,43 @@ static const char* ObjLookupTypeName(int type, const char** names) {
 	return nullptr;
 }
 
-/** " (decodifica)" di un value (bit, tipo arma, liquido, spell); "" se non c'e'. */
+/** " (decodifica)" di un value (bit, scelta, spell); "" se non c'e'. */
 static std::string FormatObjValueDecoded(int type_flag, int idx, int value) {
-	const char* name = nullptr;
-	if(const char** bit_names = ObjValueBitNames(type_flag, idx)) {
-		if(value != 0) {
-			return " (" + FormatBitNamesFromMod(value, bit_names) + ")";
+	const ObjValueSpec& spec = ObjValueSpecFor(type_flag, idx);
+	switch(spec.kind) {
+	case ObjValueKind::Bits:
+		if(const char** bit_names = ObjValueBits(type_flag, idx)) {
+			if(value != 0) {
+				return " (" + FormatBitNamesFromMod(value, bit_names) + ")";
+			}
 		}
 		return std::string();
-	}
-	if(type_flag == ITEM_WEAPON && idx == 3) {
-		name = ObjLookupTypeName(value, aszWeaponType);
-	}
-	else if(type_flag == ITEM_DRINKCON && idx == 2) {
-		name = ObjLookupTypeName(value, drinks);
-	}
-	else if(((type_flag == ITEM_SCROLL || type_flag == ITEM_POTION) && idx >= 1) ||
-			((type_flag == ITEM_WAND || type_flag == ITEM_STAFF) && idx == 3)) {
-		/* Spell 1-based come in spell_info[] (0 = nessuno): stesso nome di identify. */
+	case ObjValueKind::Spell:
+		/* Spell 1-based come in spell_info[]: stesso nome di identify. */
+		if(spec.allow_none && value == -1) {
+			return " (none)";
+		}
 		if(value >= 1) {
 			return " (" + spell_display_name(value) + ")";
 		}
 		return std::string();
-	}
-	if(name != nullptr && name[0] != '\0') {
-		return std::string(" (") + name + ")";
+	case ObjValueKind::Choice:
+		if(spec.names != nullptr) {
+			const char* name = ObjLookupTypeName(value, spec.names);
+			if(name != nullptr && name[0] != '\0') {
+				return std::string(" (") + name + ")";
+			}
+		}
+		else {
+			for(int i = 0; i < spec.nitems; i++) {
+				if(spec.items[i].number == value) {
+					return std::string(" (") + spec.items[i].label + ")";
+				}
+			}
+		}
+		return std::string();
+	case ObjValueKind::Number:
+		break;
 	}
 	return std::string();
 }
@@ -381,7 +747,7 @@ static std::string FormatObjValueDecoded(int type_flag, int idx, int value) {
 
 /** Menu a bit per i value-flag (trap, lock, liquid). */
 static void ObjShowValueBitMenu(struct char_data* ch, int type_flag, int idx) {
-	const char** names = ObjValueBitNames(type_flag, idx);
+	const char** names = ObjValueBits(type_flag, idx);
 	if(names == nullptr) {
 		return;
 	}
@@ -2217,10 +2583,32 @@ std::string ObjValuePrompt(const struct obj_data* obj, int value) {
 	return prompt;
 }
 
+/** Aiuto del value: testo della tabella e, per le scelte, la lista numerata
+ *  (EditorShowChoiceMenuItems). Niente prompt: lo mette il chiamante. */
+void ObjShowValueHelp(struct char_data* ch, const ObjValueSpec& spec) {
+	const std::string text = std::string("\n\r") + spec.help;
+	if(spec.kind == ObjValueKind::Choice) {
+		std::vector<std::string> labels;
+		std::vector<EditorChoiceItem> items;
+		ObjValueChoiceItems(spec, labels, items);
+		/* VT100: titolo alla riga 2, voci dalla 4; lineare: titolo + elenco. */
+		EditorShowChoiceMenuItems(ch, ch->term == VT100 ? text.c_str() : spec.help,
+								  items.data(), static_cast<int>(items.size()),
+								  EditorChoiceLayout{2, 4, 20});
+		return;
+	}
+	EditorClear(ch);
+	EditorSend(ch, text);
+	if(spec.kind == ObjValueKind::Spell) {
+		EditorSend(ch,
+				   "\n\rInserisci il numero o il nome della spell. ? spiega l'uso, "
+				   "?prefisso elenca le spell.\n\r");
+	}
+}
+
 void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 	int value = 0;
 	int update = 0;
-	bool skill=FALSE;
 
 	switch(ch->specials.oedit) {
 	case CHANGE_OBJ_VALUE1:
@@ -2237,354 +2625,83 @@ void ChangeObjValue(struct char_data* ch, const char* arg, int type) {
 		break;
 	}
 
-	{
-		const char** value_bit_names =
-			ObjValueBitNames(ch->specials.objedit->obj_flags.type_flag, value);
-		if(value_bit_names != nullptr) {
-			if(type == ENTER_CHECK) {
-				ObjShowValueBitMenu(ch, ch->specials.objedit->obj_flags.type_flag, value);
-				EditorPrompt(ch, "--> ");
-				return;
-			}
-			/* Invio a vuoto: conferma e torna alla lista dei value. */
-			int bit_index = 0;
-			const int nbits = EditorCountNames(value_bit_names);
-			const EditorBitMenuParse parsed = EditorParseBitMenuArg(arg, nbits, &bit_index);
-			if(parsed == EditorBitMenuParse::Empty) {
-				ch->specials.oedit = CHANGE_OBJ_VALUES;
-				ChangeObjValues(ch, "", ENTER_CHECK);
-				return;
-			}
-			if(parsed == EditorBitMenuParse::Valid) {
-				const unsigned long bit = 1UL << bit_index;
-				const unsigned long cur = static_cast<unsigned long>(
-					static_cast<unsigned>(ch->specials.objedit->obj_flags.value[value]));
-				ch->specials.objedit->obj_flags.value[value] = static_cast<int>(
-					static_cast<unsigned>(EditorToggleBit(cur, bit, 0UL)));
-			}
-			ObjShowValueBitMenu(ch, ch->specials.objedit->obj_flags.type_flag, value);
-			if(parsed == EditorBitMenuParse::Invalid) {
-				EditorBitMenuInvalid(ch, nbits);
-			}
+	struct obj_data* const obj = ch->specials.objedit;
+	const int type_flag = obj->obj_flags.type_flag;
+	const ObjValueSpec& spec = ObjValueSpecFor(type_flag, value);
+
+	if(const char** value_bit_names = ObjValueBits(type_flag, value)) {
+		if(type == ENTER_CHECK) {
+			ObjShowValueBitMenu(ch, type_flag, value);
 			EditorPrompt(ch, "--> ");
 			return;
 		}
+		/* Invio a vuoto: conferma e torna alla lista dei value. */
+		int bit_index = 0;
+		const int nbits = EditorCountNames(value_bit_names);
+		const EditorBitMenuParse parsed = EditorParseBitMenuArg(arg, nbits, &bit_index);
+		if(parsed == EditorBitMenuParse::Empty) {
+			ch->specials.oedit = CHANGE_OBJ_VALUES;
+			ChangeObjValues(ch, "", ENTER_CHECK);
+			return;
+		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const unsigned long bit = 1UL << bit_index;
+			const unsigned long cur = static_cast<unsigned long>(
+				static_cast<unsigned>(obj->obj_flags.value[value]));
+			obj->obj_flags.value[value] = static_cast<int>(
+				static_cast<unsigned>(EditorToggleBit(cur, bit, 0UL)));
+		}
+		ObjShowValueBitMenu(ch, type_flag, value);
+		if(parsed == EditorBitMenuParse::Invalid) {
+			EditorBitMenuInvalid(ch, nbits);
+		}
+		EditorPrompt(ch, "--> ");
+		return;
 	}
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || *arg == '\n') {
-			ch->specials.oedit = OBJ_MAIN_MENU;
-			UpdateObjMenu(ch);
+		if(spec.kind == ObjValueKind::Spell) {
+			if(EditorTrimArg(arg).empty()) {
+				ch->specials.oedit = OBJ_MAIN_MENU;
+				UpdateObjMenu(ch);
+				return;
+			}
+			ObjParseSpellArg(ch, obj, value, spec, arg);
 			return;
 		}
 
-		const int vmin = std::numeric_limits<int>::min();
-		const int vmax = std::numeric_limits<int>::max();
+		int vmin = 0;
+		int vmax = 0;
+		ObjValueRange(spec, &vmin, &vmax);
 		const EditorBitMenuParse parsed = EditorParseIntRange(arg, vmin, vmax, &update);
-		if(parsed == EditorBitMenuParse::Invalid) {
-			EditorValueRangeInvalid(ch, vmin, vmax,
-									ObjValuePrompt(ch->specials.objedit, value).c_str());
-			return;
-		}
 		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.oedit = OBJ_MAIN_MENU;
 			UpdateObjMenu(ch);
 			return;
 		}
-
-		/* Solo gli slot spell: V2-V4 di scroll/potion, V4 di wand/staff (V1 e' il livello). */
-		if(((ch->specials.objedit->obj_flags.type_flag == ITEM_SCROLL ||
-				ch->specials.objedit->obj_flags.type_flag == ITEM_POTION) &&
-				value >= 1) ||
-				((ch->specials.objedit->obj_flags.type_flag == ITEM_WAND ||
-				  ch->specials.objedit->obj_flags.type_flag == ITEM_STAFF) &&
-				 value == 3)) {
-			if(update >= 45 && update <= 52) {
-				skill=TRUE;
+		if(parsed == EditorBitMenuParse::Invalid) {
+			const std::string prompt = ObjValuePrompt(obj, value);
+			if(spec.kind == ObjValueKind::Choice) {
+				/* Scelta: prima la lista, poi l'avviso, poi il prompt. */
+				ObjShowValueHelp(ch, spec);
+				EditorValueRangeInvalid(ch, vmin, vmax, nullptr);
+				EditorGoto(ch, 21, 1);
+				EditorPrompt(ch, prompt.c_str());
+				return;
 			}
-			if(update>=120 && update<=127) {
-				skill=TRUE;
-			}
-			if(update>=129 && update<=163) {
-				skill=TRUE;
-			}
-			if(update>=180 && update<=187) {
-				skill=TRUE;
-			}
-			if(skill==TRUE) {
-				send_to_char("You must use a spell number, not a skill!\n\rSetting modifier to 1 (armor spell).\n\r",ch);
-				update=1;
-			}
-		}
-
-		ch->specials.objedit->obj_flags.value[ value ] = update;
-
-		if(skill==TRUE) {
-			ch->specials.oedit =  OBJ_HIT_RETURN;
-			ObjHitReturn(ch, "", ENTER_CHECK);
+			EditorValueRangeInvalid(ch, vmin, vmax, prompt.c_str());
 			return;
 		}
 
-		ch->specials.oedit=CHANGE_OBJ_VALUES;
-		ChangeObjValues(ch,"",ENTER_CHECK);
+		obj->obj_flags.value[value] = update;
+		ch->specials.oedit = CHANGE_OBJ_VALUES;
+		ChangeObjValues(ch, "", ENTER_CHECK);
 		return;
 	}
 
-	EditorClear(ch);
-	switch(ch->specials.objedit->obj_flags.type_flag) {
-	case ITEM_LIGHT:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the colour (not used by the code).",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the type (not used by the code).",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the number of hours the light source will last.\n\r"
-						 "-1 = infinite (no flame, works underwater), 0 = burned out.",ch);
-		}
-		else {
-			send_to_char("\n\rValue is not used for this item type.",ch);
-		}
-		break;
-	case ITEM_SCROLL:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the level of casting this scroll casts.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the first spell this scroll casts (0 = none).",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the second spell this scroll casts (0 = none).",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 is the third spell this scroll casts (0 = none).",ch);
-		}
-		break;
-	case ITEM_WAND:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the level of casting this wand casts.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the max number of charges (shop price scales with Value3/Value2).",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the number of charges the wand has left.",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 is the spell the wand casts.",ch);
-		}
-		break;
-	case ITEM_STAFF:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the level of casting this staff casts.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the max number of charges (shop price scales with Value3/Value2).",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the number of charges the staff has left.",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 is the spell the staff casts.",ch);
-		}
-		break;
-	case ITEM_WEAPON:
-		if(value==0) {
-			send_to_char("\n\rValue1 is reserved for now.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the number of times the damage dice is rolled.",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the number of sides the damage dice has.",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 is the type of weapon damage.\n\r\n\r",ch);
-			send_to_char("1 - stab        2 - whip\n\r",ch);
-			send_to_char("3 - slash       4 - smash\n\r",ch);
-			send_to_char("5 - cleave      6 - crush\n\r",ch);
-			send_to_char("7 - pound       8 - claw\n\r",ch);
-			send_to_char("9 - bite       10 - sting\n\r",ch);
-			send_to_char("11 - pierce     12 - impale\n\r",ch);
-		}
-		break;
-	case ITEM_FIREWEAPON:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the strength required to draw.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the max range [in rooms] (not used by the code:\n\r"
-						 "range comes from strength, plus Value3).",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the bonus range [in rooms].",ch);
-		}
-		else
-			send_to_char("\n\rValue4 is the type of missile "
-						 "(must mach the value4 of missile).", ch);
-		break;
-	case ITEM_MISSILE:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the % chance that the missile will break.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the number of times the damage die is rolled.",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the number of sides on the damage die.",ch);
-		}
-		else
-			send_to_char("\n\rValue4 is the type of missile\n\r"
-						 "(must match the Value4 of the fire weapon).",ch);
-		break;
-	case ITEM_ARMOR:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the Armor Class Apply.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the Full Strengh of the armor.",ch);
-		}
-		else {
-			send_to_char("\n\rValue is not used for this item type.",ch);
-		}
-		break;
-	case ITEM_POTION:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the level of the spells this potion casts.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the first spell this potion casts (0 = none).",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the second spell this potion casts (0 = none).",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 is the third spell this potion casts (0 = none).",ch);
-		}
-		break;
-	case ITEM_TRAP:
-		if(value==0) {
-			send_to_char("\n\rValue1 is when the trap triggers (add the flags).\n\r\n\r",ch);
-			send_to_char("  1 - on movement       2 - on get or put\n\r",ch);
-			send_to_char("  4 - hits whole room   8 - north\n\r",ch);
-			send_to_char(" 16 - east             32 - south\n\r",ch);
-			send_to_char(" 64 - west            128 - up\n\r",ch);
-			send_to_char("256 - down\n\r",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the attack type of the trap.\n\r\n\r",ch);
-			send_to_char(" 10 - blasted          26 - seared\n\r",ch);
-			send_to_char(" 67 - corroded        327 - frozen\n\r",ch);
-			send_to_char("331 - pounded         332 - pierced\n\r",ch);
-			send_to_char("333 - sliced           -2 - teleport\n\r",ch);
-			send_to_char(" -3 - sleep            -4 - poison\n\r",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the trap level (damage is 3 x level).",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 are the number of trap charges left.",ch);
-		}
-		break;
-	case ITEM_CONTAINER:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the max weight (container + contents) that can fit.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 are the lock flags (add the flags).\n\r\n\r",ch);
-			send_to_char(" 1 - closeable      2 - pickproof\n\r",ch);
-			send_to_char(" 4 - closed         8 - locked\n\r",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the vnum of the key that opens it (-1 = no key).",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 determines whether the container is a corpse (1=yes, 0=no).",ch);
-		}
-		break;
-	case ITEM_DRINKCON:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the amount of fluid the container can hold.",ch);
-		}
-		else if(value==1) {
-			send_to_char("\n\rValue2 is the amount of fluid left.\n\r\n\r",ch);
-		}
-		else if(value==2) {
-			send_to_char("\n\rValue3 is the type of liquid in the container.\n\r\n\r",ch);
-			send_to_char(" 0 - water        1 - beer\n\r",ch);
-			send_to_char(" 2 - wine         3 - ale\n\r",ch);
-			send_to_char(" 4 - dark ale     5 - whisky\n\r",ch);
-			send_to_char(" 6 - lemonade     7 - firebreather\n\r",ch);
-			send_to_char(" 8 - speciality   9 - slime mold juice\n\r",ch);
-			send_to_char("10 - milk        11 - tea\n\r",ch);
-			send_to_char("12 - coffee      13 - blood\n\r",ch);
-			send_to_char("14 - salt water  15 - coca cola\n\r",ch);
-		}
-		else {
-			send_to_char("\n\rValue4 are the liquid flags (add the flags).\n\r\n\r",ch);
-			send_to_char(" 1 - poisoned       2 - endless (never empties)\n\r",ch);
-		}
-		break;
-	case ITEM_NOTE:
-		send_to_char("\n\rValue not used for this item type.\n\r",ch);
-		break;
-	case ITEM_KEY:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the keytype (not used by the code:\n\r"
-						 "doors and containers check the key vnum).",ch);
-		}
-		else {
-			send_to_char("\n\rValue not used for this item type.\n\r",ch);
-		}
-		break;
-	case ITEM_FOOD:
-		if(value==0) {
-			send_to_char("\n\rValue1 is how full you get from eating the food.",ch);
-		}
-		else if(value==3) {
-			send_to_char("\n\rValue4 is whether the food is poisoned (1=yes, 0=no).\n\r\n\r",ch);
-		}
-		else {
-			send_to_char("\n\rValue not used for this item type.\n\r",ch);
-		}
-		break;
-	case ITEM_MONEY:
-		if(value==0) {
-			send_to_char("\n\rValue1 is the number of coins.",ch);
-		}
-		else {
-			send_to_char("\n\rValue not used for this item type.\n\r",ch);
-		}
-		break;
-	case ITEM_AUDIO:
-		if(value==0) {
-			send_to_char("\n\rValue1 is how often the object plays its sound, in pulses\n\r"
-						 "(4 pulses = 1 second, checked every 4 seconds, 1 in 3 chance).\n\r"
-						 "0 = never. The sound is the action description.",ch);
-		}
-		else {
-			send_to_char("\n\rValue not used for this item type.\n\r",ch);
-		}
-		break;
-	case ITEM_CLAN_SYMBOL:
-		if(value==0) {
-			send_to_char(
-				"\n\rValue1 (V0) is the prince toon_id (MySQL toon.id) for the clan.\n\r",
-				ch);
-		}
-		else {
-			send_to_char("\n\rValue not used for clan symbols (leave 0).\n\r", ch);
-		}
-		break;
-	default:
-		send_to_char("Value not used for this item type.\n\r",ch);
-		break;
-	}
-
-
+	ObjShowValueHelp(ch, spec);
 	EditorGoto(ch, 21, 1);
-	EditorPrompt(ch, ObjValuePrompt(ch->specials.objedit, value).c_str());
+	EditorPrompt(ch, ObjValuePrompt(obj, value).c_str());
 }
 
 
