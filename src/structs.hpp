@@ -1257,7 +1257,7 @@ public:
 	char* name;                /* ptr to name for mail system */
 
 	char host[50];                /* hostname                   */
-	char pwd[12];                 /* password                   */
+	std::string pwd;              /* hash password del PG (intero, dal DB) */
 	int pos;                      /* position in player-file    */
 	e_connection_types connected = CON_PLYNG;    /* mode of 'connectedness'    */
 	int wait;                     /* wait for how many loops    */

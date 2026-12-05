@@ -68,6 +68,7 @@
 #include "modify.hpp"
 #include "multiclass.hpp" //aggiunto per la nuova gestiopne del salvataggio pwd toon alla creazione
 #include "parser.hpp"
+#include "password.hpp"
 #include "reception.hpp"
 #include "regen.hpp"
 #include "security.hpp"
@@ -2027,8 +2028,7 @@ NANNY_FUNC(con_account_pwd) {
     mudlog(LOG_CONNECT, "Id: %d ,email: %s toon: %s", d->AccountData.id,
            d->AccountData.email.c_str(), d->AccountData.choosen.c_str());
   }
-  const char *check = d->AccountData.password.c_str();
-  if (u and (IsTest() or !strcmp(crypt(arg, check), check))) {
+  if (u and (IsTest() or password_verify(arg, d->AccountData.password))) {
 
     if (PORT == DEVEL_PORT and d->AccountData.level < IMMORTALE and
         d->AccountData.ptr != DevAccess::On) {
@@ -2093,6 +2093,8 @@ NANNY_FUNC(con_account_toon) {
   }
   const string name(d->toons.at(static_cast<std::size_t>(toonIndex - 1)));
   mudlog(LOG_CONNECT, "Choosen %s", name.c_str());
+  /* login da account: nessuna password del PG, e niente residui di un altro PG */
+  d->pwd.clear();
   d->AccountData.choosen = name;
   d->currentInput = name;
   d->justCreated = false;
@@ -2780,6 +2782,7 @@ NANNY_FUNC(con_slct) {
     free_char(d->character);
     d->character = nullptr;
     d->justCreated = false;
+    d->pwd.clear();
     if (d->AccountData.authorized) {
       toonList(d, "Cambia personaggio:\n\r");
       SET_STATE(d, CON_ACCOUNT_TOON);
@@ -2822,6 +2825,8 @@ NANNY_FUNC(con_nme) {
     return false;
   }
   bool found = false;
+  /* nuovo nome: nessun hash residuo di un PG precedente */
+  d->pwd.clear();
   toonPtr pg = Sql::getOne<toon>(toonQuery::name == string(tmp_name));
   if (!pg) {
     found = toonFromFileSystem(tmp_name);
@@ -2848,7 +2853,7 @@ NANNY_FUNC(con_nme) {
 #endif
     mudlog(LOG_CONNECT, "Toon found on db, registered to %d", pg->owner_id);
     found = true;
-    strcpy(d->pwd, pg->password.substr(0, 11).c_str());
+    d->pwd = pg->password;
     d->AccountData.choosen = pg->name;
     if (pg->owner_id) {
       if (pg->owner_id == d->AccountData.id) {
@@ -2957,7 +2962,7 @@ NANNY_FUNC(con_nmecnf) {
  */
 NANNY_FUNC(con_pwdnrm) {
   oldarg(true);
-  if (strncmp(crypt(arg, d->pwd), d->pwd, strlen(d->pwd))) {
+  if (!password_verify(arg, d->pwd)) {
     write_to_descriptor(d->descriptor, "Password errata.\n\r");
     mudlog(LOG_PLAYERS, "%s [HOST:%s] ha inserito una password errata'",
            d->AccountData.choosen.c_str(), d->host);
@@ -2986,9 +2991,9 @@ NANNY_FUNC(con_register) {
       toonPtr pg = boost::make_shared<toon>();
       pg->name = GET_NAME(d->character);
 
-      // d->pwd è il char[11] che contiene la password criptata
-      // (impostato in con_pwdcnf)
-      pg->password = string(d->pwd);
+      // d->pwd contiene l'hash intero della password (impostato in
+      // con_pwdget); vuoto se il PG nasce da un account
+      pg->password = d->pwd;
 
       pg->title = (GET_TITLE(d->character) ? GET_TITLE(d->character) : "");
       pg->level = GetMaxLevel(d->character);                         // Sarà 1
@@ -3154,6 +3159,9 @@ NANNY_FUNC(con_pwdok) {
       d->AccountData.level < GetMaxLevel(d->character)) {
     d->AccountData.level = GetMaxLevel(d->character);
     d->AccountData.nickname.assign(GET_NAME(d->character));
+    /* update dell'intera riga user: rileggi la password, potrebbe essere
+     * cambiata (portale/sito) dopo il login */
+    account_reload_password(d->AccountData);
     Sql::update(d->AccountData, true);
   }
 #if IMPL_SECURITY
@@ -3278,8 +3286,18 @@ NANNY_FUNC(con_pwdget) {
     echoOff(d);
     return false;
   }
-  strncpy(d->pwd, crypt(arg, d->character->player.name), 10);
-  *(d->pwd + 10) = '\0';
+  const std::optional<std::string> new_hash = password_hash(arg);
+  if (!new_hash) {
+    mudlog(LOG_SYSERR, "con_pwdget: password_hash fallito per %s",
+           d->character->player.name);
+    echoOn(d);
+    SEND_TO_Q("Password non valida.(MAx 10 caratteri - diversa dal nome)\n\r",
+              d);
+    SEND_TO_Q("Password: ", d);
+    echoOff(d);
+    return false;
+  }
+  d->pwd = *new_hash;
   echoOn(d);
   SEND_TO_Q("Per favore, reinserisci la password: ", d);
   echoOff(d);
@@ -3288,7 +3306,7 @@ NANNY_FUNC(con_pwdget) {
 }
 NANNY_FUNC(con_pwdcnf) {
   oldarg(false);
-  if (strncmp((char *)crypt(arg, d->pwd), d->pwd, strlen(d->pwd))) {
+  if (!password_verify(arg, d->pwd)) {
     echoOn(d);
 
     SEND_TO_Q("Le password non coincidono.\n\r", d);
@@ -3490,8 +3508,7 @@ NANNY_FUNC(con_endhelpclass) {
   return false;
 }
 NANNY_FUNC(con_rnewd) {
-  mudlog(LOG_CONNECT, "Nome: %s Password: %s", d->character->player.name,
-         d->pwd);
+  mudlog(LOG_CONNECT, "Nome: %s nuovo personaggio", d->character->player.name);
   SEND_TO_Q(
       ParseAnsiColors(IS_SET(d->character->player.user_flags, USE_ANSI), motd),
       d);
@@ -3787,6 +3804,7 @@ NANNY_FUNC(con_delete_me) {
     free_char(d->character);
     d->character = nullptr;
     d->justCreated = false;
+    d->pwd.clear();
     if (d->AccountData.choosen == deleted_name) {
       d->AccountData.choosen.clear();
     }
@@ -3798,6 +3816,7 @@ NANNY_FUNC(con_delete_me) {
       toonList(d, "");
       SET_STATE(d, CON_ACCOUNT_TOON);
     } else {
+      account_reload_password(d->AccountData);
       Sql::update(d->AccountData);
       close_socket(d);
       return false;
@@ -3820,15 +3839,19 @@ NANNY_FUNC(con_pwdnew) {
     echoOff(d);
     return false;
   }
-  string salt(RandomWord());
-  salt.append(RandomWord());
-  {
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::shuffle(salt.begin(), salt.end(), gen);
+  const std::optional<std::string> new_hash = password_hash(arg);
+  if (!new_hash) {
+    mudlog(LOG_SYSERR, "con_pwdnew: password_hash fallito");
+    echoOn(d);
+    SEND_TO_Q("Password non valida (deve essere di lunghezza compresa fra 6 e "
+              "10 caratteri).\n\r",
+              d);
+    SEND_TO_Q("Password: ", d);
+    echoOff(d);
+    return false;
   }
-  strncpy(d->pwd, crypt(arg, salt.c_str()), 10);
-  *(d->pwd + 10) = '\0';
+  /* hash in attesa di conferma: con_pwdncnf lo scrive nel DB */
+  d->pwd = *new_hash;
   echoOn(d);
   SEND_TO_Q("Reinserisci la password: ", d);
   SET_STATE(d, CON_PWDNCNF);
@@ -3837,7 +3860,7 @@ NANNY_FUNC(con_pwdnew) {
 }
 NANNY_FUNC(con_pwdncnf) {
   oldarg(false);
-  if (strncmp(crypt(arg, d->pwd), d->pwd, strlen(d->pwd))) {
+  if (!password_verify(arg, d->pwd)) {
     echoOn(d);
     SEND_TO_Q("Password errata.\n\r", d);
     SEND_TO_Q("Reinserisci la password: ", d);
@@ -3846,9 +3869,34 @@ NANNY_FUNC(con_pwdncnf) {
     SET_STATE(d, CON_PWDNEW);
     return false;
   }
+  /* Scrittura mirata: il salvataggio del PG non scrive piu' la password. */
+  bool saved = false;
   if (d->AccountData.authorized) {
-    d->AccountData.password.assign(crypt(arg, d->pwd));
-    Sql::update(d->AccountData);
+    saved = account_set_password(d->AccountData.id, d->pwd);
+    if (saved) {
+      d->AccountData.password = d->pwd;
+    }
+    /* e' la password dell'account, non quella del PG */
+    d->pwd.clear();
+  } else {
+    const std::string toon_name =
+        (d->character && GET_NAME(d->character)) ? GET_NAME(d->character)
+                                                 : d->AccountData.choosen;
+    saved = toon_set_password(toon_name, d->pwd);
+  }
+  if (!saved) {
+    /* ternario fuori da mudlog (FORMAT non lo gestisce) */
+    const std::string who = d->AccountData.authorized ? d->AccountData.email
+                                                      : d->AccountData.choosen;
+    mudlog(LOG_SYSERR, "con_pwdncnf: cambio password non salvato (%s)",
+           who.c_str());
+    echoOn(d);
+    SEND_TO_Q("\n\rErrore durante il salvataggio della password, riprova piu' "
+              "tardi.\n\r",
+              d);
+    SEND_TO_Q(MENU, d);
+    SET_STATE(d, CON_SLCT);
+    return false;
   }
   echoOn(d);
 

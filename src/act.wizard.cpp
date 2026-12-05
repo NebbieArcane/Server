@@ -98,6 +98,7 @@
 #include "toon_nuke_blacklist.hpp"
 #include "spec_procs2.hpp"
 #include "obj_value.hpp"
+#include "password.hpp"
 #include "object_instance.hpp"
 #include "character_item_loss.hpp"
 #include "zone_slots.hpp"
@@ -706,70 +707,150 @@ ACTION_FUNC(do_legacyloadcheck) {
 }
 
 
-static bool legacy_patch_dat_password(const char* name, const char* crypted_pass) {
-	char szFileName[200];
-	sprintf(szFileName, "%s/%s.dat", PLAYERS_DIR, lower(name));
-	FILE* fl = fopen(szFileName, "r+b");
-	if(!fl) {
-		return false;
+namespace {
+
+/* Come one_argument (minuscolo, salta le parole di riempimento) ma senza
+ * buffer C: consuma la parola da rest. Solo per il nome del PG. */
+std::string passwd_next_argument(std::string_view& rest) {
+	for(;;) {
+		std::size_t begin = 0;
+		while(begin < rest.size() && std::isspace(static_cast<unsigned char>(rest[begin]))) {
+			++begin;
+		}
+		rest.remove_prefix(begin);
+		std::size_t len = 0;
+		while(len < rest.size() && static_cast<unsigned char>(rest[len]) > ' ') {
+			++len;
+		}
+		std::string word(rest.substr(0, len));
+		rest.remove_prefix(len);
+		for(char& c : word) {
+			c = static_cast<char>(LOWER(c));
+		}
+		if(word.empty() || !fill_word(word.c_str())) {
+			return word;
+		}
 	}
-	struct char_file_u st {};
-	if(fread(&st, sizeof(st), 1, fl) != 1) {
-		fclose(fl);
-		return false;
-	}
-	std::snprintf(st.pwd, sizeof(st.pwd), "%s", crypted_pass);
-	rewind(fl);
-	const bool ok = (fwrite(&st, sizeof(st), 1, fl) == 1);
-	fclose(fl);
-	return ok;
 }
 
-ACTION_FUNC(do_passwd) {
-	char name[30], npasswd[20], buf[256];
+/* Token successivo cosi' com'e' stato digitato (maiuscole/minuscole intatte). */
+std::string passwd_next_raw_token(std::string_view& rest) {
+	std::size_t begin = 0;
+	while(begin < rest.size() && std::isspace(static_cast<unsigned char>(rest[begin]))) {
+		++begin;
+	}
+	rest.remove_prefix(begin);
+	std::size_t len = 0;
+	while(len < rest.size() && static_cast<unsigned char>(rest[len]) > ' ') {
+		++len;
+	}
+	std::string word(rest.substr(0, len));
+	rest.remove_prefix(len);
+	return word;
+}
 
-	arg = one_argument(arg, name);
-	arg = one_argument(arg, npasswd);
+/* Il PG eventualmente connesso tiene l'hash nuovo nel descriptor. */
+void passwd_update_online_descriptors(const std::string& toon_name, const std::string& hash) {
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		struct char_data* who = d->original ? d->original : d->character;
+		if(who && GET_NAME(who) && !str_cmp(GET_NAME(who), toon_name.c_str())) {
+			d->pwd = hash;
+		}
+	}
+}
+
+/* Sessioni gia' loggate con l'account: evita che un Sql::update riscriva l'hash vecchio. */
+void passwd_update_account_descriptors(unsigned long long user_id, const std::string& hash) {
+	if(user_id == 0) {
+		return;
+	}
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		if(d->AccountData.id == user_id) {
+			d->AccountData.password = hash;
+		}
+	}
+}
+
+bool passwd_apply_toon(struct char_data* ch, const toon& pg, const std::string& name,
+					   const std::string& hash) {
+	if(!toon_set_password(pg.id, hash)) {
+		send_to_char("Errore durante l'aggiornamento del database.\n\r", ch);
+		mudlog(LOG_SYSERR, "do_passwd: toon_set_password failed for %s", name.c_str());
+		return false;
+	}
+	const std::string msg = "OK, password di " + name + " aggiornata nel database.\n\r";
+	send_to_char(msg.c_str(), ch);
+	mudlog(LOG_PLAYERS, "%s changed toon password for %s.", GET_NAME(ch), name.c_str());
+	passwd_update_online_descriptors(pg.name, hash);
+	return true;
+}
+
+} // namespace
+
+ACTION_FUNC(do_passwd) {
+	std::string_view rest(arg ? arg : "");
+	const std::string name = passwd_next_argument(rest);
+	/* La password resta cosi' come e' stata digitata (maiuscole comprese). */
+	const std::string npasswd = passwd_next_raw_token(rest);
 
 	// CMD_SAVE era per ghost su file; solo CMD_CHPWD e' supportato.
+	// Il .dat e' sola lettura: la password si cambia solo nel DB.
 	if(cmd == CMD_CHPWD) {
 
-		if(!*npasswd || strlen(npasswd) > 10 || strlen(npasswd) < 5) {
+		if(npasswd.empty() || npasswd.size() > 10 || npasswd.size() < 5) {
 			send_to_char("Password illegale (min 5, max 10 caratteri).\n\r", ch);
 			return;
 		}
 
 		try {
-			toonPtr pg = Sql::getOne<toon>(toonQuery::name == string(name));
+			toonPtr pg = Sql::getOne<toon>(toonQuery::name == name);
 
 			if(!pg || !pg->id) {
 				send_to_char("Non ho trovato quel personaggio nel database.\n\r", ch);
 				return;
 			}
 
-			const string new_crypted_pass = crypt(npasswd, pg->name.c_str());
-			pg->password = new_crypted_pass;
+			const std::optional<std::string> new_crypted_pass = password_hash(npasswd);
+			if(!new_crypted_pass) {
+				mudlog(LOG_SYSERR, "do_passwd: password_hash failed for %s", name.c_str());
+				send_to_char("Si e' verificato un errore generico.\n\r", ch);
+				return;
+			}
 
-			if(Sql::update(*pg)) {
-				sprintf(buf, "OK, password di %s aggiornata nel database.\n\r", name);
-				send_to_char(buf, ch);
-				mudlog(LOG_PLAYERS, "%s changed DB password for %s.", GET_NAME(ch),
-					   name);
-#if USE_MYSQL
-				if(!toon_is_migrated_by_name(name) &&
-				   legacy_patch_dat_password(name, new_crypted_pass.c_str())) {
-					send_to_char("Password allineata anche sul file .dat.\n\r", ch);
+			if(pg->owner_id != 0) {
+				const userPtr owner = Sql::getOne<user>(userQuery::id == pg->owner_id);
+				if(owner && owner->id) {
+					if(account_set_password(owner->id, *new_crypted_pass)) {
+						const std::string label =
+							!owner->nickname.empty() ? owner->nickname : owner->email;
+						std::string msg = "Password dell'account " + label;
+						if(!owner->email.empty() && owner->email != label) {
+							msg += " (" + owner->email + ")";
+						}
+						msg += " aggiornata: vale per tutti i suoi personaggi e per il portale.\n\r";
+						send_to_char(msg.c_str(), ch);
+						mudlog(LOG_PLAYERS,
+							   "%s changed account password for user id %llu via toon %s.",
+							   GET_NAME(ch),
+							   static_cast<unsigned long long>(owner->id), pg->name.c_str());
+						passwd_update_account_descriptors(owner->id, *new_crypted_pass);
+					}
+					else {
+						send_to_char("Errore durante l'aggiornamento del database.\n\r", ch);
+						mudlog(LOG_SYSERR, "do_passwd: account_set_password failed for user id %llu (toon %s)",
+							   static_cast<unsigned long long>(pg->owner_id), name.c_str());
+					}
+					return;
 				}
-#else
-				if(legacy_patch_dat_password(name, new_crypted_pass.c_str())) {
-					send_to_char("Password allineata anche sul file .dat.\n\r", ch);
-				}
-#endif
+				mudlog(LOG_SYSERR,
+					   "do_passwd: toon %s has owner_id %llu but no user row, fallback to toon password",
+					   pg->name.c_str(), static_cast<unsigned long long>(pg->owner_id));
+				send_to_char("L'account collegato al personaggio non esiste piu'. "
+							 "Aggiorno solo la password del personaggio.\n\r",
+							 ch);
 			}
-			else {
-				send_to_char("Errore durante l'aggiornamento del database.\n\r", ch);
-				mudlog(LOG_SYSERR, "do_passwd: Sql::update failed for %s", name);
-			}
+
+			passwd_apply_toon(ch, *pg, name, *new_crypted_pass);
 
 		}
 		catch(const odb::exception& e) {
@@ -11522,7 +11603,6 @@ WizardCharLoadStatus wizard_load_char_store(const char* name, char_file_u& st)
 		try {
 			toonPtr pg = Sql::getOne<toon>(toonQuery::name == std::string(name));
 			if(pg && pg->id) {
-				std::snprintf(st.pwd, sizeof(st.pwd), "%s", pg->password.c_str());
 				if(!pg->title.empty()) {
 					std::snprintf(st.title, sizeof(st.title), "%s", pg->title.c_str());
 				}
@@ -11559,13 +11639,12 @@ void save_ghost_forcerent(struct char_data* ch)
 
 	char_to_store(ch, &tmp_store);
 	tmp_store.load_room = AUTO_RENT;
+	/* la password non passa dal salvataggio (vedi db_update_toon_registry_tx) */
+	tmp_store.pwd[0] = '\0';
 
 	try {
 		toonPtr pg = Sql::getOne<toon>(toonQuery::name == string(GET_NAME(ch)));
-		if(pg && pg->id) {
-			std::snprintf(tmp_store.pwd, sizeof(tmp_store.pwd), "%s", pg->password.c_str());
-		}
-		else {
+		if(!pg || !pg->id) {
 			mudlog(LOG_SYSERR, "save_ghost_forcerent: toon not found in DB for %s",
 				   GET_NAME(ch));
 		}

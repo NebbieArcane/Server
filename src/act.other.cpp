@@ -898,24 +898,8 @@ bool build_char_file_for_save(struct char_data* ch, struct char_file_u* st) {
 	char_to_store(body, st);
 	st->load_room = AUTO_RENT;
 
-	if(ch->desc && ch->desc->pwd[0]) {
-		std::strncpy(st->pwd, ch->desc->pwd, sizeof(st->pwd) - 1);
-		st->pwd[sizeof(st->pwd) - 1] = '\0';
-	}
-#if USE_MYSQL
-	else if(GET_NAME(body)) {
-		toonPtr pg = Sql::getOne<toon>(toonQuery::name == std::string(GET_NAME(body)));
-		if(pg && pg->id) {
-			std::snprintf(st->pwd, sizeof(st->pwd), "%s", pg->password.c_str());
-		}
-		else {
-			st->pwd[0] = '\0';
-		}
-	}
-#endif
-	else {
-		st->pwd[0] = '\0';
-	}
+	/* la password non passa dal salvataggio (vedi db_update_toon_registry_tx) */
+	st->pwd[0] = '\0';
 
 	return true;
 }

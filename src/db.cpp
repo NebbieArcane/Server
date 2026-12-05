@@ -260,7 +260,7 @@ struct char_data* save_char_resolve_pc(struct char_data* ch) {
 		}
 		return ch->desc->original;
 	}
-	/* Ghost/LD without desc: save the real PC (pwd in st; empty lasthost if absent). */
+	/* Ghost/LD without desc: save the real PC (empty lasthost if absent). */
 	if(!ch->desc) {
 		return ch;
 	}
@@ -1106,13 +1106,15 @@ void body_digest_invalidate_all() {
 	marked_migrated_toons().clear();
 }
 
+/* La password non si scrive qui: solo toon_set_password / account_set_password
+ * (password.hpp). st.pwd e' il campo da 11 byte del .dat e troncherebbe l'hash. */
 void db_update_toon_registry_tx(DB* db, const std::string& toon_id, struct char_data* ch,
 								const struct char_file_u& st) {
 	const int level = static_cast<int>(st.level[BestClassIND(ch)]);
 	const char* title = st.title[0] ? st.title : "";
 	const char* host = (ch->desc && ch->desc->host[0]) ? ch->desc->host : "";
 	std::ostringstream sql;
-	sql << "UPDATE toon SET password=" << db_sql_literal(st.pwd, false) << ",title="
+	sql << "UPDATE toon SET title="
 		<< db_sql_literal(title, false) << ",level=" << level << ",lastlogin=NOW(),lasthost="
 		<< db_sql_literal(host, false) << " WHERE id=" << toon_id;
 	db->execute(sql.str().c_str());
@@ -6278,7 +6280,7 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 	remember_spellfail(st.name, sizeof(st.name), loaded_edit_spellfail,
 					   loaded_overedit_spellfail);
 	std::snprintf(st.title, sizeof(st.title), "%s", pg->title.c_str());
-	std::snprintf(st.pwd, sizeof(st.pwd), "%s", pg->password.c_str());
+	/* st.pwd resta vuoto: la password vive solo in toon.password */
 
 	const std::string classes_sql =
 		"SELECT class_index, level FROM character_classes WHERE toon_id = " + toon_id;
@@ -8874,15 +8876,6 @@ void char_to_store(struct char_data* ch, struct char_file_u* st) {
 
 /* write the vital data of a player to the player file */
 
-namespace {
-/* Copia la password nel record, troncata alla dimensione del campo. */
-void copy_save_pwd(struct char_file_u& st, std::string_view pwd) {
-	const std::size_t len = std::min(pwd.size(), sizeof(st.pwd) - 1);
-	pwd.copy(st.pwd, len);
-	st.pwd[len] = '\0';
-}
-} // namespace
-
 /* Body del PG solo su MySQL: in gioco entrano solo PG migrati, il .dat non si scrive piu'. */
 void save_char(struct char_data* ch, int load_room, int bonus) {
 	struct char_file_u st;
@@ -8909,8 +8902,8 @@ void save_char(struct char_data* ch, int load_room, int bonus) {
 		GET_GOLD(tmp) = GET_GOLD(ch);
 		GET_ALIGNMENT(tmp) = GET_ALIGNMENT(ch);
 	}
-	/* non poly senza desc = linkdead: si salva lo stesso, password dalla riga
-	 * toon (prima ritornava e perdeva xp/oro da linkdead). */
+	/* non poly senza desc = linkdead: si salva lo stesso (prima ritornava e
+	 * perdeva xp/oro da linkdead). */
 	if(!tmp) {
 		tmp = ch;
 	}
@@ -8919,17 +8912,11 @@ void save_char(struct char_data* ch, int load_room, int bonus) {
 
 	st.load_room = encode_sh_room(load_room);
 	st.last_logon += bonus * 60 * 60 * 24;
+	/* la password non passa dal salvataggio (vedi db_update_toon_registry_tx) */
 	st.pwd[0] = '\0';
-	/* "password nota" non vuol dire non vuota: con il login ad account la
-	 * password del PG e' '' sia nel descriptor sia nella riga toon. */
-	bool pwd_known = false;
-	if(ch->desc != nullptr) {
-		copy_save_pwd(st, std::string_view(ch->desc->pwd, strnlen(ch->desc->pwd, sizeof(ch->desc->pwd))));
-		pwd_known = true;
-	}
 
 #if USE_MYSQL
-	/* riga toon letta una volta sola: serve a password e salvataggio DB */
+	/* riga toon letta una volta sola per il salvataggio DB */
 	toonPtr known_toon;
 	try {
 		known_toon = Sql::getOne<toon>(toonQuery::name == std::string(GET_NAME(tmp)));
@@ -8938,18 +8925,14 @@ void save_char(struct char_data* ch, int load_room, int bonus) {
 		mudlog(LOG_SYSERR, "save_char: lookup toon %s: %s", GET_NAME(tmp), e.what());
 		known_toon = toonPtr();
 	}
-	if(!pwd_known && known_toon) {
-		copy_save_pwd(st, known_toon->password);
-		pwd_known = true;
-	}
 
 	char_data* const ch_to_sync = save_char_resolve_pc(ch);
 	if(ch_to_sync == nullptr) {
 		mudlog(LOG_SYSERR, "save_char: cannot resolve PC for %s, body non salvato", GET_NAME(tmp));
 		return;
 	}
-	/* senza password non tocchiamo la riga toon (la svuoterebbe): solo il body */
-	const unsigned db_flags = pwd_known ? CHAR_DB_SAVE_BODY_TOON : CHAR_DB_SAVE_BODY;
+	/* la riga toon (title/level/lastlogin/lasthost) non tocca piu' la password */
+	const unsigned db_flags = CHAR_DB_SAVE_BODY_TOON;
 	/* Il pending si azzera solo se MySQL ha salvato (lo fa save_character_to_db_impl):
 	 * se fallisce resta in coda e flush/body_save_pulse riprovano con backoff. */
 	if(!save_character_to_db_impl(ch_to_sync, &st, nullptr, db_flags, nullptr, known_toon)) {
@@ -8957,7 +8940,6 @@ void save_char(struct char_data* ch, int load_room, int bonus) {
 			   GET_NAME(ch_to_sync));
 	}
 #else
-	(void)pwd_known;
 	mudlog(LOG_SYSERR, "save_char: MySQL disattivato, %s non salvato", GET_NAME(tmp));
 #endif
 }
