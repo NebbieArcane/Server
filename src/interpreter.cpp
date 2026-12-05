@@ -51,6 +51,8 @@
 #include "act.wizard.hpp"
 #include "procarea.hpp"
 #include "procarea_fatigue.hpp"
+#include "configure.hpp"
+#include "dispel_balance.hpp"
 #include "multiclass.hpp"	//aggiunto per la nuova gestiopne del salvataggio pwd toon alla creazione
 #include "breath.hpp"
 #include "comm.hpp"
@@ -66,6 +68,7 @@
 #include "modify.hpp"
 #include "multiclass.hpp" //aggiunto per la nuova gestiopne del salvataggio pwd toon alla creazione
 #include "parser.hpp"
+#include "password.hpp"
 #include "reception.hpp"
 #include "regen.hpp"
 #include "security.hpp"
@@ -75,7 +78,10 @@
 #include "spell_parser.hpp"
 #include "toon_migration.hpp"
 #include "toon_nuke_blacklist.hpp"
+#include "edit_portal_lock.hpp"
+#include "toon_rename.hpp"
 #include "utility.hpp"
+#include "vt_screen.hpp" /* do_statusbar */
 
 namespace Alarmud {
 using std::string;
@@ -348,6 +354,29 @@ int old_search_block(const char* argument,int begin,int length,const char** list
 	return (found ? guess : -1);
 }
 #endif
+/* Riga di comando per il log dei comandi (ACMD/CCMD/PCMD/ICMD/GCMD): per
+ * chpwd/passwd tiene solo comando e bersaglio, la password diventa "****". */
+static std::string command_log_line(int cmd, const char *argument) {
+  std::string line(argument != nullptr ? argument : "");
+  if (cmd != CMD_CHPWD) {
+    return line;
+  }
+  std::size_t pos = 0;
+  for (int token = 0; token < 2; ++token) { /* comando, poi bersaglio */
+    pos = line.find_first_not_of(' ', pos);
+    if (pos == std::string::npos) {
+      return line;
+    }
+    pos = line.find(' ', pos);
+    if (pos == std::string::npos) {
+      return line; /* niente dopo il bersaglio: nessuna password */
+    }
+  }
+  line.erase(pos);
+  line.append(" ****");
+  return line;
+}
+
 void command_interpreter(struct char_data *ch, const char *argument) {
   char buf[254];
   NODE *n;
@@ -496,19 +525,24 @@ void command_interpreter(struct char_data *ch, const char *argument) {
                 (IS_SET(SystemFlags, SYS_LOGMOB) &&
                  (IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF)))) {
               mudlog(LOG_CHECK, "[%5ld]ACMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (n->log) {
               mudlog(LOG_CHECK, "[%5ld]CCMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (IS_AFFECTED2(ch, AFF2_LOG_ME)) {
               mudlog(LOG_CHECK, "[%5ld]PCMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (GetMaxLevel(ch) >= IMMORTALE && GetMaxLevel(ch) < 60) {
               mudlog(LOG_CHECK, "[%5ld]ICMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (GET_GOLD(ch) > 2000000) {
               mudlog(LOG_CHECK, "[%5ld]GCMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             }
 
             /* special() restituisce TRUE se il comando e' stato
@@ -955,6 +989,9 @@ void assign_command_pointers() {
 	AddCommand( "wield",                do_wield,           CMD_WIELD,                  POSITION_RESTING,   TUTTI                   );
 	AddCommand( "look",                 do_look,            CMD_LOOK,                   POSITION_RESTING,   TUTTI                   );  /*   15 */
 	AddCommand( "score",                do_score,           CMD_SCORE,                  POSITION_DEAD,      TUTTI                   );
+	AddCommand( "edits",                do_edits,           CMD_EDITS,                  POSITION_DEAD,      TUTTI                   );
+	AddCommand( "configure",            do_configure,       CMD_CONFIGURE,              POSITION_DEAD,      QUESTMASTER             );
+	AddCommand( "dispelconf",           do_dispelconf,      CMD_DISPELCONF,             POSITION_DEAD,      QUESTMASTER             ); /* alias → configure dispel */
 	AddCommand( "say",                  do_new_say,         CMD_SAY,                    POSITION_RESTING,   TUTTI                   );
 	AddCommand( "shout",                do_shout,           CMD_SHOUT,                  POSITION_RESTING,   2                       );
 	AddCommand( "tell",                 do_tell,            CMD_TELL,                   POSITION_RESTING,   TUTTI                   );
@@ -1023,7 +1060,7 @@ void assign_command_pointers() {
 	AddCommand( "oload",                do_oload,           CMD_OLOAD,                  POSITION_DEAD,      QUESTMASTER             );
 	AddCommand( "purge",                do_purge,           CMD_PURGE,                  POSITION_DEAD,      DIO_MINORE              );
 	AddCommand( "shutdown",             do_shutdown,        CMD_SHUTDOWN,               POSITION_DEAD,      CREATORE                );
-	AddCommand( "reboottime",           do_reboottime,      CMD_REBOOTTIME,             POSITION_DEAD,      CREATORE                );
+	AddCommand( "reboottime",           do_reboottime,      CMD_REBOOTTIME,             POSITION_DEAD,      QUESTMASTER             ); /* alias → configure reboot */
 	AddCommand( "idea",                 do_idea_new,        CMD_IDEA,                   POSITION_DEAD,      TUTTI                   );  /*   80 */
 	AddCommand( "typo",                 do_typo,            CMD_TYPO,                   POSITION_DEAD,      TUTTI                   );
 	AddCommand( "bug",                  do_bug_new,         CMD_BUG,                    POSITION_DEAD,      TUTTI                   );
@@ -1298,6 +1335,7 @@ void assign_command_pointers() {
 	AddCommand( "carve",                do_carve,           CMD_CARVE,                  POSITION_STANDING,  1                       );  /*  335 */
 	AddCommand( "nuke",                 do_nuke,            CMD_NUKE,                   POSITION_DEAD,      MAESTRO_DEI_CREATORI    );
 	AddCommand( "forgive",              do_forgive,         CMD_FORGIVE,                POSITION_DEAD,      MAESTRO_DEI_CREATORI    );
+	AddCommand( "rename",               do_rename,          CMD_RENAME,                 POSITION_DEAD,      MAESTRO_DEI_CREATORI    );
 	AddCommand( "repairinv",            do_repairinv,       CMD_REPAIRINV,              POSITION_DEAD,      MAESTRO_DEGLI_DEI       );
 	AddCommand( "skills",               do_show_skill,      CMD_SKILLS,                 POSITION_SLEEPING,  TUTTI                   );
 	AddCommand( "doorway",              do_doorway,         CMD_DOORWAY,                POSITION_STANDING,  TUTTI                   );
@@ -1338,13 +1376,15 @@ void assign_command_pointers() {
 	AddCommand( "turn",                 do_open_exit,       CMD_TURN,                   POSITION_STANDING,  TUTTI                   );
 	AddCommand( "lift",                 do_open_exit,       CMD_LIFT,                   POSITION_STANDING,  TUTTI                   );
 	AddCommand( "push",                 do_open_exit,       CMD_PUSH,                   POSITION_STANDING,  TUTTI                   );
-  //AddCommand("zload",                 do_zload,           CMD_ZLOAD,                  POSITION_STANDING,  MAESTRO_DEGLI_DEI       );  /*  375 */
+	AddCommand( "zload",                do_zload,           CMD_ZLOAD,                  POSITION_STANDING,  MAESTRO_DEGLI_DEI       );  /*  375 */
 	AddCommand( "zsave",                do_zsave,           CMD_ZSAVE,                  POSITION_STANDING,  MAESTRO_DEGLI_DEI       );
 	AddCommand( "zclean",               do_zclean,          CMD_ZCLEAN,                 POSITION_STANDING,  MAESTRO_DEGLI_DEI       );
+	AddCommand( "zreset",               do_zreset,          CMD_ZRESET,                 POSITION_STANDING,  MAESTRO_DEGLI_DEI       );
 	AddCommand( "wrebuild",             do_WorldSave,       CMD_WREBUILD,               POSITION_STANDING,  IMMENSO                 );
 	AddCommand( "gwho",                 list_groups,        CMD_GWHO,                   POSITION_DEAD,      TUTTI                   );
 	AddCommand( "mforce",               do_mforce,          CMD_MFORCE,                 POSITION_DEAD,      DIO_MINORE              );  /*  380 */
 	AddCommand( "clone",                do_clone,           CMD_CLONE,                  POSITION_DEAD,      MAESTRO_DEGLI_DEI+2     );
+	AddCommand( "cloneoriginal",        do_cloneoriginal,   CMD_CLONEORIGINAL,          POSITION_DEAD,      MAESTRO_DEGLI_DEI+2     );
 	AddCommand( "bodyguard",            do_bodyguard,       CMD_BODYGUARD,              POSITION_STANDING,  MEDIUM                  );
 	AddCommand( "throw",                do_throw,           CMD_THROW,                  POSITION_SITTING,   TUTTI                   );
 	AddCommand( "run",                  do_run,             CMD_RUN,                    POSITION_STANDING,  TUTTI                   );
@@ -1442,23 +1482,7 @@ void assign_command_pointers() {
 	AddCommand( "refund",				do_refund,			CMD_REFUND,					POSITION_DEAD,		MAESTRO_DEL_CREATO		);
 	AddCommand( "mercy",				do_mercy,			CMD_MERCY,					POSITION_DEAD,		QUESTMASTER				);	/*	475	*/
 	AddCommand( "findoriginal",			do_find_original,	CMD_FIND_ORIGINAL,			POSITION_DEAD,		QUESTMASTER				);
-  /*          Liberi 477-479 (-488)*/
-  //            DIMD stuff
-  // AddCommand( "dmanage",              do_dmanage,         CMD_DMANAGE,
-  // POSITION_RESTING,   MAESTRO_DEL_CREATO      );  /*  480 */ AddCommand(
-  // "drestrict",            do_drestrict,       CMD_DRESTRICT,
-  // POSITION_RESTING,   DIO_MINORE              ); AddCommand( "dlink",
-  // do_dgossip,         CMD_DLINK,                  POSITION_RESTING,
-  // DIO_MINORE              ); AddCommand( "dunlink",              do_dgossip,
-  // CMD_DUNLINK,                POSITION_RESTING,   DIO_MINORE              );
-  // AddCommand( "dlist",                do_dlist,           CMD_DLIST,
-  // POSITION_RESTING,   2                       ); AddCommand( "dwho", do_dwho,
-  // CMD_DWHO,                   POSITION_RESTING,   2                       );
-  // /*  485 */ AddCommand( "dgossip",              do_dgossip, CMD_DGOSSIP,
-  // POSITION_RESTING,   MAESTRO_DEL_CREATO      ); AddCommand( "dtell",
-  // do_dtell,           CMD_DTELL,                  POSITION_RESTING,
-  // MAESTRO_DEL_CREATO      ); AddCommand( "dthink",               do_dthink,
-  // CMD_DTHINK,                 POSITION_RESTING,   MAESTRO_DEL_CREATO      );
+  /*          Liberi 479-488*/
   AddCommand("sending", do_sending, CMD_SEND, POSITION_STANDING, TUTTI);
   AddCommand("messenger", do_sending, CMD_MESSENGER, POSITION_STANDING,
              TUTTI); /*  490 */
@@ -1470,6 +1494,11 @@ void assign_command_pointers() {
   AddCommand("dig", do_open_exit, CMD_DIG, POSITION_STANDING, TUTTI); /*  495 */
   AddCommand("cut", do_open_exit, CMD_SCYTHE, POSITION_STANDING, TUTTI);
   AddCommand("status", do_status, CMD_STATUS, POSITION_DEAD, TUTTI);
+  /* dopo status: "statu" resta status, la statusbar vuole almeno "statusb" */
+  AddCommand("statusbar", do_statusbar, CMD_STATUSBAR, POSITION_DEAD, TUTTI);
+  AddCommand("hud", do_statusbar, CMD_STATUSBAR, POSITION_DEAD, TUTTI);
+  /* "comb" resta il social: combat vuole almeno "comba" */
+  AddCommand("combat", do_combat_view, CMD_COMBAT_VIEW, POSITION_DEAD, TUTTI);
   AddCommand("showsk", do_showskills, CMD_SHOWSKILLS, POSITION_DEAD, DIO);
   AddCommand("resetsk", do_resetskills, CMD_RESETSKILLS, POSITION_DEAD,
              MAESTRO_DEL_CREATO);
@@ -2027,8 +2056,10 @@ NANNY_FUNC(con_account_pwd) {
     mudlog(LOG_CONNECT, "Id: %d ,email: %s toon: %s", d->AccountData.id,
            d->AccountData.email.c_str(), d->AccountData.choosen.c_str());
   }
-  const char *check = d->AccountData.password.c_str();
-  if (u and (IsTest() or !strcmp(crypt(arg, check), check))) {
+  /* rehash solo se la password e' stata davvero verificata (non col bypass IsTest) */
+  const bool pwd_verified =
+      u and password_verify(arg, d->AccountData.password);
+  if (u and (IsTest() or pwd_verified)) {
 
     if (PORT == DEVEL_PORT and d->AccountData.level < IMMORTALE and
         d->AccountData.ptr != DevAccess::On) {
@@ -2052,6 +2083,10 @@ static_cast<unsigned>(d->AccountData.ptr));
 l'autorizzazione",d); close_socket(d); return false;
     }
 */
+    if (pwd_verified) {
+      /* non fatale: in caso d'errore il login prosegue con l'hash vecchio */
+      account_rehash_after_login(d->AccountData, arg);
+    }
     d->AccountData.authorized = true;
     string message("Benvenuto ");
     message.append(d->AccountData.nickname).append("\r\n");
@@ -2093,6 +2128,8 @@ NANNY_FUNC(con_account_toon) {
   }
   const string name(d->toons.at(static_cast<std::size_t>(toonIndex - 1)));
   mudlog(LOG_CONNECT, "Choosen %s", name.c_str());
+  /* login da account: nessuna password del PG, e niente residui di un altro PG */
+  d->pwd.clear();
   d->AccountData.choosen = name;
   d->currentInput = name;
   d->justCreated = false;
@@ -2463,6 +2500,77 @@ NANNY_FUNC(con_qclass) {
 
 static inline void send_zero_gold_warning(struct char_data *ch);
 
+#if USE_MYSQL
+/* Se il portale ha una sessione o un job aperto su questo toon, mostra il
+ * messaggio di blocco e riporta il descrittore al menu giusto.
+ * Da CON_SLCT resta al menu del personaggio (d->character intatto, niente
+ * extract). Da CON_PWDOK torna alla lista toon o al prompt del nome.
+ * Ritorna true se l'ingresso va rifiutato. */
+static bool deny_if_portal_locked(struct descriptor_data *d,
+                                  unsigned long long toon_id,
+                                  const std::string &name) {
+  if (!d || !edit_portal_session_blocks_login(Sql::getMysql(), toon_id,
+                                              name.c_str())) {
+    return false;
+  }
+  SEND_TO_Q(
+      "\n\r"
+      "**********************************************\n\r"
+      "*  PERSONAGGIO BLOCCATO DAL PORTALE EDIT     *\n\r"
+      "**********************************************\n\r"
+      "\n\r"
+      "Questo personaggio e' in sessione sul portale edit\n\r"
+      "(anche come target di uno staff), oppure c'e' un\n\r"
+      "salvataggio edit ancora in corso.\n\r"
+      "Non puoi entrare in gioco finche' non e' tutto chiuso.\n\r"
+      "\n\r"
+      "Come sbloccarlo (modo corretto):\n\r"
+      "  1) apri il portale edit\n\r"
+      "  2) se serve, seleziona di nuovo questo personaggio\n\r"
+      "  3) attendi l'esito di eventuali pagamenti in corso\n\r"
+      "  4) usa Logout / Deseleziona (chiude la sessione edit)\n\r"
+      "\n\r"
+      "Se uno staff ti stava editando, attendi che chiuda la\n\r"
+      "sessione o che scada (pochi minuti di inattivita').\n\r"
+      "\n\r",
+      d);
+  if (STATE(d) == CON_SLCT) {
+    SEND_TO_Q(MENU, d);
+    return true;
+  }
+  if (d->AccountData.authorized) {
+    toonList(d, "");
+    SET_STATE(d, CON_ACCOUNT_TOON);
+  } else {
+    SET_STATE(d, CON_NME);
+    SEND_TO_Q("Nome: ", d);
+  }
+  return true;
+}
+#else
+static bool deny_if_portal_locked(struct descriptor_data *, unsigned long long,
+                                  const std::string &) {
+  return false;
+}
+#endif
+
+/* PG gia' in character_list senza descriptor (linkdead): e' una
+ * riconnessione, non un nuovo ingresso. */
+static bool is_linkdead_in_game(const char *name) {
+  if (!name || !*name) {
+    return false;
+  }
+  for (struct char_data *tmp_ch = character_list; tmp_ch;
+       tmp_ch = tmp_ch->next) {
+    if ((!str_cmp(GET_NAME(tmp_ch), name) && !tmp_ch->desc && !IS_NPC(tmp_ch)) ||
+        (IS_NPC(tmp_ch) && tmp_ch->orig &&
+         !str_cmp(GET_NAME(tmp_ch->orig), name))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 NANNY_FUNC(con_slct) {
   switch (firstChar(d->currentInput)) {
   case '0':
@@ -2516,6 +2624,15 @@ NANNY_FUNC(con_slct) {
       break;
     }
 #if USE_MYSQL
+    {
+      const std::string slct_name(GET_NAME(d->character));
+      toonPtr slct_pg = Sql::getOne<toon>(toonQuery::name == slct_name);
+      const unsigned long long slct_id =
+          (slct_pg && slct_pg->id) ? slct_pg->id : 0ULL;
+      if (deny_if_portal_locked(d, slct_id, slct_name)) {
+        break;
+      }
+    }
     /* Dopo morte/resurrect al menu: RAM puo' avere exp post-morte; ricarica da
      * DB. */
     if (IS_PC(d->character) &&
@@ -2700,6 +2817,7 @@ NANNY_FUNC(con_slct) {
     free_char(d->character);
     d->character = nullptr;
     d->justCreated = false;
+    d->pwd.clear();
     if (d->AccountData.authorized) {
       toonList(d, "Cambia personaggio:\n\r");
       SET_STATE(d, CON_ACCOUNT_TOON);
@@ -2742,6 +2860,8 @@ NANNY_FUNC(con_nme) {
     return false;
   }
   bool found = false;
+  /* nuovo nome: nessun hash residuo di un PG precedente */
+  d->pwd.clear();
   toonPtr pg = Sql::getOne<toon>(toonQuery::name == string(tmp_name));
   if (!pg) {
     found = toonFromFileSystem(tmp_name);
@@ -2768,7 +2888,7 @@ NANNY_FUNC(con_nme) {
 #endif
     mudlog(LOG_CONNECT, "Toon found on db, registered to %d", pg->owner_id);
     found = true;
-    strcpy(d->pwd, pg->password.substr(0, 11).c_str());
+    d->pwd = pg->password;
     d->AccountData.choosen = pg->name;
     if (pg->owner_id) {
       if (pg->owner_id == d->AccountData.id) {
@@ -2877,13 +2997,15 @@ NANNY_FUNC(con_nmecnf) {
  */
 NANNY_FUNC(con_pwdnrm) {
   oldarg(true);
-  if (strncmp(crypt(arg, d->pwd), d->pwd, strlen(d->pwd))) {
+  if (!password_verify(arg, d->pwd)) {
     write_to_descriptor(d->descriptor, "Password errata.\n\r");
     mudlog(LOG_PLAYERS, "%s [HOST:%s] ha inserito una password errata'",
            d->AccountData.choosen.c_str(), d->host);
     close_socket(d);
     return false;
   }
+  /* non fatale: in caso d'errore il login prosegue con l'hash vecchio */
+  toon_rehash_after_login(d->AccountData.choosen, d->pwd, arg);
   SET_STATE(d, CON_REGISTER);
   return true;
 }
@@ -2906,9 +3028,9 @@ NANNY_FUNC(con_register) {
       toonPtr pg = boost::make_shared<toon>();
       pg->name = GET_NAME(d->character);
 
-      // d->pwd è il char[11] che contiene la password criptata
-      // (impostato in con_pwdcnf)
-      pg->password = string(d->pwd);
+      // d->pwd contiene l'hash intero della password (impostato in
+      // con_pwdget); vuoto se il PG nasce da un account
+      pg->password = d->pwd;
 
       pg->title = (GET_TITLE(d->character) ? GET_TITLE(d->character) : "");
       pg->level = GetMaxLevel(d->character);                         // Sarà 1
@@ -3008,6 +3130,13 @@ NANNY_FUNC(con_pwdok) {
       }
       return false;
     }
+    /* Se il PG e' gia' in gioco linkdead, non bloccare: il portale lo
+     * considera comunque online e non applica le modifiche. Bloccare la
+     * riconnessione lo lascerebbe appeso fino alla scadenza della sessione. */
+    if (pg && pg->id && !is_linkdead_in_game(toon_name.c_str()) &&
+        deny_if_portal_locked(d, pg->id, toon_name)) {
+      return false;
+    }
 #endif
     if (pg && pg->id) {
       DB *db = Sql::getMysql();
@@ -3067,6 +3196,9 @@ NANNY_FUNC(con_pwdok) {
       d->AccountData.level < GetMaxLevel(d->character)) {
     d->AccountData.level = GetMaxLevel(d->character);
     d->AccountData.nickname.assign(GET_NAME(d->character));
+    /* update dell'intera riga user: rileggi la password, potrebbe essere
+     * cambiata (portale/sito) dopo il login */
+    account_reload_password(d->AccountData);
     Sql::update(d->AccountData, true);
   }
 #if IMPL_SECURITY
@@ -3182,17 +3314,33 @@ NANNY_FUNC(con_pwdok) {
  */
 NANNY_FUNC(con_pwdget) {
   oldarg(false);
-  if (!*arg || strlen(arg) > 10 ||
-      !strcasecmp(arg, d->character->player.name)) {
+  if (!password_length_ok(arg)) {
     echoOn(d);
-    SEND_TO_Q("Password non valida.(MAx 10 caratteri - diversa dal nome)\n\r",
+    SEND_TO_Q(kPasswordLengthMessage, d);
+    SEND_TO_Q("Password: ", d);
+    echoOff(d);
+    return false;
+  }
+  if (!strcasecmp(arg, d->character->player.name)) {
+    echoOn(d);
+    SEND_TO_Q("Password non valida: deve essere diversa dal nome del "
+              "personaggio.\n\r",
               d);
     SEND_TO_Q("Password: ", d);
     echoOff(d);
     return false;
   }
-  strncpy(d->pwd, crypt(arg, d->character->player.name), 10);
-  *(d->pwd + 10) = '\0';
+  const std::optional<std::string> new_hash = password_hash(arg);
+  if (!new_hash) {
+    mudlog(LOG_SYSERR, "con_pwdget: password_hash fallito per %s",
+           d->character->player.name);
+    echoOn(d);
+    SEND_TO_Q("Errore interno nel calcolo della password, riprova.\n\r", d);
+    SEND_TO_Q("Password: ", d);
+    echoOff(d);
+    return false;
+  }
+  d->pwd = *new_hash;
   echoOn(d);
   SEND_TO_Q("Per favore, reinserisci la password: ", d);
   echoOff(d);
@@ -3201,7 +3349,7 @@ NANNY_FUNC(con_pwdget) {
 }
 NANNY_FUNC(con_pwdcnf) {
   oldarg(false);
-  if (strncmp((char *)crypt(arg, d->pwd), d->pwd, strlen(d->pwd))) {
+  if (!password_verify(arg, d->pwd)) {
     echoOn(d);
 
     SEND_TO_Q("Le password non coincidono.\n\r", d);
@@ -3403,8 +3551,7 @@ NANNY_FUNC(con_endhelpclass) {
   return false;
 }
 NANNY_FUNC(con_rnewd) {
-  mudlog(LOG_CONNECT, "Nome: %s Password: %s", d->character->player.name,
-         d->pwd);
+  mudlog(LOG_CONNECT, "Nome: %s nuovo personaggio", d->character->player.name);
   SEND_TO_Q(
       ParseAnsiColors(IS_SET(d->character->player.user_flags, USE_ANSI), motd),
       d);
@@ -3700,6 +3847,7 @@ NANNY_FUNC(con_delete_me) {
     free_char(d->character);
     d->character = nullptr;
     d->justCreated = false;
+    d->pwd.clear();
     if (d->AccountData.choosen == deleted_name) {
       d->AccountData.choosen.clear();
     }
@@ -3711,6 +3859,7 @@ NANNY_FUNC(con_delete_me) {
       toonList(d, "");
       SET_STATE(d, CON_ACCOUNT_TOON);
     } else {
+      account_reload_password(d->AccountData);
       Sql::update(d->AccountData);
       close_socket(d);
       return false;
@@ -3724,24 +3873,24 @@ NANNY_FUNC(con_delete_me) {
 
 NANNY_FUNC(con_pwdnew) {
   oldarg(false);
-  if (!*arg || strlen(arg) > 10 || strlen(arg) < 6) {
+  if (!password_length_ok(arg)) {
     echoOn(d);
-    SEND_TO_Q("Password non valida (deve essere di lunghezza compresa fra 6 e "
-              "10 caratteri).\n\r",
-              d);
+    SEND_TO_Q(kPasswordLengthMessage, d);
     SEND_TO_Q("Password: ", d);
     echoOff(d);
     return false;
   }
-  string salt(RandomWord());
-  salt.append(RandomWord());
-  {
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::shuffle(salt.begin(), salt.end(), gen);
+  const std::optional<std::string> new_hash = password_hash(arg);
+  if (!new_hash) {
+    mudlog(LOG_SYSERR, "con_pwdnew: password_hash fallito");
+    echoOn(d);
+    SEND_TO_Q("Errore interno nel calcolo della password, riprova.\n\r", d);
+    SEND_TO_Q("Password: ", d);
+    echoOff(d);
+    return false;
   }
-  strncpy(d->pwd, crypt(arg, salt.c_str()), 10);
-  *(d->pwd + 10) = '\0';
+  /* hash in attesa di conferma: con_pwdncnf lo scrive nel DB */
+  d->pwd = *new_hash;
   echoOn(d);
   SEND_TO_Q("Reinserisci la password: ", d);
   SET_STATE(d, CON_PWDNCNF);
@@ -3750,7 +3899,7 @@ NANNY_FUNC(con_pwdnew) {
 }
 NANNY_FUNC(con_pwdncnf) {
   oldarg(false);
-  if (strncmp(crypt(arg, d->pwd), d->pwd, strlen(d->pwd))) {
+  if (!password_verify(arg, d->pwd)) {
     echoOn(d);
     SEND_TO_Q("Password errata.\n\r", d);
     SEND_TO_Q("Reinserisci la password: ", d);
@@ -3759,9 +3908,34 @@ NANNY_FUNC(con_pwdncnf) {
     SET_STATE(d, CON_PWDNEW);
     return false;
   }
+  /* Scrittura mirata: il salvataggio del PG non scrive piu' la password. */
+  bool saved = false;
   if (d->AccountData.authorized) {
-    d->AccountData.password.assign(crypt(arg, d->pwd));
-    Sql::update(d->AccountData);
+    saved = account_set_password(d->AccountData.id, d->pwd);
+    if (saved) {
+      d->AccountData.password = d->pwd;
+    }
+    /* e' la password dell'account, non quella del PG */
+    d->pwd.clear();
+  } else {
+    const std::string toon_name =
+        (d->character && GET_NAME(d->character)) ? GET_NAME(d->character)
+                                                 : d->AccountData.choosen;
+    saved = toon_set_password(toon_name, d->pwd);
+  }
+  if (!saved) {
+    /* ternario fuori da mudlog (FORMAT non lo gestisce) */
+    const std::string who = d->AccountData.authorized ? d->AccountData.email
+                                                      : d->AccountData.choosen;
+    mudlog(LOG_SYSERR, "con_pwdncnf: cambio password non salvato (%s)",
+           who.c_str());
+    echoOn(d);
+    SEND_TO_Q("\n\rErrore durante il salvataggio della password, riprova piu' "
+              "tardi.\n\r",
+              d);
+    SEND_TO_Q(MENU, d);
+    SET_STATE(d, CON_SLCT);
+    return false;
   }
   echoOn(d);
 

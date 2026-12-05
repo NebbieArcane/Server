@@ -2948,20 +2948,25 @@ const char* special_user_flags[] = {
 	"PWP_MODE",
 	"ACHIE_SHOW",
 	"WARNINGS_OFF",
+	/* legacy: convertiti in combat_view al caricamento (combat_view.hpp) */
+	"COMBAT_COMPACT",
+	"COMBAT_NO_WSPELL",
+	"COMBAT_NO_MISS",
+	"ACCEPT_DISPEL",
 	"\n"
 };
 
 const char* immunity_names[] = {
 	"FIRE",
 	"COLD",
-	"ELECTRICITY",
-	"ENERGY",
-	"BLUNT",
-	"PIERCE",
-	"SLASH",
+	"LIGHTNING",
+	"FORCE",
+	"BLUDGEONING",
+	"PIERCING",
+	"SLASHING",
 	"ACID",
 	"POISON",
-	"DRAIN",
+	"NECROTIC",
 	"SLEEP",
 	"CHARM",
 	"HOLD",
@@ -2970,6 +2975,9 @@ const char* immunity_names[] = {
 	"+2",
 	"+3",
 	"+4",
+	"RADIANT",
+	"PSYCHIC",
+	"THUNDER",
 	"\n"
 };
 

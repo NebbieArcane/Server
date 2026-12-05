@@ -116,6 +116,9 @@ Bitvector for 'affected_by'*/
 	constexpr unsigned long IMM_PLUS2                                    =32768;
 	constexpr unsigned long IMM_PLUS3                                    =65536;
 	constexpr unsigned long IMM_PLUS4                                    =131072;
+	constexpr unsigned long IMM_RADIANT                                  =262144; /*sacred/light damage (D&D radiant)*/
+	constexpr unsigned long IMM_PSYCHIC                                  =524288; /*mental/psionic damage*/
+	constexpr unsigned long IMM_THUNDER                                  =1048576; /*sonic/shockwave damage*/
 // Flag type: E_ITEM2_FLAG -- start
 /*
 Bitvector for 'extra_flags2'*/
@@ -340,6 +343,10 @@ user flags*/
 	constexpr unsigned long PWP_MODE                                     =16384; /*show the exact amount of damage for each attack*/
 	constexpr unsigned long ACHIE_MODE                                   =32768; /*show the amount of each increased achievement*/
 	constexpr unsigned long WARNINGS_MODE_OFF                            =65536; /*show the amount of each increased achievement*/
+	constexpr unsigned long COMBAT_COMPACT                               =131072; /*LEGACY combattimento compatto: convertito in combat_view al caricamento*/
+	constexpr unsigned long COMBAT_NO_WEAPON_SPELL                       =262144; /*LEGACY nasconde inc. arma: convertito in combat_view al caricamento*/
+	constexpr unsigned long COMBAT_NO_MISS                               =524288; /*LEGACY nasconde mancati: convertito in combat_view al caricamento*/
+	constexpr unsigned long ACCEPT_DISPEL                                =1048576; /*allows other players to dispel magic on you below the PK threshold*/
 
 //Template for enum to unsigned byte
 

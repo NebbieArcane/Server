@@ -107,6 +107,22 @@ extern const char *special_user_flags[];
 
 extern const char *immunity_names[];
 
+/** Conta le voci di immunity_names (terminatore "\\n"). */
+[[nodiscard]] inline int immunity_flag_count() noexcept {
+	int n = 0;
+	while(immunity_names[n] != nullptr && *immunity_names[n] != '\n') {
+		++n;
+	}
+	return n;
+}
+
+[[nodiscard]] inline unsigned immunity_bit_at(int index) noexcept {
+	if(index < 0 || index >= 32) {
+		return 0U;
+	}
+	return 1U << index;
+}
+
 extern const char *apply_types[];
 
 extern const char *pc_class_types[];

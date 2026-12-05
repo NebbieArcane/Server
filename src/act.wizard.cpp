@@ -34,8 +34,11 @@
 #include <boost/lexical_cast.hpp>
 #include <charconv>
 #include <optional>
+#include <functional>
+#include <initializer_list>
 #include <string_view>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <unordered_map>
 /***************************  General include ************************************/
@@ -62,6 +65,7 @@
 #include "snew.hpp"
 #include "spell_parser.hpp"
 #include "comm.hpp"
+#include "editor_term.hpp"
 #include "magic.hpp"
 #include "modify.hpp"
 #include "multiclass.hpp"
@@ -78,8 +82,10 @@
 #include "spec_procs.hpp"
 #include "magicutils.hpp"
 #include "clan_symbol.hpp"
+#include "toon_rename.hpp"
 #include "spec_bank.hpp"
 #include "edit_pool.hpp"
+#include "edit_listino.hpp"
 #include "Sql.hpp"
 #include "odb/account-odb.hxx" // Header generato da ODB per le query
 #if USE_MYSQL
@@ -92,8 +98,10 @@
 #include "toon_nuke_blacklist.hpp"
 #include "spec_procs2.hpp"
 #include "obj_value.hpp"
+#include "password.hpp"
 #include "object_instance.hpp"
 #include "character_item_loss.hpp"
+#include "zone_slots.hpp"
 namespace Alarmud {
 
 char EasySummon = true;
@@ -699,70 +707,150 @@ ACTION_FUNC(do_legacyloadcheck) {
 }
 
 
-static bool legacy_patch_dat_password(const char* name, const char* crypted_pass) {
-	char szFileName[200];
-	sprintf(szFileName, "%s/%s.dat", PLAYERS_DIR, lower(name));
-	FILE* fl = fopen(szFileName, "r+b");
-	if(!fl) {
-		return false;
+namespace {
+
+/* Come one_argument (minuscolo, salta le parole di riempimento) ma senza
+ * buffer C: consuma la parola da rest. Solo per il nome del PG. */
+std::string passwd_next_argument(std::string_view& rest) {
+	for(;;) {
+		std::size_t begin = 0;
+		while(begin < rest.size() && std::isspace(static_cast<unsigned char>(rest[begin]))) {
+			++begin;
+		}
+		rest.remove_prefix(begin);
+		std::size_t len = 0;
+		while(len < rest.size() && static_cast<unsigned char>(rest[len]) > ' ') {
+			++len;
+		}
+		std::string word(rest.substr(0, len));
+		rest.remove_prefix(len);
+		for(char& c : word) {
+			c = static_cast<char>(LOWER(c));
+		}
+		if(word.empty() || !fill_word(word.c_str())) {
+			return word;
+		}
 	}
-	struct char_file_u st {};
-	if(fread(&st, sizeof(st), 1, fl) != 1) {
-		fclose(fl);
-		return false;
-	}
-	std::snprintf(st.pwd, sizeof(st.pwd), "%s", crypted_pass);
-	rewind(fl);
-	const bool ok = (fwrite(&st, sizeof(st), 1, fl) == 1);
-	fclose(fl);
-	return ok;
 }
 
-ACTION_FUNC(do_passwd) {
-	char name[30], npasswd[20], buf[256];
+/* Token successivo cosi' com'e' stato digitato (maiuscole/minuscole intatte). */
+std::string passwd_next_raw_token(std::string_view& rest) {
+	std::size_t begin = 0;
+	while(begin < rest.size() && std::isspace(static_cast<unsigned char>(rest[begin]))) {
+		++begin;
+	}
+	rest.remove_prefix(begin);
+	std::size_t len = 0;
+	while(len < rest.size() && static_cast<unsigned char>(rest[len]) > ' ') {
+		++len;
+	}
+	std::string word(rest.substr(0, len));
+	rest.remove_prefix(len);
+	return word;
+}
 
-	arg = one_argument(arg, name);
-	arg = one_argument(arg, npasswd);
+/* Il PG eventualmente connesso tiene l'hash nuovo nel descriptor. */
+void passwd_update_online_descriptors(const std::string& toon_name, const std::string& hash) {
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		struct char_data* who = d->original ? d->original : d->character;
+		if(who && GET_NAME(who) && !str_cmp(GET_NAME(who), toon_name.c_str())) {
+			d->pwd = hash;
+		}
+	}
+}
+
+/* Sessioni gia' loggate con l'account: evita che un Sql::update riscriva l'hash vecchio. */
+void passwd_update_account_descriptors(unsigned long long user_id, const std::string& hash) {
+	if(user_id == 0) {
+		return;
+	}
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		if(d->AccountData.id == user_id) {
+			d->AccountData.password = hash;
+		}
+	}
+}
+
+bool passwd_apply_toon(struct char_data* ch, const toon& pg, const std::string& name,
+					   const std::string& hash) {
+	if(!toon_set_password(pg.id, hash)) {
+		send_to_char("Errore durante l'aggiornamento del database.\n\r", ch);
+		mudlog(LOG_SYSERR, "do_passwd: toon_set_password failed for %s", name.c_str());
+		return false;
+	}
+	const std::string msg = "OK, password di " + name + " aggiornata nel database.\n\r";
+	send_to_char(msg.c_str(), ch);
+	mudlog(LOG_PLAYERS, "%s changed toon password for %s.", GET_NAME(ch), name.c_str());
+	passwd_update_online_descriptors(pg.name, hash);
+	return true;
+}
+
+} // namespace
+
+ACTION_FUNC(do_passwd) {
+	std::string_view rest(arg ? arg : "");
+	const std::string name = passwd_next_argument(rest);
+	/* La password resta cosi' come e' stata digitata (maiuscole comprese). */
+	const std::string npasswd = passwd_next_raw_token(rest);
 
 	// CMD_SAVE era per ghost su file; solo CMD_CHPWD e' supportato.
+	// Il .dat e' sola lettura: la password si cambia solo nel DB.
 	if(cmd == CMD_CHPWD) {
 
-		if(!*npasswd || strlen(npasswd) > 10 || strlen(npasswd) < 5) {
-			send_to_char("Password illegale (min 5, max 10 caratteri).\n\r", ch);
+		if(!password_length_ok(npasswd)) {
+			send_to_char(kPasswordLengthMessage, ch);
 			return;
 		}
 
 		try {
-			toonPtr pg = Sql::getOne<toon>(toonQuery::name == string(name));
+			toonPtr pg = Sql::getOne<toon>(toonQuery::name == name);
 
 			if(!pg || !pg->id) {
 				send_to_char("Non ho trovato quel personaggio nel database.\n\r", ch);
 				return;
 			}
 
-			const string new_crypted_pass = crypt(npasswd, pg->name.c_str());
-			pg->password = new_crypted_pass;
+			const std::optional<std::string> new_crypted_pass = password_hash(npasswd);
+			if(!new_crypted_pass) {
+				mudlog(LOG_SYSERR, "do_passwd: password_hash failed for %s", name.c_str());
+				send_to_char("Si e' verificato un errore generico.\n\r", ch);
+				return;
+			}
 
-			if(Sql::update(*pg)) {
-				sprintf(buf, "OK, password di %s aggiornata nel database.\n\r", name);
-				send_to_char(buf, ch);
-				mudlog(LOG_PLAYERS, "%s changed DB password for %s.", GET_NAME(ch),
-					   name);
-#if USE_MYSQL
-				if(!toon_is_migrated_by_name(name) &&
-				   legacy_patch_dat_password(name, new_crypted_pass.c_str())) {
-					send_to_char("Password allineata anche sul file .dat.\n\r", ch);
+			if(pg->owner_id != 0) {
+				const userPtr owner = Sql::getOne<user>(userQuery::id == pg->owner_id);
+				if(owner && owner->id) {
+					if(account_set_password(owner->id, *new_crypted_pass)) {
+						const std::string label =
+							!owner->nickname.empty() ? owner->nickname : owner->email;
+						std::string msg = "Password dell'account " + label;
+						if(!owner->email.empty() && owner->email != label) {
+							msg += " (" + owner->email + ")";
+						}
+						msg += " aggiornata: vale per tutti i suoi personaggi e per il portale.\n\r";
+						send_to_char(msg.c_str(), ch);
+						mudlog(LOG_PLAYERS,
+							   "%s changed account password for user id %llu via toon %s.",
+							   GET_NAME(ch),
+							   static_cast<unsigned long long>(owner->id), pg->name.c_str());
+						passwd_update_account_descriptors(owner->id, *new_crypted_pass);
+					}
+					else {
+						send_to_char("Errore durante l'aggiornamento del database.\n\r", ch);
+						mudlog(LOG_SYSERR, "do_passwd: account_set_password failed for user id %llu (toon %s)",
+							   static_cast<unsigned long long>(pg->owner_id), name.c_str());
+					}
+					return;
 				}
-#else
-				if(legacy_patch_dat_password(name, new_crypted_pass.c_str())) {
-					send_to_char("Password allineata anche sul file .dat.\n\r", ch);
-				}
-#endif
+				mudlog(LOG_SYSERR,
+					   "do_passwd: toon %s has owner_id %llu but no user row, fallback to toon password",
+					   pg->name.c_str(), static_cast<unsigned long long>(pg->owner_id));
+				send_to_char("L'account collegato al personaggio non esiste piu'. "
+							 "Aggiorno solo la password del personaggio.\n\r",
+							 ch);
 			}
-			else {
-				send_to_char("Errore durante l'aggiornamento del database.\n\r", ch);
-				mudlog(LOG_SYSERR, "do_passwd: Sql::update failed for %s", name);
-			}
+
+			passwd_apply_toon(ch, *pg, name, *new_crypted_pass);
 
 		}
 		catch(const odb::exception& e) {
@@ -1004,82 +1092,97 @@ ACTION_FUNC(do_zsave) {
 
 }
 
-ACTION_FUNC(do_zload) {
-	int zone;
-	FILE* fp;
+namespace {
 
-	if(IS_NPC(ch)) {
-		return;
+/**
+ * Legge l'indice della zona per zload/zclean e fa i controlli comuni.
+ * Restituisce l'indice valido o std::nullopt (il messaggio al dio e' gia'
+ * stato mandato).
+ */
+[[nodiscard]] std::optional<int> wiz_zone_arg(char_data* ch,
+											 const char* arg,
+											 std::string_view usage) {
+	const std::vector<int> nums =
+		parse_leading_ints(arg != nullptr ? arg : "", 1);
+	if(nums.empty() || nums.front() < 1) {
+		send_to_char(std::string(usage).c_str(), ch);
+		return std::nullopt;
 	}
-
-	/*
-	 *   read in parameters (room #s)
-	 */
-	zone = -1;
-	sscanf(arg, "%d", &zone);
-
-	if(zone < 1) {
-		send_to_char("Zload <zone_number>\n\r", ch);
-		return;
-	}
-
+	const int zone = nums.front();
 	if(zone > top_of_zone_table) {
-		send_to_char("Invalid zone number\r\n", ch);
-		return;
+		send_to_char(("Zona non valida: l'ultima e' la " +
+					  std::to_string(top_of_zone_table) + ".\r\n").c_str(), ch);
+		return std::nullopt;
 	}
-	/* make some permission checks */
-	if(GetMaxLevel(ch) < 56 && zone != GET_ZONE(ch)) {
-		send_to_char("Sorry, you are not authorized to load this zone.\n\r",
-					 ch);
-		return;
+	if(GetMaxLevel(ch) < CREATORE && zone != GET_ZONE(ch)) {
+		send_to_char("Non hai il permesso di agire su questa zona.\n\r", ch);
+		return std::nullopt;
 	}
-
-	fp = (FILE*) OpenZoneFile(ch, zone);
-
-	if(!fp) {
-		send_to_char("Couldn't open zone file..\n\r", ch);
-		return;
-	}
-
-	/* oh well, do some things with that zone */
-	CleanZone(zone);
-	LoadZoneFile(fp, zone);
-	fclose(fp);
-	renum_zone_table(zone);
-	zone_table[zone].start = 0;
-	reset_zone(zone);
-
-	send_to_char("Ok\r\n", ch);
+	return zone;
 }
 
-ACTION_FUNC(do_zclean) {
-	int zone = -1;
-	struct room_data* rp;
+} // namespace
 
+/**
+ * zload <zona>: ripulisce la zona e ne rifa' subito il reset completo,
+ * senza rileggere il file (le zone stanno tutte in myst.zon).
+ */
+ACTION_FUNC(do_zload) {
 	if(IS_NPC(ch)) {
 		return;
 	}
-
-	sscanf(arg, "%d", &zone);
-
-	if(zone < 1) {
-		send_to_char(
-			"Zclean <zone_number> (and don't even think about cleaning Void)\n\r",
-			ch);
+	const std::optional<int> zone =
+		wiz_zone_arg(ch, arg, "Zload <indice zona>\n\r");
+	if(!zone) {
 		return;
 	}
 
-	/* make some permission checks */
-	rp = real_roomp(ch->in_room);
-	if(GetMaxLevel(ch) < 56 && rp->zone != GET_ZONE(ch)) {
-		send_to_char("Sorry, you are not authorized to clean this zone.\n\r",
-					 ch);
+	CleanZone(*zone);
+	zone_table[*zone].start = 0;
+	reset_zone(*zone);
+
+	mudlog(LOG_CHECK, "zload of zone %d (%s) by %s.",
+		   zone_table[*zone].num, zone_table[*zone].name, GET_NAME(ch));
+	send_to_char("Ok, zona ripulita e ricaricata.\r\n", ch);
+}
+
+/** zclean <zona>: toglie mob e oggetti a terra dalla zona, senza reset. */
+ACTION_FUNC(do_zclean) {
+	if(IS_NPC(ch)) {
+		return;
+	}
+	const std::optional<int> zone = wiz_zone_arg(
+		ch, arg,
+		"Zclean <indice zona> (e non pensare nemmeno di ripulire il Void)\n\r");
+	if(!zone) {
 		return;
 	}
 
-	CleanZone(zone);
+	CleanZone(*zone);
 
 	send_to_char("4 3 2 1 0, Boom!\r\n", ch);
+}
+
+/**
+ * zreset <zona>: rifa' il reset della zona senza pulirla prima.
+ * Rinasce solo cio' che manca; i mob vivi non si duplicano.
+ * Se la zona non e' ancora partita, la inizializza.
+ */
+ACTION_FUNC(do_zreset) {
+	if(IS_NPC(ch)) {
+		return;
+	}
+	const std::optional<int> zone =
+		wiz_zone_arg(ch, arg, "Zreset <indice zona>\n\r");
+	if(!zone) {
+		return;
+	}
+
+	reset_zone(*zone);
+
+	mudlog(LOG_CHECK, "zreset of zone %d (%s) by %s.",
+		   zone_table[*zone].num, zone_table[*zone].name, GET_NAME(ch));
+	send_to_char("Ok, zona resettata: rinasce solo cio' che manca.\n\r", ch);
 }
 
 ACTION_FUNC(do_highfive) {
@@ -2010,7 +2113,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			"move[$c0014%d$c0005+$c0011%d$c0005]\n"
 			"regen hp/mana/move[$c0014%d$c0005+$c0011%d$c0005/"
 			"$c0014%d$c0005+$c0011%d$c0005/"
-			"$c0014%d$c0005+$c0011%d$c0005] migrated=%d\n"
+			"$c0014%d$c0005+$c0011%d$c0005] "
+			"spellfail[$c0014%d$c0005+$c0011%d$c0005] migrated=%d\n"
 			"$c0005Eq regen (APPLY): hp/mana/move[$c0014%d$c0005/"
 			"$c0014%d$c0005/$c0014%d$c0005] base ghit/gmana/gmove[$c0014%d$c0005/"
 			"$c0014%d$c0005/$c0014%d$c0005]",
@@ -2020,6 +2124,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			k->edit_pool.edit_hp_regen, k->edit_pool.overedit_hp_regen,
 			k->edit_pool.edit_mana_regen, k->edit_pool.overedit_mana_regen,
 			k->edit_pool.edit_move_regen, k->edit_pool.overedit_move_regen,
+			static_cast<int>(k->edit_spellfail),
+			static_cast<int>(k->overedit_spellfail),
 			static_cast<int>(k->edit_pool.migrated),
 			static_cast<int>(k->eq_regen.hit),
 			static_cast<int>(k->eq_regen.mana),
@@ -2263,6 +2369,33 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 		if(IS_NPC(k)) {
 			stat_send(ch, (boost::format("$c0005Start room: $c0014%ld\n\r")
 				% k->lStartRoom).str());
+			/* posto del reset di zona (riga M/C) che ha caricato il mob */
+			std::string slot("nessuno");
+			if(k->reset_serial != 0) {
+				const std::optional<zone_slots::SlotLocation> loc =
+					zone_slots::find(k->reset_serial);
+				const std::string serial = std::to_string(k->reset_serial);
+				if(loc && loc->zone >= 0) {
+					const zone_data& z = zone_table[loc->zone];
+					const std::string_view name = z.name != nullptr ? z.name : "?";
+					slot = "zona #" + std::to_string(z.num) + " (" + std::string(name) +
+						   ") comando " + std::to_string(loc->cmd) + ", serie " + serial;
+				}
+				else {
+					slot = "serie " + serial;
+				}
+				if(loc && loc->master != 0) {
+					slot += ", capo serie " + std::to_string(loc->master);
+				}
+				if(loc && loc->orphan) {
+					slot += ", orfano";
+				}
+				else if(loc && loc->max > 1) {
+					slot += ", punto di spawn " + std::to_string(loc->alive) + "/" +
+							std::to_string(loc->max);
+				}
+			}
+			stat_send(ch, "$c0005Posto reset: $c0014" + slot + "\n\r");
 		}
 
 		if(k->specials.affected_by) {
@@ -2301,10 +2434,18 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 				if(aff->type <= MAX_EXIST_SPELL) {
 					stat_format(ch, "$c0005Spell : '$c0014%s$c0005'",
 						spells[aff->type - 1]);
-					stat_format(ch,
-						" $c0005Modifies $c0014%s $c0005by "
-						"$c0015%d$c0005 points",
-						apply_types[aff->location], aff->modifier);
+					if(ApplyModifierBitNames(aff->location) != nullptr) {
+						stat_format(ch,
+							" $c0005Modifies $c0014%s$c0005: $c0015%s",
+							apply_types[aff->location],
+							FormatApplyModifierText(aff->location, aff->modifier));
+					}
+					else {
+						stat_format(ch,
+							" $c0005Modifies $c0014%s $c0005by "
+							"$c0015%d$c0005 points",
+							apply_types[aff->location], aff->modifier);
+					}
 
 					const std::string aff_bits =
 						(aff->location != APPLY_AFF2) ?
@@ -2336,7 +2477,7 @@ std::string stat_object_type_values(struct obj_data* j) {
 		break;
 	case ITEM_SCROLL:
 		out = (boost::format(
-			"$c0005Spells : $c0014%d$c0005, $c0014%d$c0005, $c0014%d$c0005, $c0014%d")
+			"$c0005Level: $c0014%d $c0005Spells : $c0014%d$c0005, $c0014%d$c0005, $c0014%d")
 			% j->obj_flags.value[0] % j->obj_flags.value[1]
 			% j->obj_flags.value[2] % j->obj_flags.value[3]).str();
 		break;
@@ -2377,32 +2518,37 @@ std::string stat_object_type_values(struct obj_data* j) {
 		break;
 	case ITEM_POTION:
 		out = (boost::format(
-			"$c0005Spells : $c0014%d$c0005, $c0014%d$c0005, $c0014%d$c0005, $c0014%d")
+			"$c0005Level: $c0014%d $c0005Spells : $c0014%d$c0005, $c0014%d$c0005, $c0014%d")
 			% j->obj_flags.value[0] % j->obj_flags.value[1]
 			% j->obj_flags.value[2] % j->obj_flags.value[3]).str();
 		break;
 	case ITEM_TRAP:
 		out = (boost::format(
-			"$c0005Eff type: $c0014%d$c0005, Dam type: $c0014%d$c0005, level: $c0014%d$c0005, charges: $c0014%d")
-			% j->obj_flags.value[0] % j->obj_flags.value[1]
+			"$c0005Eff type: $c0014%s$c0005, Dam type: $c0014%d$c0005, level: $c0014%d$c0005, charges: $c0014%d")
+			% FormatBitNamesFromMod(j->obj_flags.value[0],
+									ObjValueBitNames(ITEM_TRAP, 0))
+			% j->obj_flags.value[1]
 			% j->obj_flags.value[2] % j->obj_flags.value[3]).str();
 		break;
 	case ITEM_CONTAINER:
 		out = (boost::format(
-			"$c0005Max-contains : $c0014%d\n\r$c0005Locktype : $c0014%d\n\r$c0005Corpse : $c0014%s")
-			% j->obj_flags.value[0] % j->obj_flags.value[1]
+			"$c0005Max-contains : $c0014%d\n\r$c0005Locktype : $c0014%s\n\r$c0005Corpse : $c0014%s")
+			% j->obj_flags.value[0]
+			% FormatBitNamesFromMod(j->obj_flags.value[1],
+									ObjValueBitNames(ITEM_CONTAINER, 1))
 			% (j->obj_flags.value[3] ? "Yes" : "No")).str();
 		break;
 	case ITEM_DRINKCON:
 		out = (boost::format(
-			"$c0005Max-contains : $c0014%d\n\r$c0005Contains : $c0014%d\n\r$c0005Poisoned : $c0014%s"
+			"$c0005Max-contains : $c0014%d\n\r$c0005Contains : $c0014%d\n\r$c0005Flags : $c0014%s"
 			"\n\r$c0005Liquid : $c0014%s")
 			% j->obj_flags.value[0] % j->obj_flags.value[1]
-			% (j->obj_flags.value[3] ? "Yes" : "No")
+			% FormatBitNamesFromMod(j->obj_flags.value[3],
+									ObjValueBitNames(ITEM_DRINKCON, 3))
 			% stat_lookup_type(j->obj_flags.value[2], drinks)).str();
 		break;
 	case ITEM_NOTE:
-		out = (boost::format("$c0005Tounge : $c0014%d")
+		out = (boost::format("$c0005Tongue : $c0014%d")
 			% j->obj_flags.value[0]).str();
 		break;
 	case ITEM_KEY:
@@ -2599,10 +2745,22 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 	send_to_char("$c0005Can affect char :$c0014\n\r", ch);
 	for(int i = 0; i < MAX_OBJ_AFFECT; i++) {
 		if(j->affected[i].location) {
-			send_to_char((boost::format(
-				" $c0005Affects : $c0014%s $c0005By $c0014%d\n\r")
-				% stat_lookup_type(j->affected[i].location, apply_types)
-				% j->affected[i].modifier).str().c_str(), ch);
+			if(ApplyModifierBitNames(j->affected[i].location) != nullptr) {
+				send_to_char((boost::format(
+					" $c0005Affects : $c0014%s $c0005: $c0014%s\n\r")
+					% stat_lookup_type(j->affected[i].location, apply_types)
+					% FormatApplyModifierText(j->affected[i].location,
+											  j->affected[i].modifier))
+								 .str()
+								 .c_str(),
+							 ch);
+			}
+			else {
+				send_to_char((boost::format(
+					" $c0005Affects : $c0014%s $c0005By $c0014%d\n\r")
+					% stat_lookup_type(j->affected[i].location, apply_types)
+					% j->affected[i].modifier).str().c_str(), ch);
+			}
 		}
 	}
 
@@ -2637,24 +2795,35 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 	}
 	else {
 		edit = AnalyzeObjEdit(j);
+		if(!edit.has_edit && edit.listino_flags.empty()) {
+			return;
+		}
 		if(!edit.has_edit) {
+			send_to_char(edit.listino_flags.c_str(), ch);
 			return;
 		}
 	}
 
-	const int editMega = static_cast<int>(edit.diff.valore / 1000000L);
-	const int editFrac = static_cast<int>(
-		(edit.diff.valore - static_cast<long>(editMega) * 1000000L) / 10000L);
-	const int derentMega = static_cast<int>(edit.diff.derent / 1000000L);
-	const int derentFrac = static_cast<int>(
-		(edit.diff.derent - static_cast<long>(derentMega) * 1000000L) / 10000L);
+	{
+		std::ostringstream ev;
+		ev << "$c0005Edit value (assoluto): valore=$c0014" << edit.absolute.valore
+		   << "$c0005 derent (affitto)=$c0014" << edit.absolute.derent
+		   << "$c0005 rune derent (affitto)=$c0014" << edit.absolute.rune
+		   << "\n\r";
+		ev << "$c0005Vs prototipo: " << FormatListinoXpAmount(edit.diff.valore,
+															  edit.owner_classes);
+		if(edit.diff.derent != 0 || edit.diff.rune != 0) {
+			ev << ", affitto (derent): $c0014" << format_thousands(edit.diff.derent)
+			   << "$c0007 xp, $c0014" << edit.diff.rune << "$c0007 rune";
+		}
+		ev << "\n\r";
+		send_to_char(ev.str().c_str(), ch);
+	}
 
-	send_to_char((boost::format(
-		"$c0005Edit value (assoluto): valore=$c0014%ld$c0005 derent=$c0014%ld$c0005 rune=$c0014%d\n\r"
-		"$c0005Vs prototipo: $c0014%d,%d$c0005 MegaXP edit, $c0014%d$c0005 rune, "
-		"$c0014%d,%d$c0005 MegaXP derent\n\r")
-		% edit.absolute.valore % edit.absolute.derent % edit.absolute.rune
-		% editMega % editFrac % edit.diff.rune % derentMega % derentFrac).str().c_str(), ch);
+	/* Rune alternative del listino (xp oppure rune), distinte dalle rune derent. */
+	if(const std::string listino_alt = FormatListinoAlternativeLines(edit); !listino_alt.empty()) {
+		send_to_char(listino_alt.c_str(), ch);
+	}
 
 	{
 		char owner_line[256];
@@ -2685,6 +2854,9 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 	else {
 		send_to_char("$c0005Modifiche vs prototipo: $c0014nessuna differenza strutturale\n\r", ch);
 	}
+	if(!edit.listino_flags.empty()) {
+		send_to_char(edit.listino_flags.c_str(), ch);
+	}
 }
 
 } // namespace
@@ -2708,29 +2880,48 @@ ACTION_FUNC(do_stat) {
 		return;
 	}
 
-	if(boost::iequals(target_name, "room")) {
-		stat_room(ch);
-		return;
+	/* l'output di stat e' lungo: lo si raccoglie e lo si manda col
+	 * paginatore, cosi' in VT100 non scorre via dalla regione di scroll */
+	struct descriptor_data* const d = ch->desc;
+	std::string captured;
+	const bool capture = (d != nullptr && d->page_capture == nullptr);
+	if(capture) {
+		d->page_capture = &captured;
 	}
 
-	int count = 1;
-	struct char_data* k = get_char_vis_world(ch, target_name.c_str(), &count);
-	if(k) {
-		stat_character(ch, k, cmd);
-		return;
-	}
+	const auto run = [&]() {
+		if(boost::iequals(target_name, "room")) {
+			stat_room(ch);
+			return;
+		}
 
-	struct obj_data* tmpV =
-		(struct obj_data*)get_obj_in_list_vis(ch, target_name.c_str(), ch->carrying);
-	struct obj_data* tmpW =
-		(struct obj_data*)get_obj_vis_world(ch, target_name.c_str(), &count);
-	if(tmpV || tmpW) {
-		struct obj_data* j = tmpV ? tmpV : tmpW;
-		stat_object(ch, j);
-		return;
-	}
+		int count = 1;
+		struct char_data* k = get_char_vis_world(ch, target_name.c_str(), &count);
+		if(k) {
+			stat_character(ch, k, cmd);
+			return;
+		}
 
-	send_to_char("Nessun mobile od oggetto con quel nome nel mondo.\n\r", ch);
+		struct obj_data* tmpV =
+			(struct obj_data*)get_obj_in_list_vis(ch, target_name.c_str(), ch->carrying);
+		struct obj_data* tmpW =
+			(struct obj_data*)get_obj_vis_world(ch, target_name.c_str(), &count);
+		if(tmpV || tmpW) {
+			struct obj_data* j = tmpV ? tmpV : tmpW;
+			stat_object(ch, j);
+			return;
+		}
+
+		send_to_char("Nessun mobile od oggetto con quel nome nel mondo.\n\r", ch);
+	};
+	run();
+
+	if(capture) {
+		d->page_capture = nullptr;
+		if(!captured.empty()) {
+			page_string(d, captured.c_str(), true);
+		}
+	}
 }
 
 ACTION_FUNC(do_ooedit) {
@@ -5823,6 +6014,9 @@ void purge_one_room(int rnum, struct room_data* rp, int* range) {
 		return;
 	}
 
+	/* chi e' in redit qui va chiuso prima di finire nel Void, dove il menu
+	 * lavorerebbe sulla stanza 0. */
+	EditorReleaseRoom(rp);
 	while(rp->people) {
 		ch = rp->people;
 		send_to_char(
@@ -6728,6 +6922,8 @@ struct RefundRequest {
 	int type_flags = 0;
 	bool sql_direct = false;
 	bool auto_mode = false;
+	std::vector<int> picks;   /* death N / scrap N N ...: numeri dell'elenco */
+	bool pg_restore = false;  /* death N pg */
 };
 
 struct RefundAutoHit {
@@ -6746,6 +6942,43 @@ std::string refund_to_lower(std::string value) {
 				   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	return value;
 }
+
+std::vector<std::string> refund_history_aliases(const std::string& name_lower) {
+	std::vector<std::string> out;
+	out.push_back(name_lower);
+	for(const std::string& old : toon_previous_names_lower(name_lower)) {
+		const std::string low = refund_to_lower(old);
+		if(std::find(out.begin(), out.end(), low) == out.end()) {
+			out.push_back(low);
+		}
+	}
+	return out;
+}
+
+std::string refund_canonical_name(const std::string& name) {
+	std::string s = refund_to_lower(name);
+	if(!s.empty()) {
+		s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+	}
+	return s;
+}
+
+void refund_fix_extracted_aliases(const fs::path& dest, const std::string& name_lower, bool fix_dat,
+								  bool fix_rent) {
+	const std::string canon = refund_canonical_name(name_lower);
+	for(const std::string& alias : refund_history_aliases(name_lower)) {
+		if(alias == name_lower) {
+			continue;
+		}
+		if(fix_dat) {
+			toon_fix_player_dat_file(dest.string().c_str(), alias.c_str(), canon.c_str());
+		}
+		if(fix_rent) {
+			toon_fix_rent_file(dest.string().c_str(), alias.c_str(), canon.c_str());
+		}
+	}
+}
+
 
 void refund_time_hour_range(int time_flag, int& start_hour, int& end_hour) {
 	if(IS_SET(time_flag, REFUND_MORNING)) {
@@ -6859,14 +7092,26 @@ std::string refund_shell_quote(const fs::path& path) {
 void refund_send_usage(struct char_data* ch) {
 	send_to_char("Hai dimenticato qualcosa!\n\r", ch);
 	send_to_char("La sintassi corretta e':\n\r", ch);
-	send_to_char("$c0015refund nome_pg data($c0009aaaammgg$c0015) orario($c0009m$c0015/$c0009p$c0015/$c0009s$c0015) "
-				 "$c0009all$c0015/$c0009eq$c0015/$c0009pg$c0015/$c0009achie$c0007\n\r",
+	send_to_char("$c0015refund nome_pg $c0009death$c0007"
+				 "  elenco numerato delle ultime morti (1 = la piu' recente)\n\r",
 				 ch);
-	send_to_char("$c0015refund nome_pg $c0009death$c0015/$c0009rent$c0015/$c0009scrap$c0007"
-				 " (solo SQL, ultimo snapshot per causa)\n\r",
+	send_to_char("$c0015refund nome_pg $c0009death$c0015 N [$c0009pg$c0015]$c0007"
+				 "  oggetti mancanti della morte N; con $c0009pg$c0007 anche XP, livelli"
+				 " e rune (solo pg offline)\n\r",
+				 ch);
+	send_to_char("$c0015refund nome_pg $c0009rent$c0007"
+				 "  oggetti mancanti dell'ultimo rent scaduto\n\r",
+				 ch);
+	send_to_char("$c0015refund nome_pg $c0009scrap$c0015 [N N ...]$c0007"
+				 "  senza numeri elenco degli oggetti rotti negli ultimi 30 giorni,"
+				 " con i numeri rida' quegli oggetti\n\r",
+				 ch);
+	send_to_char("$c0015refund nome_pg data($c0009aaaammgg$c0015) orario($c0009m$c0015/$c0009p$c0015/$c0009s$c0015) "
+				 "$c0009all$c0015/$c0009eq$c0015/$c0009pg$c0015/$c0009achie$c0007"
+				 " (da backup, solo pg offline)\n\r",
 				 ch);
 	send_to_char("$c0015refund nome_pg $c0009auto$c0015 [$c0009eq$c0015]"
-				 " (ultimo rent vestito: eq+pg+.aux; $c0009eq$c0015 = solo inventario)\n\r",
+				 " (ultimo rent vestito: eq+pg+.aux; $c0009eq$c0015 = solo inventario; solo pg offline)\n\r",
 				 ch);
 }
 
@@ -6894,6 +7139,7 @@ bool refund_parse_request(const char* arg, struct char_data* ch, RefundRequest& 
 
 	arg = one_argument(arg, name);
 	arg = one_argument(arg, second);
+	const std::string after_second = arg != nullptr ? arg : "";
 	arg = one_argument(arg, third);
 	only_argument(arg, fourth);
 
@@ -6911,7 +7157,36 @@ bool refund_parse_request(const char* arg, struct char_data* ch, RefundRequest& 
 		request.sql_cause = sql_cause;
 		request.name = name;
 		request.name_lower = refund_to_lower(request.name);
-		mudlog(LOG_PLAYERS, "do_refund: direct SQL mode cause=%s", request.sql_cause.c_str());
+		/* Resto della riga: numeri dell'elenco e, per death, "pg". */
+		std::istringstream rest(after_second);
+		std::string token;
+		while(rest >> token) {
+			if(!str_cmp(token.c_str(), "pg")) {
+				request.pg_restore = true;
+				continue;
+			}
+			if(token.size() <= 4 &&
+			   std::all_of(token.begin(), token.end(),
+						   [](unsigned char c) { return std::isdigit(c) != 0; })) {
+				request.picks.push_back(std::stoi(token));
+				continue;
+			}
+			send_to_char(("Argomento non valido: $c0009" + token + "$c0007\n\r").c_str(), ch);
+			refund_send_usage(ch);
+			return false;
+		}
+		const bool is_death = request.sql_cause == "DEATH";
+		const bool is_scrap = request.sql_cause == "SCRAP";
+		if((!is_death && request.pg_restore) || (is_death && request.picks.size() > 1) ||
+		   (is_death && request.pg_restore && request.picks.empty()) ||
+		   (!is_death && !is_scrap && !request.picks.empty())) {
+			refund_send_usage(ch);
+			mudlog(LOG_PLAYERS, "do_refund: invalid arguments for cause %s: %s",
+				   request.sql_cause.c_str(), after_second.c_str());
+			return false;
+		}
+		mudlog(LOG_PLAYERS, "do_refund: direct SQL mode cause=%s picks=%zu pg=%d",
+			   request.sql_cause.c_str(), request.picks.size(), request.pg_restore ? 1 : 0);
 		return true;
 	}
 
@@ -7014,6 +7289,383 @@ bool refund_verify_toon_exists(struct char_data* ch, const std::string& name) {
 		return false;
 	}
 	return true;
+}
+
+/* Dove si trova il pg del refund: decide DB diretto, caricamento in gioco o rifiuto. */
+enum class RefundPresence {
+	Offline,     /* non collegato: si scrive nel DB */
+	InGame,      /* in gioco (anche linkdead): oggetti direttamente in inventario */
+	Polymorphed, /* in gioco ma polimorfato: niente refund finche' non torna normale */
+	AtMenu       /* collegato ma non in gioco (menu): oggetti nel DB, pg/backup no */
+};
+
+RefundPresence refund_presence(const std::string& name, struct char_data*& pc_out) {
+	pc_out = nullptr;
+	const auto same_name = [&name](const struct char_data* c) {
+		return c != nullptr && !IS_NPC(c) && GET_NAME(c) != nullptr &&
+			   !str_cmp(GET_NAME(c), name.c_str());
+	};
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		if(same_name(d->original)) {
+			pc_out = d->original;
+			return RefundPresence::Polymorphed;
+		}
+	}
+	for(struct char_data* i = character_list; i != nullptr; i = i->next) {
+		if(same_name(i)) {
+			pc_out = i;
+			return RefundPresence::InGame;
+		}
+	}
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		if(same_name(d->character)) {
+			return RefundPresence::AtMenu;
+		}
+	}
+	return RefundPresence::Offline;
+}
+
+void refund_send_must_quit(struct char_data* ch, const char* what) {
+	send_to_char(("$c0009Il pg e' connesso:$c0007 " + std::string(what) +
+				  ", fallo uscire prima (quit o rent) e riprova.\n\r")
+					 .c_str(),
+				 ch);
+}
+
+std::string refund_format_time(long long epoch) {
+	if(epoch <= 0) {
+		return "-";
+	}
+	const std::time_t when = static_cast<std::time_t>(epoch);
+	std::tm local {};
+	localtime_r(&when, &local);
+	std::ostringstream out;
+	out << std::put_time(&local, "%d/%m/%Y %H:%M:%S");
+	return out.str();
+}
+
+/* "classe=livello;..." -> classe -> livello. */
+std::map<int, int> refund_parse_levels(const std::string& text) {
+	std::map<int, int> out;
+	std::istringstream in(text);
+	std::string item;
+	while(std::getline(in, item, ';')) {
+		const std::size_t eq = item.find('=');
+		if(eq == std::string::npos || eq == 0) {
+			continue;
+		}
+		const int cls = std::atoi(item.substr(0, eq).c_str());
+		if(cls >= 0 && cls < MAX_CLASS) {
+			out[cls] = std::atoi(item.c_str() + eq + 1);
+		}
+	}
+	return out;
+}
+
+std::string refund_levels_label(const std::string& before, const std::string& after) {
+	const std::map<int, int> lv_before = refund_parse_levels(before);
+	const std::map<int, int> lv_after = refund_parse_levels(after);
+	std::ostringstream out;
+	bool first = true;
+	for(const auto& [cls, lvl] : lv_before) {
+		out << (first ? "" : ", ") << pc_class_types[cls] << ' ' << lvl;
+		first = false;
+		const auto a = lv_after.find(cls);
+		if(!after.empty() && a != lv_after.end() && a->second != lvl) {
+			out << "->$c0009" << a->second << "$c0007";
+		}
+	}
+	return out.str();
+}
+
+/* Oggetti da non ridare di solito: attrezzi che si consumano lavorando e pepite. */
+constexpr std::array<int, 4> kRefundScrapSkipVnums = {
+	4240,  /* piccone */
+	3006,  /* pala */
+	19500, /* pepita di rame */
+	19501  /* pepita di piombo */
+};
+
+/* Pozioni, pergamene, cibo, bevande, luci e la lista sopra: asterisco nell'elenco. */
+bool refund_scrap_not_recommended(int vnum, std::unordered_map<int, bool>& cache) {
+	if(std::find(kRefundScrapSkipVnums.begin(), kRefundScrapSkipVnums.end(), vnum) !=
+	   kRefundScrapSkipVnums.end()) {
+		return true;
+	}
+	if(const auto cached = cache.find(vnum); cached != cache.end()) {
+		return cached->second;
+	}
+	int type = ITEM_NONE;
+	const int rnum = real_object(vnum);
+	if(rnum >= 0 && rnum < top_of_objt) {
+		if(obj_index[rnum].data != nullptr) {
+			type = ITEM_TYPE(static_cast<const struct obj_data*>(obj_index[rnum].data));
+		}
+		else if(struct obj_data* proto = read_object(rnum, REAL)) {
+			type = ITEM_TYPE(proto);
+			extract_obj(proto);
+		}
+	}
+	const bool skip = type == ITEM_POTION || type == ITEM_SCROLL || type == ITEM_FOOD ||
+					  type == ITEM_DRINKCON || type == ITEM_LIGHT;
+	cache[vnum] = skip;
+	return skip;
+}
+
+void refund_page(struct char_data* ch, const std::string& text) {
+	if(ch->desc != nullptr) {
+		page_string(ch->desc, text.c_str(), true);
+	}
+	else {
+		send_to_char(text.c_str(), ch);
+	}
+}
+
+void refund_show_death_list(struct char_data* ch, const std::string& name,
+							const std::vector<RefundDeathEvent>& events) {
+	if(events.empty()) {
+		send_to_char(("Nessuna morte in archivio per $c0015" + name + "$c0007.\n\r").c_str(), ch);
+		return;
+	}
+	std::ostringstream out;
+	out << "$c0015Morti di " << name << "$c0007 (ultime " << REFUND_DEATH_KEEP
+		<< ", 1 = la piu' recente):\n\r";
+	for(std::size_t i = 0; i < events.size(); ++i) {
+		const RefundDeathEvent& ev = events[i];
+		out << "$c0011" << std::setw(2) << (i + 1) << "$c0007) " << refund_format_time(ev.epoch);
+		if(ev.history_id != 0) {
+			out << "  ucciso da $c0009" << (ev.killer.empty() ? "?" : ev.killer)
+				<< "$c0007  stanza " << ev.room;
+		}
+		out << "  oggetti da ridare $c0011" << ev.item_count << "$c0007\n\r";
+		if(ev.history_id == 0) {
+			out << "     (nessuna fotografia del pg: solo oggetti)\n\r";
+			continue;
+		}
+		out << "     XP " << format_thousands(ev.exp_before);
+		if(ev.exp_after >= 0) {
+			out << " -> $c0009" << format_thousands(ev.exp_after) << "$c0007";
+		}
+		out << "  rune " << ev.runes_before;
+		if(ev.runes_after >= 0 && ev.runes_after != ev.runes_before) {
+			out << " -> $c0009" << ev.runes_after << "$c0007";
+		}
+		out << "  livelli " << refund_levels_label(ev.levels_before, ev.levels_after);
+		if(ev.pg_restored) {
+			out << "  $c0010[pg gia' ridato]$c0007";
+		}
+		out << "\n\r";
+	}
+	out << "Usa $c0009refund " << name << " death N$c0007 per gli oggetti, $c0009refund " << name
+		<< " death N pg$c0007 anche per XP, livelli e rune.\n\r";
+	refund_page(ch, out.str());
+}
+
+void refund_show_scrap_list(struct char_data* ch, const std::string& name,
+							const std::vector<RefundScrapEntry>& entries) {
+	if(entries.empty()) {
+		send_to_char(("Nessun oggetto rotto negli ultimi " + std::to_string(REFUND_SCRAP_DAYS) +
+					  " giorni per $c0015" + name + "$c0007.\n\r")
+						 .c_str(),
+					 ch);
+		return;
+	}
+	std::unordered_map<int, bool> skip_cache;
+	std::ostringstream out;
+	out << "$c0015Oggetti rotti di " << name << "$c0007 negli ultimi " << REFUND_SCRAP_DAYS
+		<< " giorni (1 = il piu' recente, $c0009*$c0007 = refund sconsigliato):\n\r";
+	for(std::size_t i = 0; i < entries.size(); ++i) {
+		const RefundScrapEntry& e = entries[i];
+		const bool skip = refund_scrap_not_recommended(e.vnum, skip_cache);
+		out << (skip ? "$c0009*$c0007" : " ") << "$c0011" << std::setw(3) << (i + 1) << "$c0007) "
+			<< refund_format_time(e.epoch) << "  [" << std::setw(5) << e.vnum << "] "
+			<< (e.short_desc.empty() ? "?" : e.short_desc) << "$c0007"
+			<< (e.worn ? "  $c0014(indossato)$c0007" : "") << "\n\r";
+	}
+	out << "Usa $c0009refund " << name << " scrap N [N ...]$c0007 per ridare gli oggetti scelti.\n\r";
+	refund_page(ch, out.str());
+}
+
+int refund_count_objs(const struct obj_data* obj) {
+	int count = 0;
+	for(; obj != nullptr; obj = obj->next_content) {
+		count += 1 + refund_count_objs(obj->contains);
+	}
+	return count;
+}
+
+/* Riattiva le righe e, col pg in gioco, gli mette gli oggetti in inventario.
+ * Ritorna gli oggetti ridati, -1 = errore. */
+long refund_apply_items(struct char_data* ch, const std::string& name, RefundRestoreSpec spec,
+						struct char_data* victim, const std::string& label) {
+	spec.online = (victim != nullptr);
+	if(victim != nullptr) {
+		/* Il DB deve rispecchiare quello che ha addosso adesso: il merge confronta li'. */
+		do_save(victim, "", 0);
+	}
+	long restored = 0;
+	std::vector<inventory_mysql_row> rows;
+	if(!refund_restore_selection_mysql(name.c_str(), spec, restored, rows)) {
+		send_to_char(("Refund " + label + " fallito: vedi log.\n\r").c_str(), ch);
+		mudlog(LOG_PLAYERS, "do_refund: %s refund failed for %s (cause=%s)", label.c_str(),
+			   name.c_str(), spec.cause.c_str());
+		return -1;
+	}
+	if(restored == 0) {
+		send_to_char(("Refund " + label + ": niente da ridare, il pg ha gia' tutto.\n\r").c_str(),
+					 ch);
+		return 0;
+	}
+	std::ostringstream msg;
+	if(victim != nullptr) {
+		const int before = refund_count_objs(victim->carrying);
+		obj_store_to_char_by_parent(victim, rows, nullptr);
+		const int given = refund_count_objs(victim->carrying) - before;
+		do_save(victim, "", 0);
+		msg << "Refund " << label << ": $c0011" << given << "$c0007 oggetti messi nell'inventario di $c0015"
+			<< name << "$c0007 (in gioco)";
+		if(given < restored) {
+			msg << ", $c0009" << (restored - given) << " non creati$c0007 (vedi log)";
+		}
+		msg << ".\n\r";
+		send_to_char("$c0011Gli dei ti hanno restituito alcuni oggetti: controlla l'inventario.$c0007\n\r",
+					 victim);
+	}
+	else {
+		msg << "Refund " << label << ": $c0011" << restored << "$c0007 oggetti ripristinati nel DB di $c0015"
+			<< name << "$c0007.\n\r";
+	}
+	send_to_char(msg.str().c_str(), ch);
+	mudlog(LOG_PLAYERS, "do_refund: %s refunded %ld %s items to %s (%s)", GET_NAME(ch), restored,
+		   spec.cause.c_str(), name.c_str(), victim != nullptr ? "online" : "offline");
+	return restored;
+}
+
+void refund_sql_death(struct char_data* ch, const RefundRequest& request, RefundPresence presence,
+					  struct char_data* victim) {
+	std::vector<RefundDeathEvent> events;
+	if(!refund_list_death_events_mysql(request.name.c_str(), events)) {
+		send_to_char("Errore nel leggere lo storico delle morti: vedi log.\n\r", ch);
+		return;
+	}
+	if(request.picks.empty()) {
+		refund_show_death_list(ch, request.name, events);
+		return;
+	}
+	const int number = request.picks.front();
+	if(number < 1 || static_cast<std::size_t>(number) > events.size()) {
+		send_to_char(("Morte numero " + std::to_string(number) + " inesistente: usa $c0009refund " +
+					  request.name + " death$c0007 per l'elenco.\n\r")
+						 .c_str(),
+					 ch);
+		return;
+	}
+	const RefundDeathEvent& ev = events[static_cast<std::size_t>(number - 1)];
+	if(request.pg_restore) {
+		if(presence != RefundPresence::Offline) {
+			refund_send_must_quit(ch, "XP, livelli e rune si ridanno solo col pg offline");
+			return;
+		}
+		if(ev.history_id == 0) {
+			send_to_char(("Per la morte " + std::to_string(number) +
+						  " non c'e' la fotografia del pg: posso ridare solo gli oggetti.\n\r")
+							 .c_str(),
+						 ch);
+			return;
+		}
+	}
+	const std::string label = "morte " + std::to_string(number) + " (" + refund_format_time(ev.epoch) + ")";
+	if(ev.item_count > 0 && !ev.from_time.empty()) {
+		RefundRestoreSpec spec;
+		spec.cause = "DEATH";
+		spec.from_time = ev.from_time;
+		spec.to_time = ev.to_time;
+		spec.merge = true;
+		refund_apply_items(ch, request.name, spec,
+						   presence == RefundPresence::InGame ? victim : nullptr, label);
+	}
+	else {
+		send_to_char(("Refund " + label + ": nessun oggetto da ridare.\n\r").c_str(), ch);
+	}
+	if(request.pg_restore) {
+		std::string result;
+		if(refund_restore_death_pg_mysql(request.name.c_str(), ev.history_id, GET_NAME(ch), result)) {
+			send_to_char(("Pg ridato com'era prima della " + label + ": " + result + "\n\r").c_str(),
+						 ch);
+		}
+		else {
+			send_to_char(("Pg non ridato: " + (result.empty() ? std::string("vedi log.") : result) +
+						  "\n\r")
+							 .c_str(),
+						 ch);
+		}
+	}
+}
+
+void refund_sql_scrap(struct char_data* ch, const RefundRequest& request, RefundPresence presence,
+					  struct char_data* victim) {
+	std::vector<RefundScrapEntry> entries;
+	if(!refund_list_scrap_mysql(request.name.c_str(), entries)) {
+		send_to_char("Errore nel leggere gli oggetti rotti: vedi log.\n\r", ch);
+		return;
+	}
+	if(request.picks.empty()) {
+		refund_show_scrap_list(ch, request.name, entries);
+		return;
+	}
+	RefundRestoreSpec spec;
+	spec.cause = "SCRAP";
+	for(const int number : request.picks) {
+		if(number < 1 || static_cast<std::size_t>(number) > entries.size()) {
+			send_to_char(("Numero " + std::to_string(number) + " non in elenco: usa $c0009refund " +
+						  request.name + " scrap$c0007 per vederlo.\n\r")
+							 .c_str(),
+						 ch);
+			return;
+		}
+		const unsigned long long id = entries[static_cast<std::size_t>(number - 1)].id;
+		if(std::find(spec.ids.begin(), spec.ids.end(), id) == spec.ids.end()) {
+			spec.ids.push_back(id);
+		}
+	}
+	refund_apply_items(ch, request.name, spec,
+					   presence == RefundPresence::InGame ? victim : nullptr, "scrap");
+}
+
+void refund_sql_rent(struct char_data* ch, const RefundRequest& request, RefundPresence presence,
+					 struct char_data* victim) {
+	RefundRestoreSpec spec;
+	spec.cause = "RENT_EXPIRED";
+	spec.merge = true;
+	int count = 0;
+	if(!refund_latest_rent_event_mysql(request.name.c_str(), spec.from_time, spec.to_time, count)) {
+		send_to_char(("Nessun rent scaduto da ridare per $c0015" + request.name + "$c0007.\n\r").c_str(),
+					 ch);
+		return;
+	}
+	refund_apply_items(ch, request.name, spec,
+					   presence == RefundPresence::InGame ? victim : nullptr,
+					   "rent scaduto (" + std::to_string(count) + " righe)");
+}
+
+/* refund nome death|rent|scrap [...]: solo SQL, niente backup. */
+void refund_handle_sql(struct char_data* ch, const RefundRequest& request) {
+	struct char_data* victim = nullptr;
+	const RefundPresence presence = refund_presence(request.name, victim);
+	if(presence == RefundPresence::Polymorphed) {
+		send_to_char("$c0009Il pg e' polimorfato:$c0007 aspetta che torni normale e riprova.\n\r",
+					 ch);
+		return;
+	}
+	if(request.sql_cause == "DEATH") {
+		refund_sql_death(ch, request, presence, victim);
+	}
+	else if(request.sql_cause == "SCRAP") {
+		refund_sql_scrap(ch, request, presence, victim);
+	}
+	else {
+		refund_sql_rent(ch, request, presence, victim);
+	}
 }
 
 /* Backup reali: {pg|rent}YYYYMMDD.HHMM.zip (HHMM = orario del dump).
@@ -7120,18 +7772,22 @@ std::optional<fs::path> refund_find_backup_zip(const char* kind, const RefundReq
 
 void refund_collect_rent_members(const RefundRequest& request, std::vector<std::string>& members) {
 	// I backup usano nomi membro tipo ./lib/rent/nome (vedi tar tzf sullo zip).
-	const std::string base = "./lib/rent/" + request.name_lower;
-	if(refund_wants_eq(request.type_flags)) {
-		members.push_back(base);
-	}
-	if(refund_wants_achie(request.type_flags)) {
-		members.push_back(base + ".aux");
+	for(const std::string& alias : refund_history_aliases(request.name_lower)) {
+		const std::string base = "./lib/rent/" + alias;
+		if(refund_wants_eq(request.type_flags)) {
+			members.push_back(base);
+		}
+		if(refund_wants_achie(request.type_flags)) {
+			members.push_back(base + ".aux");
+		}
 	}
 }
 
 void refund_collect_pg_members(const RefundRequest& request, std::vector<std::string>& members) {
 	if(refund_wants_pg(request.type_flags)) {
-		members.push_back("./lib/players/" + request.name_lower + ".dat");
+		for(const std::string& alias : refund_history_aliases(request.name_lower)) {
+			members.push_back("./lib/players/" + alias + ".dat");
+		}
 	}
 }
 
@@ -7515,9 +8171,68 @@ bool refund_try_extract_lib_member(const fs::path& archive, const std::string& u
 	return try_cmd(cmd);
 }
 
+bool refund_try_extract_lib_member_aliased(const fs::path& archive, const std::string& prefix,
+										   const std::string& suffix, const std::string& name_lower,
+										   const fs::path& dest, bool fix_dat, bool fix_rent) {
+	for(const std::string& alias : refund_history_aliases(name_lower)) {
+		if(refund_try_extract_lib_member(archive, prefix + alias + suffix, dest)) {
+			if(alias != name_lower) {
+				mudlog(LOG_PLAYERS, "do_refund: extracted historical name %s as %s", alias.c_str(),
+					   name_lower.c_str());
+			}
+			refund_fix_extracted_aliases(dest, name_lower, fix_dat, fix_rent);
+			return true;
+		}
+	}
+	return false;
+}
+
 bool refund_try_extract_rent_member(const fs::path& archive, const std::string& name_lower,
 									const fs::path& dest) {
-	return refund_try_extract_lib_member(archive, "rent/" + name_lower, dest);
+	std::string stem = name_lower;
+	std::string suffix;
+	const std::string aux = ".aux";
+	const bool is_aux =
+		stem.size() > aux.size() && stem.compare(stem.size() - aux.size(), aux.size(), aux) == 0;
+	if(is_aux) {
+		stem = stem.substr(0, stem.size() - aux.size());
+		suffix = aux;
+	}
+	return refund_try_extract_lib_member_aliased(archive, "rent/", suffix, stem, dest, false,
+												 !is_aux);
+}
+
+bool refund_promote_extracted(const fs::path& wanted, const std::string& name_lower,
+							  const std::function<fs::path(const std::string&)>& path_for, bool fix_dat,
+							  bool fix_rent) {
+	const auto aliases = refund_history_aliases(name_lower);
+	if(!refund_file_nonempty(wanted)) {
+		for(const std::string& alias : aliases) {
+			if(alias == name_lower) {
+				continue;
+			}
+			const fs::path src = path_for(alias);
+			std::error_code ec;
+			if(!refund_file_nonempty(src)) {
+				continue;
+			}
+			fs::create_directories(wanted.parent_path(), ec);
+			fs::rename(src, wanted, ec);
+			if(ec) {
+				mudlog(LOG_SYSERR, "do_refund: cannot move historical %s -> %s: %s",
+					   src.string().c_str(), wanted.string().c_str(), ec.message().c_str());
+				return false;
+			}
+			mudlog(LOG_PLAYERS, "do_refund: moved historical extract %s -> %s",
+				   src.string().c_str(), wanted.string().c_str());
+			break;
+		}
+	}
+	if(refund_file_nonempty(wanted)) {
+		refund_fix_extracted_aliases(wanted, name_lower, fix_dat, fix_rent);
+		return true;
+	}
+	return false;
 }
 
 std::optional<fs::path> refund_matching_pg_zip(const fs::path& rent_zip) {
@@ -7586,7 +8301,18 @@ std::optional<RefundAutoHit> refund_find_auto_equip(const RefundRequest& request
 													const fs::path& temp_dir) {
 	const fs::path extract_path = temp_dir / "lib" / "rent" / request.name_lower;
 
-	if(const RefundLastDressedRow* row = refund_lookup_last_dressed(request.name_lower)) {
+	const RefundLastDressedRow* row = refund_lookup_last_dressed(request.name_lower);
+	if(!row) {
+		for(const std::string& alias : refund_history_aliases(request.name_lower)) {
+			row = refund_lookup_last_dressed(alias);
+			if(row) {
+				mudlog(LOG_PLAYERS, "do_refund: auto index via history %s -> %s", alias.c_str(),
+					   row->zip_name);
+				break;
+			}
+		}
+	}
+	if(row) {
 		const fs::path zip = fs::path(BACKUP_DIR) / row->zip_name;
 		mudlog(LOG_PLAYERS, "do_refund: auto index %s -> %s", request.name_lower.c_str(),
 			   row->zip_name);
@@ -7689,8 +8415,8 @@ bool refund_apply_auto_equip(struct char_data* ch, const RefundRequest& request,
 			const fs::path pg_tmp =
 				hit.extracted_rent.parent_path().parent_path() / "players" /
 				(request.name_lower + ".dat");
-			if(!refund_try_extract_lib_member(*pg_zip, "players/" + request.name_lower + ".dat",
-											 pg_tmp)) {
+			if(!refund_try_extract_lib_member_aliased(*pg_zip, "players/", ".dat",
+												  request.name_lower, pg_tmp, true, false)) {
 				send_to_char("Ho il zip pg ma non il .dat del personaggio.\n\r", ch);
 				mudlog(LOG_PLAYERS, "do_refund: auto no .dat in %s",
 					   pg_zip->filename().string().c_str());
@@ -7746,7 +8472,9 @@ bool refund_apply_auto_equip(struct char_data* ch, const RefundRequest& request,
 } // namespace
 
 // sintassi: refund nome_pg data(aaaammgg) orario(m/p/s) all/eq/pg/achie
-//           refund nome_pg death/rent/scrap
+//           refund nome_pg death [N [pg]]
+//           refund nome_pg rent
+//           refund nome_pg scrap [N N ...]
 //           refund nome_pg auto [eq|all]
 ACTION_FUNC(do_refund) {
 	if(ch == nullptr || cmd == 0) {
@@ -7763,22 +8491,20 @@ ACTION_FUNC(do_refund) {
 	}
 
 	if(request.sql_direct) {
-		std::string matched_cause;
-		if(refund_restore_inventory_by_cause_mysql(request.name.c_str(), request.sql_cause.c_str(),
-												   &matched_cause)) {
-			mudlog(LOG_PLAYERS, "do_refund: direct SQL restore OK for %s (cause=%s)",
-				   request.name.c_str(), matched_cause.c_str());
-			std::string msg = "Refund SQL inventario (";
-			msg += matched_cause;
-			msg += ") completato.\n\r";
-			send_to_char(msg.c_str(), ch);
-		}
-		else {
-			send_to_char("Nessuno snapshot SQL trovato per la causa richiesta.\n\r", ch);
-			mudlog(LOG_PLAYERS, "do_refund: direct SQL restore failed for %s (cause=%s)",
-				   request.name.c_str(), request.sql_cause.c_str());
-		}
+		refund_handle_sql(ch, request);
 		return;
+	}
+
+	/* Backup e auto riscrivono file e DB del pg: col pg collegato il prossimo
+	 * salvataggio li sovrascriverebbe. */
+	{
+		struct char_data* online = nullptr;
+		if(refund_presence(request.name, online) != RefundPresence::Offline) {
+			refund_send_must_quit(ch, "i refund da backup riscrivono file e DB del pg");
+			mudlog(LOG_PLAYERS, "do_refund: backup refund refused, %s is connected",
+				   request.name.c_str());
+			return;
+		}
 	}
 
 	if(request.auto_mode) {
@@ -7898,6 +8624,17 @@ ACTION_FUNC(do_refund) {
 	const fs::path rent_file = temp_dir / "lib" / "rent" / request.name_lower;
 	const fs::path pg_file = temp_dir / "lib" / "players" / (request.name_lower + ".dat");
 	const fs::path aux_file = temp_dir / "lib" / "rent" / (request.name_lower + ".aux");
+	refund_promote_extracted(
+		rent_file, request.name_lower,
+		[&](const std::string& alias) { return temp_dir / "lib" / "rent" / alias; }, false, true);
+	refund_promote_extracted(
+		pg_file, request.name_lower,
+		[&](const std::string& alias) { return temp_dir / "lib" / "players" / (alias + ".dat"); },
+		true, false);
+	refund_promote_extracted(
+		aux_file, request.name_lower,
+		[&](const std::string& alias) { return temp_dir / "lib" / "rent" / (alias + ".aux"); },
+		false, false);
 
 	bool ok = true;
 	if(refund_wants_eq(request.type_flags) && !eq_restored_from_db) {
@@ -7957,8 +8694,9 @@ struct EditPoolPending {
 	int requested = 0;
 	int applied = 0; /* signed: +aumenta listino, -diminuisce */
 	int overflow = 0;
-	long cost_xp = 0;
+	long long cost_xp = 0;
 	int cost_pq = 0;
+	long long cost_gold = 0;
 	bool free_edit = false; /* target >= DIO_MINORE: no addebito listino */
 };
 
@@ -7994,6 +8732,10 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 	   is_abbrev(s, "mover")) {
 		return EditPoolField::MoveRegen;
 	}
+	if(is_abbrev(s, "spellfail") || is_abbrev(s, "fail") ||
+	   is_abbrev(s, "sf")) {
+		return EditPoolField::Spellfail;
+	}
 	return std::nullopt;
 }
 
@@ -8011,184 +8753,162 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 		return "manaregen";
 	case EditPoolField::MoveRegen:
 		return "moveregen";
+	case EditPoolField::Spellfail:
+		return "spellfail";
 	}
 	return "?";
 }
 
-[[nodiscard]] sh_int& edit_pool_active_ref(struct char_edit_pool_data& pool,
-										   EditPoolField field) {
+[[nodiscard]] sh_int& edit_pool_active_ref(struct char_data& ch, EditPoolField field) {
 	switch(field) {
 	case EditPoolField::Hp:
-		return pool.edit_hp;
+		return ch.edit_pool.edit_hp;
 	case EditPoolField::Mana:
-		return pool.edit_mana;
+		return ch.edit_pool.edit_mana;
 	case EditPoolField::Move:
-		return pool.edit_move;
+		return ch.edit_pool.edit_move;
 	case EditPoolField::HpRegen:
-		return pool.edit_hp_regen;
+		return ch.edit_pool.edit_hp_regen;
 	case EditPoolField::ManaRegen:
-		return pool.edit_mana_regen;
+		return ch.edit_pool.edit_mana_regen;
 	case EditPoolField::MoveRegen:
-		return pool.edit_move_regen;
+		return ch.edit_pool.edit_move_regen;
+	case EditPoolField::Spellfail:
+		return ch.edit_spellfail;
 	}
-	return pool.edit_hp;
+	return ch.edit_pool.edit_hp;
 }
 
-[[nodiscard]] sh_int& edit_pool_over_ref(struct char_edit_pool_data& pool,
-										 EditPoolField field) {
+[[nodiscard]] sh_int& edit_pool_over_ref(struct char_data& ch, EditPoolField field) {
 	switch(field) {
 	case EditPoolField::Hp:
-		return pool.overedit_hp;
+		return ch.edit_pool.overedit_hp;
 	case EditPoolField::Mana:
-		return pool.overedit_mana;
+		return ch.edit_pool.overedit_mana;
 	case EditPoolField::Move:
-		return pool.overedit_move;
+		return ch.edit_pool.overedit_move;
 	case EditPoolField::HpRegen:
-		return pool.overedit_hp_regen;
+		return ch.edit_pool.overedit_hp_regen;
 	case EditPoolField::ManaRegen:
-		return pool.overedit_mana_regen;
+		return ch.edit_pool.overedit_mana_regen;
 	case EditPoolField::MoveRegen:
-		return pool.overedit_move_regen;
+		return ch.edit_pool.overedit_move_regen;
+	case EditPoolField::Spellfail:
+		return ch.overedit_spellfail;
 	}
-	return pool.overedit_hp;
+	return ch.edit_pool.overedit_hp;
 }
 
-/**
- * Listino ufficiale (nebbiearcane.it / obj_value.cpp), costo per unita' raw.
- * rune_num/rune_den: rune = units * num / den (es. mana 3/2 -> 1.5 a unita').
- */
-[[nodiscard]] bool editpool_listino_unit(EditPoolField field, long& xp_per_unit,
-										 int& rune_num, int& rune_den) noexcept {
+[[nodiscard]] const char* editpool_listino_code(EditPoolField field) noexcept {
 	switch(field) {
 	case EditPoolField::Hp:
-		/* Hit [10] = 30M / 30 rune */
-		xp_per_unit = 3000000L;
-		rune_num = 3;
-		rune_den = 1;
-		return true;
+		return "hit";
 	case EditPoolField::Mana:
-		/* Mana [10] = 15M / 15 rune */
-		xp_per_unit = 1500000L;
-		rune_num = 3;
-		rune_den = 2;
-		return true;
+		return "mana";
 	case EditPoolField::Move:
-		/* Move [10] = 10M / 15 rune */
-		xp_per_unit = 1000000L;
-		rune_num = 3;
-		rune_den = 2;
-		return true;
+		return "move";
 	case EditPoolField::HpRegen:
-		/* Hit Regen [5] = 15M / 15 rune */
-		xp_per_unit = 3000000L;
-		rune_num = 3;
-		rune_den = 1;
-		return true;
+		return "hit_regen";
 	case EditPoolField::ManaRegen:
-		/* Mana Regen [5] = 15M / 15 rune */
-		xp_per_unit = 3000000L;
-		rune_num = 3;
-		rune_den = 1;
-		return true;
+		return "mana_regen";
 	case EditPoolField::MoveRegen:
-		/* Move Regen [5] = 10M / 30 rune */
-		xp_per_unit = 2000000L;
-		rune_num = 6;
-		rune_den = 1;
-		return true;
+		return "move_regen";
+	case EditPoolField::Spellfail:
+		return "spellfail";
 	}
-	return false;
+	return "hit";
 }
 
-/** Moltiplicatore listino mono/bi/tri (come obj_value / sito). */
+/** Moltiplicatore listino mono/bi/tri (regole edit_listino). */
 [[nodiscard]] double editpool_class_mult(struct char_data* vict) noexcept {
 	if(vict == nullptr) {
 		return 1.0;
 	}
-	const int n = HowManyClasses(vict);
-	if(n >= 3) {
-		return kObjValueClassMultTri;
-	}
-	if(n == 2) {
-		return kObjValueClassMultBi;
-	}
-	return 1.0;
+	return edit_listino_class_mult(HowManyClasses(vict));
 }
 
+} // namespace
+
 /**
- * Costo sulle unita' applicate:
- * - listino ufficiale + sempre x1.5 artifact (edit PG indelebile)
- * - XP: (listino x 1.5 x mult) / n_classi
- * - rune: ceil(listino x 1.5 x mult)  - solo x mult, no /n_classi, sempre eccesso
+ * Costo sulle unita' applicate (il seed del listino e' il prezzo di tabella):
+ * - il giocatore paga sempre tabella x artifact_mult (1.5) nell'editpool
+ * - XP: (tabella x 1.5 x mult) / n_classi, scalati A OGNI classe
+ *   (totale = valore x n_classi)
+ * - rune: ceil(tabella x 1.5)  - mai x mult classi, mai /n_classi
+ * mult: mono 1.0, bi kObjValueClassMultBi, tri kObjValueClassMultTri.
  */
+std::pair<long, int> editpool_cost_for_units_n(EditPoolField field, int units,
+											   int n_classes) {
+	const EditListinoCost c = edit_listino_normal_cost(
+		editpool_listino_code(field), units, n_classes);
+	long xp = static_cast<long>(c.xp);
+	if(c.xp > static_cast<long long>(std::numeric_limits<long>::max())) {
+		xp = std::numeric_limits<long>::max();
+	}
+	return {std::max(0L, xp), std::max(0, c.rune)};
+}
+
+namespace {
+
+/** Costo listino edit pool su vict (classi dal PG; nullptr -> mono). */
 [[nodiscard]] std::pair<long, int>
 editpool_cost_for_units(EditPoolField field, int units, struct char_data* vict) {
-	units = std::abs(units);
-	long xp_per_unit = 0;
-	int rune_num = 0;
-	int rune_den = 1;
-	if(!editpool_listino_unit(field, xp_per_unit, rune_num, rune_den) ||
-	   rune_den <= 0 || units <= 0) {
-		return {0, 0};
-	}
-
 	int n_classes = 1;
 	if(vict != nullptr) {
-		n_classes = HowManyClasses(vict);
-		if(n_classes < 1) {
-			n_classes = 1;
-		}
+		n_classes = std::max(1, HowManyClasses(vict));
 	}
-	const double mult = editpool_class_mult(vict);
-
-	const double listino_xp =
-		static_cast<double>(xp_per_unit) * static_cast<double>(units);
-	const double listino_rune = static_cast<double>(rune_num) *
-								static_cast<double>(units) /
-								static_cast<double>(rune_den);
-	/* Artifact +50%. */
-	const double art_xp = listino_xp * 1.5;
-	const double art_rune = listino_rune * 1.5;
-
-	const long xp = static_cast<long>(art_xp * mult /
-									  static_cast<double>(n_classes));
-	const int pq = static_cast<int>(std::ceil(art_rune * mult));
-	return {std::max(0L, xp), std::max(0, pq)};
+	return editpool_cost_for_units_n(field, units, n_classes);
 }
 
 void send_editpool_usage(struct char_data* ch) {
-	send_to_char(
-		"Uso:\n\r"
-		"  editpool <nome>\n\r"
-		"  editpool <nome> <campo> <n>          (n!=0, delta listino)\n\r"
-		"  editpool <nome> over <campo> <n>     (+ inutile; - rimborso)\n\r"
-		"  editpool ok xp|rune|misto <xp%> <rune%>\n\r"
-		"  editpool ok                          (solo se edit gratis, liv>=53)\n\r"
-		"  editpool no\n\r"
-		"Campi: hp mana move hpregen manaregen moveregen\n\r"
-		"Cap listino: hp 100, mana 150, move 100, regen 50.\n\r",
-		ch);
+	std::ostringstream os;
+	os << "Uso:\n\r"
+	   << "  editpool <nome>\n\r"
+	   << "  editpool <nome> <campo> <n>          (n!=0, delta listino)\n\r"
+	   << "  editpool <nome> over <campo> <n>     (+ over se cap>0; - rimborso)\n\r"
+	   << "  editpool ok xp|rune|misto <xp%> <rune%>\n\r"
+	   << "  editpool ok                          (solo se edit gratis, liv>=53)\n\r"
+	   << "  editpool no\n\r"
+	   << "Campi: hp mana move hpregen manaregen moveregen spellfail\n\r"
+	   << "Cap listino: hp " << edit_listino_cap_pc("hit")
+	   << ", mana " << edit_listino_cap_pc("mana")
+	   << ", move " << edit_listino_cap_pc("move")
+	   << ", hpregen " << edit_listino_cap_pc("hit_regen")
+	   << ", manaregen " << edit_listino_cap_pc("mana_regen")
+	   << ", moveregen " << edit_listino_cap_pc("move_regen")
+	   << ", spellfail " << edit_listino_cap_pc("spellfail")
+	   << " (over " << edit_listino_over_cap("spellfail") << ").\n\r";
+	send_to_char(os.str().c_str(), ch);
 }
 
 void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 	const auto& p = vict->edit_pool;
 	boost::format fmt(
 		"$c0005Edit pool di $c0015%s$c0005 (migrated=%d):\n\r"
-		"  hp       [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  mana     [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  move     [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  hpregen  [$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  manaregen[$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
-		"  moveregen[$c0014%d$c0005/$c0015%d$c0005] over $c0011%d$c0005\n\r"
+		"  hp        [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  mana      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  move      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  hpregen   [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  manaregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  moveregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  spellfail [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
 		"$c0005Hit/Mana/Move attuali: $c0014%d$c0005/$c0015%d$c0005  "
 		"$c0014%d$c0005/$c0015%d$c0005  $c0014%d$c0005/$c0015%d$c0007\n\r");
 	fmt % GET_NAME(vict) % static_cast<int>(p.migrated) %
-		p.edit_hp % kEditPoolMaxHit % p.overedit_hp %
-		p.edit_mana % kEditPoolMaxMana % p.overedit_mana %
-		p.edit_move % kEditPoolMaxMove % p.overedit_move %
-		p.edit_hp_regen % kEditPoolMaxHitRegen % p.overedit_hp_regen %
-		p.edit_mana_regen % kEditPoolMaxManaRegen % p.overedit_mana_regen %
-		p.edit_move_regen % kEditPoolMaxMoveRegen % p.overedit_move_regen %
+		p.edit_hp % edit_pool_field_cap(EditPoolField::Hp) % p.overedit_hp %
+			edit_listino_over_cap("hit") %
+		p.edit_mana % edit_pool_field_cap(EditPoolField::Mana) % p.overedit_mana %
+			edit_listino_over_cap("mana") %
+		p.edit_move % edit_pool_field_cap(EditPoolField::Move) % p.overedit_move %
+			edit_listino_over_cap("move") %
+		p.edit_hp_regen % edit_pool_field_cap(EditPoolField::HpRegen) %
+			p.overedit_hp_regen % edit_listino_over_cap("hit_regen") %
+		p.edit_mana_regen % edit_pool_field_cap(EditPoolField::ManaRegen) %
+			p.overedit_mana_regen % edit_listino_over_cap("mana_regen") %
+		p.edit_move_regen % edit_pool_field_cap(EditPoolField::MoveRegen) %
+			p.overedit_move_regen % edit_listino_over_cap("move_regen") %
+		vict->edit_spellfail % edit_pool_field_cap(EditPoolField::Spellfail) %
+			vict->overedit_spellfail % edit_listino_over_cap("spellfail") %
 		GET_HIT(vict) % hit_limit(vict) %
 		GET_MANA(vict) % mana_limit(vict) %
 		GET_MOVE(vict) % move_limit(vict);
@@ -8282,8 +9002,8 @@ void editpool_send_confirm_hint(struct char_data* ch, const EditPoolPending& p) 
 [[nodiscard]] bool editpool_apply_delta_to_pool(struct char_data* vict,
 												const EditPoolPending& p) {
 	sh_int& slot =
-		p.on_over ? edit_pool_over_ref(vict->edit_pool, p.field)
-				  : edit_pool_active_ref(vict->edit_pool, p.field);
+		p.on_over ? edit_pool_over_ref(*vict, p.field)
+				  : edit_pool_active_ref(*vict, p.field);
 	const int cur = static_cast<int>(slot);
 	const int next = cur + p.applied;
 	if(next < 0) {
@@ -8294,25 +9014,35 @@ void editpool_send_confirm_hint(struct char_data* ch, const EditPoolPending& p) 
 		if(next > cap) {
 			return false;
 		}
+	} else {
+		const int cap = edit_listino_over_cap(editpool_listino_code(p.field));
+		if(cap > 0 && next > cap) {
+			return false;
+		}
 	}
 	slot = static_cast<sh_int>(next);
 	return true;
 }
 
 bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
-							   int pct_xp, int pct_rune, bool refund) {
+							   int pct_xp, int pct_rune, bool refund,
+							   long long* out_xp, int* out_pq, long long* out_gold) {
+	if(out_xp != nullptr) {
+		*out_xp = 0;
+	}
+	if(out_pq != nullptr) {
+		*out_pq = 0;
+	}
+	if(out_gold != nullptr) {
+		*out_gold = 0;
+	}
 	if(pct_xp < 0 || pct_rune < 0 || pct_xp + pct_rune != 100) {
 		return false;
 	}
-	long xp_part = (p.cost_xp * static_cast<long>(pct_xp)) / 100L;
+	long long xp_part =
+		(p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
 	int pq_part = (p.cost_pq * pct_rune) / 100;
-	/* Resto arrotondamento su xp se misto. */
-	if(pct_xp + pct_rune == 100 && pct_xp > 0 && pct_rune > 0) {
-		const long xp_check = (p.cost_xp * static_cast<long>(pct_xp)) / 100L;
-		const int pq_check = (p.cost_pq * pct_rune) / 100;
-		xp_part = xp_check;
-		pq_part = pq_check;
-	}
+	const long long gold_part = p.cost_gold; /* sempre intero, anche in over */
 
 	if(refund) {
 		if(xp_part > 0) {
@@ -8324,14 +9054,36 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 		if(pq_part > 0) {
 			GET_RUNEDEI(vict) += pq_part;
 		}
+		if(gold_part > 0) {
+			GET_GOLD(vict) = static_cast<int>(
+				std::min<long long>(2000000000LL,
+									static_cast<long long>(GET_GOLD(vict)) +
+										gold_part));
+		}
+		if(out_xp != nullptr) {
+			*out_xp = xp_part;
+		}
+		if(out_pq != nullptr) {
+			*out_pq = pq_part;
+		}
+		if(out_gold != nullptr) {
+			*out_gold = gold_part;
+		}
 		return true;
 	}
 
+	if(xp_part > static_cast<long long>(std::numeric_limits<int>::max())) {
+		return false; /* transazione troppo grande per GET_EXP (int) */
+	}
 	if(xp_part > 0 &&
-	   static_cast<long long>(GET_EXP(vict)) < static_cast<long long>(xp_part)) {
+	   static_cast<long long>(GET_EXP(vict)) < xp_part) {
 		return false;
 	}
 	if(pq_part > 0 && GET_RUNEDEI(vict) < pq_part) {
+		return false;
+	}
+	if(gold_part > 0 &&
+	   static_cast<long long>(GET_GOLD(vict)) < gold_part) {
 		return false;
 	}
 	if(xp_part > 0) {
@@ -8340,7 +9092,50 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 	if(pq_part > 0) {
 		GET_RUNEDEI(vict) -= pq_part;
 	}
+	if(gold_part > 0) {
+		GET_GOLD(vict) -= static_cast<int>(gold_part);
+	}
+	if(out_xp != nullptr) {
+		*out_xp = xp_part;
+	}
+	if(out_pq != nullptr) {
+		*out_pq = pq_part;
+	}
+	if(out_gold != nullptr) {
+		*out_gold = gold_part;
+	}
 	return true;
+}
+
+/** Testo del costo effettivo: "pagati ...", "rimborsati ..." o "gratis". */
+[[nodiscard]] static std::string editpool_cost_text(bool need_pay, bool refund,
+													long long xp, int pq,
+													long long gold, int n_classes) {
+	if(!need_pay) {
+		return "gratis";
+	}
+	std::ostringstream out;
+	out << (refund ? "rimborsati " : "pagati ");
+	bool any = false;
+	if(xp > 0) {
+		out << "$c0014" << format_thousands(xp) << "$c0007 xp"
+			<< (n_classes > 1 ? " per ogni classe" : "");
+		any = true;
+	}
+	if(pq > 0) {
+		out << (any ? ", " : "") << "$c0014" << format_thousands(pq)
+			<< "$c0007 rune";
+		any = true;
+	}
+	if(gold > 0) {
+		out << (any ? " e " : "") << "$c0014" << format_thousands(gold)
+			<< "$c0007 oro";
+		any = true;
+	}
+	if(!any) {
+		out << "$c00140$c0007 xp";
+	}
+	return out.str();
 }
 
 void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
@@ -8365,16 +9160,34 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 	}
 
 	const bool need_pay = p.is_refund || !p.free_edit;
+	long long paid_xp = 0;
+	int paid_pq = 0;
+	long long paid_gold = 0;
 	if(need_pay) {
-		if(!editpool_charge_or_refund(vict, p, pct_xp, pct_rune, p.is_refund)) {
+		const long long xp_part =
+			(p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
+		if(!p.is_refund &&
+		   xp_part > static_cast<long long>(std::numeric_limits<int>::max())) {
 			send_to_char(
-				"Fondi insufficienti sul personaggio (o percentuali non "
-				"valide).\n\r",
+				"L'addebito in xp di questa operazione supera il massimo "
+				"rappresentabile sul personaggio (int). Riduci il numero "
+				"di slot e riprova.\n\r",
+				wiz);
+			return;
+		}
+		if(!editpool_charge_or_refund(vict, p, pct_xp, pct_rune, p.is_refund,
+									  &paid_xp, &paid_pq, &paid_gold)) {
+			send_to_char(
+				"Fondi insufficienti sul personaggio (xp, rune o oro, "
+				"o percentuali non valide).\n\r",
 				wiz);
 			return;
 		}
 	}
 
+	const char_edit_pool_data before = vict->edit_pool;
+	const sh_int before_sf = vict->edit_spellfail;
+	const sh_int before_over_sf = vict->overedit_spellfail;
 	if(!editpool_apply_delta_to_pool(vict, p)) {
 		send_to_char("Applicazione pool fallita (stato cambiato?).\n\r", wiz);
 		editpool_clear_pending(wiz);
@@ -8388,10 +9201,13 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 	boost::format done(
 		"$c0010Editpool$c0007 applicato su $c0015%s$c0007 %s%s: "
 		"delta effettivo $c0014%+d$c0007 "
-		"(richiesto %+d, scartati %d). Persistenza MySQL: %s.\n\r");
+		"(richiesto %+d, scartati %d), %s. Persistenza MySQL: %s.\n\r");
+	const std::string cost_text =
+		editpool_cost_text(need_pay, p.is_refund, paid_xp, paid_pq, paid_gold,
+						   std::max(1, HowManyClasses(vict)));
 	done % GET_NAME(vict) % (p.on_over ? "over " : "") %
 		edit_pool_field_name(p.field) % p.applied % p.requested % p.overflow %
-		(ok ? "ok" : "FALLITA");
+		cost_text % (ok ? "ok" : "FALLITA");
 	send_to_char(done.str().c_str(), wiz);
 
 	if(vict != wiz) {
@@ -8400,6 +9216,36 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 		note % GET_NAME(wiz) % (p.on_over ? "over " : "") %
 			edit_pool_field_name(p.field) % p.applied;
 		send_to_char(note.str().c_str(), vict);
+	}
+	/* anche se vict == wiz: il PG deve sapere cosa ha pagato o riavuto */
+	if(need_pay) {
+		std::ostringstream paid;
+		paid << (p.is_refund ? "Ti vengono restituiti " : "Hai pagato ");
+		bool any = false;
+		if(paid_xp > 0) {
+			paid << "$c0014" << format_thousands(paid_xp)
+				 << "$c0007 punti esperienza"
+				 << (HowManyClasses(vict) > 1 ? " per ogni classe" : "");
+			any = true;
+		}
+		if(paid_pq > 0) {
+			paid << (any ? " e " : "") << "$c0014" << format_thousands(paid_pq)
+				 << "$c0007 rune degli dei";
+			any = true;
+		}
+		if(paid_gold > 0) {
+			paid << (any ? " e " : "") << "$c0014" << format_thousands(paid_gold)
+				 << "$c0007 monete d'oro";
+			any = true;
+		}
+		if(!any) {
+			paid << "nulla";
+		}
+		paid << ".\n\r";
+		send_to_char(paid.str().c_str(), vict);
+	}
+	else if(vict != wiz) {
+		send_to_char("La modifica non ti e' costata nulla.\n\r", vict);
 	}
 
 	{
@@ -8410,8 +9256,17 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 			<< " overflow=" << p.overflow << " refund=" << p.is_refund
 			<< " free=" << p.free_edit << " xp%=" << pct_xp
 			<< " rune%=" << pct_rune << " cost_xp=" << p.cost_xp
-			<< " cost_pq=" << p.cost_pq;
+			<< " cost_pq=" << p.cost_pq << " cost_gold=" << p.cost_gold
+			<< " paid_xp=" << paid_xp << " paid_pq=" << paid_pq
+			<< " paid_gold=" << paid_gold;
+		if(!ok) {
+			log << " persist=FAIL";
+		}
 		mudlog(LOG_PLAYERS, "%s", log.str().c_str());
+		const std::string detail =
+			edit_pool_format_before_after(before, before_sf, before_over_sf, *vict);
+		edit_pool_log_char(vict, wiz, nullptr, "editpool", log.str().c_str(),
+						   detail.c_str());
 	}
 
 	editpool_clear_pending(wiz);
@@ -8559,7 +9414,7 @@ ACTION_FUNC(do_editpool) {
 	const auto field = parse_edit_pool_field(field_tok);
 	if(!field) {
 		send_to_char("Campo sconosciuto. Usa: hp mana move hpregen manaregen "
-					 "moveregen\n\r",
+					 "moveregen spellfail\n\r",
 					 ch);
 		return;
 	}
@@ -8585,15 +9440,20 @@ ACTION_FUNC(do_editpool) {
 		return;
 	}
 
-	/* --- over +N: inutile, solo avviso spesa --- */
-	if(on_over && requested > 0) {
+	/* --- over +N: acquisto solo se over_cap > 0 (spellfail); altrimenti avviso. */
+	const char* listino_code = editpool_listino_code(*field);
+	const int over_cap = edit_listino_over_cap(listino_code);
+	if(on_over && requested > 0 && over_cap <= 0) {
 		const auto [xp, pq] = editpool_cost_for_units(*field, requested, vict);
+		const bool multi_cls = HowManyClasses(vict) > 1;
 		boost::format warn(
-			"$c0011Inutile$c0007: aggiungere over non da' bonus in gioco.\n\r"
-			"Spesa teorica per %+d %s: $c0014%ld$c0007 xp oppure "
-			"$c0014%d$c0007 rune (listino+artifact, xp/classi, rune x mult).\n\r"
+			"$c0011Inutile$c0007: aggiungere over su %s non da' bonus in gioco.\n\r"
+			"Spesa teorica per %+d %s: $c0014%s$c0007 xp%s oppure "
+			"$c0014%s$c0007 rune.\n\r"
 			"Nessuna modifica applicata.\n\r");
-		warn % requested % edit_pool_field_name(*field) % xp % pq;
+		warn % edit_pool_field_name(*field) % requested %
+			edit_pool_field_name(*field) % format_thousands(xp) %
+			(multi_cls ? " per ogni classe" : "") % format_thousands(pq);
 		send_to_char(warn.str().c_str(), ch);
 		return;
 	}
@@ -8606,19 +9466,70 @@ ACTION_FUNC(do_editpool) {
 	pend.free_edit = GetMaxLevel(vict) >= DIO_MINORE;
 
 	const int cur =
-		on_over ? static_cast<int>(edit_pool_over_ref(vict->edit_pool, *field))
+		on_over ? static_cast<int>(edit_pool_over_ref(*vict, *field))
 				: static_cast<int>(
-					  edit_pool_active_ref(vict->edit_pool, *field));
+					  edit_pool_active_ref(*vict, *field));
 
-	if(on_over) {
-		/* over -N: rimborso */
+	const EditListinoEntry* er = edit_listino_find(listino_code);
+	int over_step = 1;
+	int buy_step = 1;
+	if(er != nullptr) {
+		if(er->over_step > 0) {
+			over_step = er->over_step;
+		}
+		if(er->buy_step > 0) {
+			buy_step = er->buy_step;
+		}
+	}
+
+	if(on_over && requested > 0) {
+		pend.is_refund = false;
+		const int room = std::max(0, over_cap - cur);
+		int applied = std::min(requested, room);
+		if(over_step > 1) {
+			applied = (applied / over_step) * over_step;
+		}
+		pend.applied = applied;
+		pend.overflow = requested - applied;
+		if(applied == 0) {
+			if(cur >= over_cap) {
+				boost::format full(
+					"Over %s gia' al cap (%d). Richiesti %+d, scartati %d.\n\r"
+					"Nessuna modifica in sospeso.\n\r");
+				full % edit_pool_field_name(*field) % over_cap % requested %
+					requested;
+				send_to_char(full.str().c_str(), ch);
+			} else {
+				boost::format st(
+					"Over %s si acquista a slot da %d (ora %d/%d). "
+					"Richiesti %+d, nulla da applicare.\n\r");
+				st % edit_pool_field_name(*field) % over_step % cur % over_cap %
+					requested;
+				send_to_char(st.str().c_str(), ch);
+			}
+			return;
+		}
+	}
+	else if(on_over) {
+		/* over -N: rimborso per slot */
 		pend.is_refund = true;
-		const int can_take = std::min(std::abs(requested), cur);
+		int can_take = std::min(std::abs(requested), cur);
+		if(over_step > 1) {
+			can_take = (can_take / over_step) * over_step;
+		}
 		pend.applied = -can_take;
 		pend.overflow = std::abs(requested) - can_take;
 		if(pend.applied == 0) {
-			send_to_char("Over gia' a 0 su quel campo: nulla da togliere.\n\r",
-						 ch);
+			if(cur == 0) {
+				send_to_char("Over gia' a 0 su quel campo: nulla da togliere.\n\r",
+							 ch);
+			} else {
+				boost::format st(
+					"Over %s si rimborsa a slot da %d (ora %d). "
+					"Richiesti %+d, nulla da togliere.\n\r");
+				st % edit_pool_field_name(*field) % over_step % cur % requested;
+				send_to_char(st.str().c_str(), ch);
+			}
 			return;
 		}
 	}
@@ -8626,62 +9537,136 @@ ACTION_FUNC(do_editpool) {
 		pend.is_refund = false;
 		const int cap = edit_pool_field_cap(*field);
 		const int room = std::max(0, cap - cur);
-		const int applied = std::min(requested, room);
+		int applied = std::min(requested, room);
+		if(buy_step > 1) {
+			applied = (applied / buy_step) * buy_step;
+		}
 		pend.applied = applied;
 		pend.overflow = requested - applied;
 		if(applied == 0) {
-			boost::format full(
-				"Listino %s gia' al cap (%d). Richiesti %+d, scartati %d.\n\r"
-				"Nessuna modifica in sospeso.\n\r");
-			full % edit_pool_field_name(*field) % cap % requested % requested;
-			send_to_char(full.str().c_str(), ch);
+			if(cur >= cap) {
+				boost::format full(
+					"Listino %s gia' al cap (%d). Richiesti %+d, scartati %d.\n\r"
+					"Nessuna modifica in sospeso.\n\r");
+				full % edit_pool_field_name(*field) % cap % requested % requested;
+				send_to_char(full.str().c_str(), ch);
+			} else {
+				boost::format st(
+					"Listino %s si acquista a slot da %d (ora %d/%d). "
+					"Richiesti %+d, nulla da applicare.\n\r");
+				st % edit_pool_field_name(*field) % buy_step % cur % cap %
+					requested;
+				send_to_char(st.str().c_str(), ch);
+			}
 			return;
 		}
 	}
 	else {
 		/* listino negativo */
-		pend.is_refund = true; /* rimborso unita' tolte dal listino attivo */
-		const int can_take = std::min(std::abs(requested), cur);
+		pend.is_refund = true;
+		int can_take = std::min(std::abs(requested), cur);
+		if(buy_step > 1) {
+			can_take = (can_take / buy_step) * buy_step;
+		}
 		pend.applied = -can_take;
 		pend.overflow = std::abs(requested) - can_take;
 		if(pend.applied == 0) {
-			send_to_char("Listino gia' a 0 su quel campo: nulla da togliere.\n\r",
-						 ch);
+			if(cur == 0) {
+				send_to_char("Listino gia' a 0 su quel campo: nulla da togliere.\n\r",
+							 ch);
+			} else {
+				boost::format st(
+					"Listino %s si rimborsa a slot da %d (ora %d). "
+					"Richiesti %+d, nulla da togliere.\n\r");
+				st % edit_pool_field_name(*field) % buy_step % cur % requested;
+				send_to_char(st.str().c_str(), ch);
+			}
 			return;
 		}
-		/* Togliere dal listino: anche >=53 gratis in addebito, ma rimborso si'.
-		 * User said listino payment free if >=53 for charging. Refund when
-		 * removing listino should still refund. free_edit only skips CHARGE. */
-		pend.free_edit = false; /* force payment method for refund */
+		pend.free_edit = false; /* rimborso anche se liv >= 53 */
 	}
 
-	const auto [xp, pq] =
-		editpool_cost_for_units(*field, std::abs(pend.applied), vict);
+	const int n_cls = std::max(1, HowManyClasses(vict));
+	long long xp = 0;
+	int pq = 0;
+	long long gold = 0;
+	long long xp_total = 0;
+	if(on_over) {
+		const int a = cur;
+		const int b = cur + pend.applied;
+		const EditListinoCost c = edit_listino_over_cost(
+			listino_code, std::min(a, b), std::max(a, b), n_cls);
+		xp = c.xp;
+		xp_total = c.xp_total;
+		pq = c.rune;
+		gold = c.gold;
+	} else {
+		const auto normal =
+			editpool_cost_for_units(*field, std::abs(pend.applied), vict);
+		xp = normal.first;
+		pq = normal.second;
+	}
 	pend.cost_xp = xp;
 	pend.cost_pq = pq;
+	pend.cost_gold = gold;
 
 	g_editpool_pending[ch] = pend;
 
 	const int after = cur + pend.applied;
-	const int n_cls = std::max(1, HowManyClasses(vict));
 	const double mult = editpool_class_mult(vict);
-	boost::format prev(
-		"$c0005Anteprima editpool$c0007 $c0015%s$c0007 %s%s:\n\r"
-		"  attuale $c0014%d$c0007 -> $c0014%d$c0007 "
-		"(richiesto %+d, applicato %+d, scartati %d)\n\r"
-		"  classi=$c0014%d$c0007 mult=$c0014%.1fx$c0007 "
-		"(xp=(listino x 1.5 x mult)/n, rune=ceil(listino x 1.5 x mult))\n\r"
-		"  spesa/rimborso (unita' applicate): $c0014%ld$c0007 xp  oppure  "
-		"$c0014%d$c0007 rune\n\r");
-	prev % GET_NAME(vict) % (on_over ? "over " : "") %
-		edit_pool_field_name(*field) % cur % after % requested % pend.applied %
-		pend.overflow % n_cls % mult % xp % pq;
+	std::ostringstream prev;
+	prev << "$c0005Anteprima editpool$c0007 $c0015" << GET_NAME(vict)
+		 << "$c0007 " << (on_over ? "over " : "")
+		 << edit_pool_field_name(*field) << ":\n\r"
+		 << "  attuale $c0014" << cur << "$c0007 -> $c0014" << after
+		 << "$c0007 (richiesto " << std::showpos << requested << std::noshowpos
+		 << ", applicato " << std::showpos << pend.applied << std::noshowpos
+		 << ", scartati " << pend.overflow << ")\n\r"
+		 << "  classi=$c0014" << n_cls << "$c0007 mult=$c0014" << std::fixed
+		 << std::setprecision(1) << mult << "x$c0007\n\r";
+	if(on_over) {
+		prev << "  over a slot: (base+(n-1)*base*inc/100) x artifact x class_mult;\n\r"
+			 << "  rune=ceil(over_rune x artifact) a slot (no class); "
+				"xp = totale / n classi, scalati a ogni classe; oro e rune no.\n\r"
+			 << "  spesa/rimborso (addebito PG): $c0014" << format_thousands(xp)
+			 << "$c0007 xp" << (n_cls > 1 ? " per ogni classe" : "")
+			 << ", $c0014" << format_thousands(pq)
+			 << "$c0007 rune e $c0014" << format_thousands(gold)
+			 << "$c0007 oro\n\r";
+		if(n_cls > 1 && xp_total > xp) {
+			prev << "  totale xp listino (somma delle classi): $c0014"
+				 << format_thousands(xp_total) << "$c0007\n\r";
+		}
+	} else {
+		prev << "  (xp per classe = listino x1.5 x mult / n classi; "
+				"rune = ceil(listino x1.5), mai x mult)\n\r"
+			 << "  spesa/rimborso (unita' applicate): $c0014"
+			 << format_thousands(xp) << "$c0007 xp"
+			 << (n_cls > 1 ? " per ogni classe" : "") << "  oppure  $c0014"
+			 << format_thousands(pq) << "$c0007 rune\n\r";
+		if(n_cls > 1) {
+			const EditListinoCost nc = edit_listino_normal_cost(
+				listino_code, std::abs(pend.applied), n_cls);
+			prev << "  totale xp (somma delle " << n_cls << " classi): $c0014"
+				 << format_thousands(nc.xp_total) << "$c0007\n\r";
+		}
+	}
 	send_to_char(prev.str().c_str(), ch);
 
-	if(pend.overflow > 0 && !on_over && requested > 0) {
+	if(!pend.is_refund &&
+	   xp > static_cast<long long>(std::numeric_limits<int>::max())) {
+		send_to_char(
+			"$c0011Attenzione$c0007: l'addebito xp supera il massimo "
+			"per personaggio (int). Non si puo' confermare in un'unica "
+			"operazione: riduci gli slot.\n\r",
+			ch);
+	}
+
+	if(pend.overflow > 0 && requested > 0) {
+		const int cap = on_over ? over_cap : edit_pool_field_cap(*field);
 		boost::format ov(
 			"$c0011Cap$c0007: sfori di %d (cap %d). L'eccesso viene scartato.\n\r");
-		ov % pend.overflow % edit_pool_field_cap(*field);
+		ov % pend.overflow % cap;
 		send_to_char(ov.str().c_str(), ch);
 	}
 
@@ -8699,6 +9684,7 @@ ACTION_FUNC(do_editpool) {
 
 	editpool_send_confirm_hint(ch, pend);
 }
+
 
 namespace {
 
@@ -10617,7 +11603,6 @@ WizardCharLoadStatus wizard_load_char_store(const char* name, char_file_u& st)
 		try {
 			toonPtr pg = Sql::getOne<toon>(toonQuery::name == std::string(name));
 			if(pg && pg->id) {
-				std::snprintf(st.pwd, sizeof(st.pwd), "%s", pg->password.c_str());
 				if(!pg->title.empty()) {
 					std::snprintf(st.title, sizeof(st.title), "%s", pg->title.c_str());
 				}
@@ -10654,13 +11639,12 @@ void save_ghost_forcerent(struct char_data* ch)
 
 	char_to_store(ch, &tmp_store);
 	tmp_store.load_room = AUTO_RENT;
+	/* la password non passa dal salvataggio (vedi db_update_toon_registry_tx) */
+	tmp_store.pwd[0] = '\0';
 
 	try {
 		toonPtr pg = Sql::getOne<toon>(toonQuery::name == string(GET_NAME(ch)));
-		if(pg && pg->id) {
-			std::snprintf(tmp_store.pwd, sizeof(tmp_store.pwd), "%s", pg->password.c_str());
-		}
-		else {
+		if(!pg || !pg->id) {
 			mudlog(LOG_SYSERR, "save_ghost_forcerent: toon not found in DB for %s",
 				   GET_NAME(ch));
 		}
@@ -10937,11 +11921,19 @@ ACTION_FUNC(do_mforce) {
 	}
 }
 
-struct obj_data* clone_obj(struct obj_data* obj) {
+/**
+ * Clone dal prototipo con i nomi dell'originale (comportamento storico, usato
+ * da CloneChar per le ombre dei PG e come base di clone_obj_full):
+ * read_object del vnum e copia solo name/short/description.
+ */
+struct obj_data* clone_obj_proto(struct obj_data* obj) {
 	struct obj_data* ocopy = NULL;
 
 	if(obj->item_number >= 0) {
 		ocopy = read_object(obj->item_number, REAL);
+		if(ocopy == NULL) {
+			return NULL;
+		}
 		/* clear */
 		if(ocopy->name) {
 			free(ocopy->name);
@@ -10979,24 +11971,187 @@ struct obj_data* clone_obj(struct obj_data* obj) {
 	return ocopy;
 }
 
-void clone_container_obj(struct obj_data* to, struct obj_data* obj) {
-	struct obj_data* tmp, *ocopy;
+/**
+ * Prototipo puro (cloneoriginal): read_object del vnum e basta, niente
+ * stringhe ne' stato dell'originale. NULL se l'oggetto non ha prototipo.
+ */
+struct obj_data* clone_obj_pure(struct obj_data* obj) {
+	if(obj == NULL || obj->item_number < 0) {
+		return NULL;
+	}
+	return read_object(obj->item_number, REAL);
+}
 
-	for(tmp = obj->contains; tmp; tmp = tmp->next_content) {
-		if((ocopy = clone_obj(tmp)) != NULL) {
+/* Nome storico: resta il clone dal prototipo (CloneChar in snew.cpp). */
+struct obj_data* clone_obj(struct obj_data* obj) {
+	return clone_obj_proto(obj);
+}
+
+/**
+ * Clone con le modifiche: parte da clone_obj_proto (oggetto nuovo, in
+ * object_list, contatori e ex_description del prototipo) e copia lo stato
+ * editato dell'originale. Non copia: posizione e liste (in_room, carried_by,
+ * equipped_by, in_obj, contains, next*, eq_pos), id MySQL e digest
+ * (db_*_id, instance_digest: il clone e' un oggetto nuovo), timer (riparte
+ * da quello del prototipo), iGeneric/pGeneric delle procedure speciali,
+ * extra description e messaggi di wear proibito (restano del prototipo).
+ */
+struct obj_data* clone_obj_full(struct obj_data* obj) {
+	struct obj_data* ocopy = clone_obj_proto(obj);
+	if(ocopy == NULL) {
+		return NULL;
+	}
+
+	if(ocopy->action_description) {
+		free(ocopy->action_description);
+		ocopy->action_description = NULL;
+	}
+	if(obj->action_description) {
+		ocopy->action_description = strdup(obj->action_description);
+	}
+
+	const int proto_timer = ocopy->obj_flags.timer;
+	ocopy->obj_flags = obj->obj_flags; /* tipo, wear, extra/extra2, bitvector, value, peso, costi */
+	ocopy->obj_flags.timer = proto_timer;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		ocopy->affected[i] = obj->affected[i];
+	}
+
+	ocopy->char_vnum = obj->char_vnum;
+	std::memcpy(ocopy->personal_owner, obj->personal_owner, sizeof(ocopy->personal_owner));
+	ocopy->personal_owner[sizeof(ocopy->personal_owner) - 1] = '\0';
+	ocopy->dust_hp = obj->dust_hp;
+	ocopy->dust_mana = obj->dust_mana;
+	ocopy->dust_move = obj->dust_move;
+	ocopy->dust_hp_regen = obj->dust_hp_regen;
+	ocopy->dust_mana_regen = obj->dust_mana_regen;
+	ocopy->dust_move_regen = obj->dust_move_regen;
+	ocopy->dust_spellfail = obj->dust_spellfail;
+
+	/* Edit fuori dai limiti di zona: anche il clone non conta nel prototipo. */
+	if(obj->zone_limit_exempt && !ocopy->zone_limit_exempt) {
+		object_exclude_from_zone_limit(ocopy);
+	}
+	return ocopy;
+}
+
+/**
+ * Somma degli APPLY a location loc che eq indossato e affect (spell) danno
+ * al mob (o al PG): serve a riportare hit/mana/move/AC/hitroll/damroll al
+ * valore base prima di rimettere l'eq clonato (equip_char li riapplica).
+ * Usata anche da CloneChar (snew.cpp) per le ombre dei PG.
+ */
+long clone_mob_applied(const struct char_data* mob, int loc) {
+	long tot = 0;
+	for(int j = 0; j < MAX_WEAR; ++j) {
+		const struct obj_data* eq = mob->equipment[j];
+		if(eq == nullptr) {
+			continue;
+		}
+		for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+			if(eq->affected[i].location == loc) {
+				tot += eq->affected[i].modifier;
+			}
+		}
+	}
+	for(const struct affected_type* af = mob->affected; af != nullptr; af = af->next) {
+		if(af->location == loc) {
+			tot += af->modifier;
+		}
+	}
+	return tot;
+}
+
+namespace {
+
+using CloneObjFn = struct obj_data* (*)(struct obj_data*);
+
+/**
+ * Oggetti editati (flag EDIT, messo da oedit, osave db, editman): clone non
+ * li clona. EDIT vince anche se l'oggetto e' PERSONAL o HAS-GEMS
+ * (ITEM2_INSERT): quelli si clonano solo senza EDIT. cloneoriginal invece
+ * parte dal prototipo puro, quindi non blocca e non salta niente.
+ */
+[[nodiscard]] bool clone_obj_is_edit(const struct obj_data* obj) {
+	return obj != nullptr && IS_SET(obj->obj_flags.extra_flags2, ITEM2_EDIT);
+}
+
+/**
+ * Clona il contenuto di obj dentro to, ricorsivo. Con skipped (clone) gli
+ * oggetti editati vengono saltati, con quello che contengono, e contati;
+ * senza (CloneChar, cloneoriginal) si clona tutto.
+ */
+void clone_container_with(struct obj_data* to, struct obj_data* obj, CloneObjFn fn,
+						  int* skipped = nullptr) {
+	for(struct obj_data* tmp = obj->contains; tmp; tmp = tmp->next_content) {
+		if(skipped != nullptr && clone_obj_is_edit(tmp)) {
+			++*skipped;
+			continue;
+		}
+		struct obj_data* ocopy = fn(tmp);
+		if(ocopy != NULL) {
 			if(tmp->contains) {
-				clone_container_obj(ocopy, tmp);
+				clone_container_with(ocopy, tmp, fn, skipped);
 			}
 			obj_to_obj(ocopy, to);
 		}
 	}
 }
 
-ACTION_FUNC(do_clone) {
+/**
+ * Clone "nuovo" del mob: oltre alle stringhe copia le stat base modificate
+ * rispetto al prototipo. Le stat che eq e spell alterano vengono depurate
+ * con clone_mob_applied; abilities sono gia' la base (tmpabilities = effettive).
+ */
+void clone_mob_stats(struct char_data* mcopy, const struct char_data* mob) {
+	auto base = [mob](long cur, std::initializer_list<int> locs) {
+		long v = cur;
+		for(int loc : locs) {
+			v -= clone_mob_applied(mob, loc);
+		}
+		return v;
+	};
+
+	mcopy->abilities = mob->abilities;
+	mcopy->tmpabilities = mob->abilities;
+
+	mcopy->points.max_hit = static_cast<sh_int>(base(mob->points.max_hit, {APPLY_HIT}));
+	mcopy->points.max_mana = static_cast<sh_int>(base(mob->points.max_mana, {APPLY_MANA}));
+	mcopy->points.max_move = static_cast<sh_int>(base(mob->points.max_move, {APPLY_MOVE}));
+	mcopy->points.hit = mcopy->points.max_hit;
+	mcopy->points.mana = mcopy->points.max_mana;
+	mcopy->points.move = mcopy->points.max_move;
+	mcopy->points.armor = static_cast<sh_int>(base(mob->points.armor, {APPLY_AC}));
+	mcopy->points.hitroll = static_cast<sbyte>(
+		base(mob->points.hitroll, {APPLY_HITROLL, APPLY_HITNDAM, APPLY_HITNSP}));
+	mcopy->points.damroll =
+		static_cast<sbyte>(base(mob->points.damroll, {APPLY_DAMROLL, APPLY_HITNDAM}));
+	mcopy->points.gold = mob->points.gold;
+	mcopy->points.exp = mob->points.exp;
+
+	for(int i = 0; i < ABS_MAX_CLASS; ++i) {
+		mcopy->player.level[i] = mob->player.level[i];
+	}
+	mcopy->specials.act = mob->specials.act;
+	SET_BIT(mcopy->specials.act, ACT_ISNPC);
+	mcopy->specials.alignment = mob->specials.alignment;
+	mcopy->specials.damnodice = mob->specials.damnodice;
+	mcopy->specials.damsizedice = mob->specials.damsizedice;
+}
+
+void do_clone_mode(struct char_data* ch, const char* arg, bool full) {
 	struct char_data* mob, *mcopy;
 	struct obj_data* obj, *ocopy;
 	char type[100], name[100], buf[100];
 	int j, i, count, where;
+	/* clone: copia con le modifiche; cloneoriginal: prototipo puro */
+	const CloneObjFn clone_fn = full ? clone_obj_full : clone_obj_pure;
+	const char* usage = full ? "uso: Clone <mob/obj> nome [count]\r\n"
+							 : "uso: Cloneoriginal <mob/obj> nome [count]\r\n";
+	const char* tag = full ? "" : " (originale)";
+	int skipped_edit = 0; /* oggetti editati saltati in eq/inventario/contenitori */
+	/* solo clone salta gli EDIT: cloneoriginal parte dal prototipo */
+	int* const skip = full ? &skipped_edit : nullptr;
 
 	if(IS_NPC(ch)) {
 		return;
@@ -11004,12 +12159,12 @@ ACTION_FUNC(do_clone) {
 
 	arg = one_argument(arg, type);
 	if(!*type) {
-		send_to_char("uso: Clone <mob/obj> nome [count]\r\n", ch);
+		send_to_char(usage, ch);
 		return;
 	}
 	arg = one_argument(arg, name);
 	if(!*name) {
-		send_to_char("uso: Clone <mob/obj> nome [count]\r\n", ch);
+		send_to_char(usage, ch);
 		return;
 	}
 	arg = one_argument(arg, buf);
@@ -11031,7 +12186,15 @@ ACTION_FUNC(do_clone) {
 			return;
 		}
 		if(IS_PC(mob)) {
-			CloneChar(mob, ch->in_room);
+			/* PG: ombra (CloneChar), uguale per clone e cloneoriginal */
+			for(i = 0; i < count; i++) {
+				if(CloneChar(mob, ch->in_room) == nullptr) {
+					send_to_char("Non riesci a creare l'ombra.\r\n", ch);
+					return;
+				}
+				act("$n crea l'ombra di $N!", FALSE, ch, 0, mob, TO_ROOM);
+				act("Hai creato l'ombra di $N.", FALSE, ch, 0, mob, TO_CHAR);
+			}
 			return;
 		}
 		if(mob->nr < 0) {
@@ -11040,57 +12203,72 @@ ACTION_FUNC(do_clone) {
 		}
 		for(i = 0; i < count; i++) {
 			mcopy = read_mobile(mob->nr, REAL);
-			/* clear */
-			if(mcopy->player.name) {
-				free(mcopy->player.name);
+			if(mcopy == NULL) {
+				return;
 			}
-			if(mcopy->player.short_descr) {
-				free(mcopy->player.short_descr);
-			}
-			if(mcopy->player.long_descr) {
-				free(mcopy->player.long_descr);
-			}
-			if(mcopy->player.description) {
-				free(mcopy->player.description);
+			/* clone: nomi e descrizioni dell'originale; cloneoriginal: quelli
+			 * del prototipo, come escono da read_mobile */
+			if(full) {
+				/* clear */
+				if(mcopy->player.name) {
+					free(mcopy->player.name);
+				}
+				if(mcopy->player.short_descr) {
+					free(mcopy->player.short_descr);
+				}
+				if(mcopy->player.long_descr) {
+					free(mcopy->player.long_descr);
+				}
+				if(mcopy->player.description) {
+					free(mcopy->player.description);
+				}
+
+				/* copy */
+				if(mob->player.name) {
+					mcopy->player.name = strdup(mob->player.name);
+				}
+				else {
+					mcopy->player.name = NULL;
+				}
+
+				if(mob->player.short_descr) {
+					mcopy->player.short_descr = strdup(mob->player.short_descr);
+				}
+				else {
+					mcopy->player.short_descr = NULL;
+				}
+
+				if(mob->player.long_descr) {
+					mcopy->player.long_descr = strdup(mob->player.long_descr);
+				}
+				else {
+					mcopy->player.long_descr = NULL;
+				}
+
+				if(mob->player.description) {
+					mcopy->player.description = strdup(mob->player.description);
+				}
+				else {
+					mcopy->player.description = NULL;
+				}
 			}
 
-			/* copy */
-			if(mob->player.name) {
-				mcopy->player.name = strdup(mob->player.name);
-			}
-			else {
-				mcopy->player.name = NULL;
-			}
-
-			if(mob->player.short_descr) {
-				mcopy->player.short_descr = strdup(mob->player.short_descr);
-			}
-			else {
-				mcopy->player.short_descr = NULL;
-			}
-
-			if(mob->player.long_descr) {
-				mcopy->player.long_descr = strdup(mob->player.long_descr);
-			}
-			else {
-				mcopy->player.long_descr = NULL;
-			}
-
-			if(mob->player.description) {
-				mcopy->player.description = strdup(mob->player.description);
-			}
-			else {
-				mcopy->player.description = NULL;
+			/* clone nuovo: stat base del mob (prima dell'eq, che le riapplica) */
+			if(full) {
+				clone_mob_stats(mcopy, mob);
 			}
 
 			/* clone EQ equiped */
 			for(j = 0; j < MAX_WEAR; j++) {
 				if(mob->equipment[j]) {
+					if(full && clone_obj_is_edit(mob->equipment[j])) {
+						++skipped_edit;
+						continue;
+					}
 					/* clone mob->equipment[j] */
-					if((ocopy = clone_obj(mob->equipment[j])) != NULL) {
+					if((ocopy = clone_fn(mob->equipment[j])) != NULL) {
 						if(mob->equipment[j]->contains) {
-							clone_container_obj(ocopy,
-												mob->equipment[j]);
+							clone_container_with(ocopy, mob->equipment[j], clone_fn, skip);
 						}
 						equip_char(mcopy, ocopy, j);
 					}
@@ -11100,9 +12278,13 @@ ACTION_FUNC(do_clone) {
 			/* clone EQ carried */
 			if(mob->carrying) {
 				for(obj = mob->carrying; obj; obj = obj->next_content) {
-					if((ocopy = clone_obj(obj)) != NULL) {
+					if(full && clone_obj_is_edit(obj)) {
+						++skipped_edit;
+						continue;
+					}
+					if((ocopy = clone_fn(obj)) != NULL) {
 						if(obj->contains) {
-							clone_container_obj(ocopy, obj);
+							clone_container_with(ocopy, obj, clone_fn, skip);
 						}
 						/* move obj to cloned mobs carrying */
 						obj_to_char(ocopy, mcopy);
@@ -11112,8 +12294,10 @@ ACTION_FUNC(do_clone) {
 
 			/* put */
 			char_to_room(mcopy, ch->in_room);
-			act("$n ha clonato $N!", FALSE, ch, 0, mob, TO_ROOM);
-			act("Hai clonato $N.", FALSE, ch, 0, mob, TO_CHAR);
+			/* il nome e' quello del clone (con cloneoriginal: del prototipo) */
+			act("$n ha clonato $N!", FALSE, ch, 0, mcopy, TO_ROOM);
+			snprintf(buf, sizeof(buf), "Hai clonato $N%s.", tag);
+			act(buf, FALSE, ch, 0, mcopy, TO_CHAR);
 		} /* end mob clone for */
 
 	}
@@ -11131,6 +12315,10 @@ ACTION_FUNC(do_clone) {
 		}
 		if(obj->item_number < 0) {
 			send_to_char("Non puoi clonarlo.\r\n", ch);
+			return;
+		}
+		if(full && clone_obj_is_edit(obj)) {
+			send_to_char("Non puoi clonare un oggetto editato.\r\n", ch);
 			return;
 		}
 		if(GetMaxLevel(ch) < MAESTRO_DEI_CREATORI) {
@@ -11152,9 +12340,12 @@ ACTION_FUNC(do_clone) {
 			}
 		}
 		for(i = 0; i < count; i++) {
-			ocopy = clone_obj(obj);
+			ocopy = clone_fn(obj);
+			if(ocopy == NULL) {
+				return;
+			}
 			if(obj->contains) {
-				clone_container_obj(ocopy, obj);
+				clone_container_with(ocopy, obj, clone_fn, skip);
 			}
 			/* put */
 			if(where == 1) {
@@ -11163,15 +12354,41 @@ ACTION_FUNC(do_clone) {
 			else {
 				obj_to_room(ocopy, ch->in_room);
 			}
-			act("$n ha clonato $p!", FALSE, ch, obj, 0, TO_ROOM);
-			act("Hai clonato $p.", FALSE, ch, obj, 0, TO_CHAR);
+			act("$n ha clonato $p!", FALSE, ch, ocopy, 0, TO_ROOM);
+			snprintf(buf, sizeof(buf), "Hai clonato $p%s.", tag);
+			act(buf, FALSE, ch, ocopy, 0, TO_CHAR);
 		}
 	}
 	else {
-		send_to_char("uso: Clone <mob/obj> nome [count]\r\n", ch);
+		send_to_char(usage, ch);
 		return;
 	}
-	return;
+	if(skipped_edit > 0) {
+		snprintf(buf, sizeof(buf), "(%d %s non clonat%s)\r\n", skipped_edit,
+				 skipped_edit == 1 ? "oggetto editato" : "oggetti editati",
+				 skipped_edit == 1 ? "o" : "i");
+		send_to_char(buf, ch);
+	}
+}
+
+} // namespace
+
+void clone_container_obj(struct obj_data* to, struct obj_data* obj) {
+	clone_container_with(to, obj, clone_obj_proto);
+}
+
+void clone_container_obj_full(struct obj_data* to, struct obj_data* obj) {
+	clone_container_with(to, obj, clone_obj_full);
+}
+
+/* clone: copia con le modifiche (oggetti, eq/inventario, stat base dei mob). */
+ACTION_FUNC(do_clone) {
+	do_clone_mode(ch, arg, true);
+}
+
+/* cloneoriginal: prototipo puro (oggetto, mob e il suo eq), EDIT compresi. */
+ACTION_FUNC(do_cloneoriginal) {
+	do_clone_mode(ch, arg, false);
 }
 
 ACTION_FUNC(do_viewfile) {
@@ -11226,7 +12443,7 @@ ACTION_FUNC(do_osave) {
 	{
 		send_to_char(
 			"Osave <oggetto> <vnum> [vnum_originale]  - file objects/\n\r"
-			"Osave <oggetto> db [base_vnum|procarea]   - edit MySQL\n\r",
+			"Osave <oggetto> db [base_vnum|procarea] [force|originale] - edit MySQL\n\r",
 			ch);
 		return;
 	}
@@ -11242,14 +12459,16 @@ ACTION_FUNC(do_osave) {
 	{
 		send_to_char(
 			"Osave <oggetto> <vnum> [vnum_originale]  - file objects/\n\r"
-			"Osave <oggetto> db [base_vnum|procarea]   - edit MySQL\n\r",
+			"Osave <oggetto> db [base_vnum|procarea] [force|originale] - edit MySQL\n\r",
 			ch);
 		return;
 	}
 
 #if USE_MYSQL
 	if(!str_cmp(field, "db")) {
+		char field3[120];
 		arg = one_argument(arg, field2);
+		arg = one_argument(arg, field3);
 		int base_vnum = 0;
 		const bool procarea_alias =
 			(*field2 && (!str_cmp(field2, "procarea") || !str_cmp(field2, "premio")));
@@ -11261,7 +12480,7 @@ ACTION_FUNC(do_osave) {
 			}
 			if(!procarea_obj_is_reward(obj)) {
 				send_to_char(
-					"Non sembra un premio procarea (65100-65325 / PROCAREA-REWARD).\n\r"
+					"Non sembra un premio procarea (65100-65329 / PROCAREA-REWARD).\n\r"
 					"Usa: osave <obj> db <base_vnum>\n\r",
 					ch);
 				return;
@@ -11298,9 +12517,43 @@ ACTION_FUNC(do_osave) {
 			if(base_vnum <= 0) {
 				send_to_char(
 					"Non riesco a dedurre il prototipo base. Usa: osave <obj> db <base_vnum>\n\r"
-					"     osave <obj> db procarea   (premi Dimensione Effimera)\n\r",
+					"     osave <obj> db procarea   (premi Dimensione Effimera)\n\r"
+					"     osave <obj> db <base> force  (aggiorna anche char_vnum)\n\r",
 					ch);
 				return;
+			}
+		}
+
+		/* Opzionale: force | <vnum_originale> — aggiorna char_vnum (prototipo listino). */
+		bool force_original = false;
+		int original_vnum = 0;
+		if(*field3) {
+			if(!str_cmp(field3, "force") || !str_cmp(field3, "originale")) {
+				force_original = true;
+				original_vnum = base_vnum;
+			}
+			else {
+				original_vnum = atoi(field3);
+				if(original_vnum < 1 || original_vnum > 99999) {
+					send_to_char(
+						"vnum_originale non valido. Usa: force | <vnum>\n\r",
+						ch);
+					return;
+				}
+				if(original_vnum >= LOW_EDITED_ITEMS &&
+				   original_vnum <= HIGH_EDITED_ITEMS) {
+					send_to_char(
+						"vnum_originale non puo' essere nel range edit 34k.\n\r",
+						ch);
+					return;
+				}
+				if(real_object(original_vnum) < 0) {
+					send_to_char(
+						"Quel vnum_originale non esiste nel database oggetti.\n\r",
+						ch);
+					return;
+				}
+				force_original = true;
 			}
 		}
 
@@ -11308,15 +12561,28 @@ ACTION_FUNC(do_osave) {
 			send_to_char("Salvataggio annullato: accorcia name/short/description.\n\r", ch);
 			return;
 		}
+
+		const int old_char_vnum = obj->char_vnum;
+		if(force_original) {
+			obj->char_vnum = original_vnum;
+		}
+
 		const bool updating = (obj->db_instance_id != 0);
 		const unsigned long long id = object_instance_persist(obj, base_vnum, 0, ch);
 		if(id == 0) {
+			if(force_original) {
+				obj->char_vnum = old_char_vnum;
+			}
 			send_to_char("Salvataggio edit MySQL fallito.\n\r", ch);
 			return;
 		}
 
-		if(obj->char_vnum == 0 ||
-		   (obj->char_vnum >= LOW_EDITED_ITEMS && obj->char_vnum <= HIGH_EDITED_ITEMS)) {
+		if(force_original) {
+			obj->char_vnum = original_vnum;
+		}
+		else if(obj->char_vnum == 0 ||
+				(obj->char_vnum >= LOW_EDITED_ITEMS &&
+				 obj->char_vnum <= HIGH_EDITED_ITEMS)) {
 			obj->char_vnum = base_vnum;
 		}
 		SET_BIT(obj->obj_flags.extra_flags2, ITEM2_EDIT);
@@ -11331,14 +12597,20 @@ ACTION_FUNC(do_osave) {
 			object_exclude_from_zone_limit(obj, old_rnum);
 		}
 
-		sprintf(buf, "Object %s saved as edit list#%u (base %d)\n\r", obj->name,
-				object_instance_active_list_num(id), base_vnum);
+		sprintf(buf, "Object %s saved as edit list#%u (base %d original %d)\n\r",
+				obj->name, object_instance_active_list_num(id), base_vnum,
+				obj->char_vnum);
 		mudlog(LOG_PLAYERS, "%s", buf);
 		sprintf(buf,
-				"Ho salvato %s come edit lista #%u (base vnum %d)%s.\n\r", obj->name,
-				object_instance_active_list_num(id), base_vnum,
-				updating ? " [update]" : " [nuovo]");
+				"Ho salvato %s come edit lista #%u (base vnum %d, originale %d)%s.\n\r",
+				obj->name, object_instance_active_list_num(id), base_vnum,
+				obj->char_vnum, updating ? " [update]" : " [nuovo]");
 		send_to_char(buf, ch);
+		if(force_original && old_char_vnum != obj->char_vnum) {
+			sprintf(buf, "char_vnum (originale) aggiornato: %d -> %d\n\r",
+					old_char_vnum, obj->char_vnum);
+			send_to_char(buf, ch);
+		}
 		if(procarea_is_reward_vnum(base_vnum) || procarea_obj_is_reward(obj)) {
 			SET_BIT(obj->obj_flags.extra_flags2, ITEM2_PROCAREA_REWARD);
 			send_to_char(
@@ -11440,6 +12712,10 @@ ACTION_FUNC(do_osave) {
 //	write_obj_to_file(obj, f);
 	write_obj_to_file(obj, f, vnum2);
 	fclose(f);
+	InvalidateWeaponProtoDiceCache(static_cast<int>(vnum));
+	if(vnum2 > 0 && vnum2 != vnum) {
+		InvalidateWeaponProtoDiceCache(static_cast<int>(vnum2));
+	}
 
 	/* check for valid VNUM period */
 	if(real_object(vnum) != -1)
@@ -11655,42 +12931,31 @@ ACTION_FUNC(do_odelete) {
 }
 
 ACTION_FUNC(do_wreset) { // SALVO aggiunto comando wreset
-	int i, c = 0, z = 0;
-	char buf[80];
-
-	if(!IS_PC(ch)) {
+	if(ch == nullptr || !IS_PC(ch)) {
 		return;
 	}
 
-	mudlog(LOG_CHECK, "Comando wreset eseguito da %s su %d zone.",
-		   ((ch!=NULL) ? GET_NAME(ch) : "(null)"), (top_of_zone_table + 1));
-	for(i = 0; i <= top_of_zone_table; i++) {
-		if(zone_table[i].start == 0) {
-			char* s;
-			int d, e;
-			s = zone_table[i].name;
-			d = (i ? (zone_table[i - 1].top + 1) : 0);
-			zone_table[i].bottom = d;
-			e = zone_table[i].top;
-
-			mudlog(LOG_CHECK,
-				   "Performing GOD boot-time init of %d:%s (rooms %d-%d).",
-				   zone_table[i].num, s, d, e);
-			reset_zone(i);
-			c++;
+	mudlog(LOG_CHECK, "Command wreset run by %s on %d zones.", GET_NAME(ch),
+		   top_of_zone_table + 1);
+	int initialized = 0;
+	int already = 0;
+	for(int i = 0; i <= top_of_zone_table; ++i) {
+		zone_data& zd = zone_table[i];
+		if(zd.start != 0) {
+			++already;
+			continue;
 		}
-		else {
-			z++;
-		}
+		zd.bottom = i != 0 ? zone_table[i - 1].top + 1 : 0;
+		const std::string_view name = zd.name != nullptr ? zd.name : "?";
+		mudlog(LOG_CHECK, "Performing GOD boot-time init of %d:%s (rooms %d-%d).",
+			   zd.num, std::string(name), zd.bottom, zd.top);
+		reset_zone(i);
+		++initialized;
 	}
-	sprintf(buf, "wreset ha inizializzato %d zone, %d gia' init, su %d.", c,
-			z, top_of_zone_table + 1);
-	if(ch != NULL) {
-		send_to_char(buf, ch);
-	}
-	else {
-		mudlog(LOG_CHECK, buf);
-	}
+	const std::string msg = "wreset ha inizializzato " + std::to_string(initialized) +
+							" zone, " + std::to_string(already) + " gia' attive, su " +
+							std::to_string(top_of_zone_table + 1) + ".\n\r";
+	send_to_char(msg.c_str(), ch);
 }
 
 ACTION_FUNC(do_personalize)
@@ -12672,10 +13937,12 @@ void wiz_list(struct char_data* ch, int scope) {
 
 void wiz_usage(struct char_data* ch) {
 	send_to_char(
-		"Uso: vaultplan list [personale|account|clan]\n\r"
-		"     vaultplan set <personale|account|clan> <1-5|piano> <campo> <valore>\n\r"
-		"     vaultplan reload\n\r"
+		"Uso: configure vault list [personale|account|clan]\n\r"
+		"     configure vault set <personale|account|clan> <1-5|piano> <campo> <valore>\n\r"
+		"     configure vault reload\n\r"
+		"(alias: vaultplan …)\n\r"
 		"Campi: capacity unico affitto acquisto canone rune_unico rune_canone tassa\n\r"
+		"Valori: cifre, punti migliaia o k/m (es. 50k, 1.500.000).\n\r"
 		"(0 = formula non disponibile). Le modifiche valgono subito: il listino\n\r"
 		"e' letto dal DB a ogni uso. reload crea le righe mancanti dal listino base.\n\r",
 		ch);
@@ -12747,7 +14014,8 @@ ACTION_FUNC(do_vaultplan) {
 				return;
 			}
 			if(a4[0] && !parsed) {
-				send_str(ch, fmt("Valore '%s' non valido: serve un numero intero non negativo.\n\r", a4));
+				send_str(ch, fmt("Valore '%s' non valido: intero >= 0, punti migliaia o k/m.\n\r",
+				                 a4));
 				return;
 			}
 			if(scope < 0 || tier < 1 || !col || !parsed) {
@@ -13263,7 +14531,7 @@ void info_edit(struct char_data* ch, const std::string& name, const InfoEdit& e)
 			}
 			const std::optional<VaultPlan> np = load_plan(c.scope, e.tier);
 			if(!np) {
-				send_str(ch, fmt("Il piano %s non esiste nel listino (vedi vaultplan list).\n\r",
+				send_str(ch, fmt("Il piano %s non esiste nel listino (vedi configure vault list).\n\r",
 				                 tier_name(e.tier)));
 				return;
 			}

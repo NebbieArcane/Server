@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <charconv>
+#include <limits>
 #include <string>
 #include <string_view>
 /***************************  General include ************************************/
@@ -32,9 +33,9 @@
 #include "structs.hpp"
 #include "utility.hpp"
 #include "vt100c.hpp"
+#include "editor_term.hpp"
 
 namespace Alarmud {
-
 
 #define MOB_MAIN_MENU         0
 #define CHANGE_MOB_NAME       1
@@ -66,6 +67,36 @@ namespace Alarmud {
 
 
 
+namespace {
+
+/* Dichiarazioni interne anticipate: usate da do_medit/MobEdit
+ * e tra loro prima della definizione. */
+/* invalid_count > 0: tra il menu e il prompt avvisa che la scelta non era
+ * tra 1 e invalid_count (EditorBitMenuInvalid). */
+void UpdateMobMenu(struct char_data* ch, int invalid_count = 0);
+void ChangeMobSpecial(struct char_data* ch, const char* arg, int type);
+void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type);
+void ChangeMobName(struct char_data* ch, const char* arg, int type);
+void ChangeMobShort(struct char_data* ch, const char* arg, int type);
+void ChangeMobLong(struct char_data* ch, const char* arg, int type);
+void ChangeMobDesc(struct char_data* ch, const char* arg, int type);
+void ChangeMobAlign(struct char_data* ch, const char* arg, int type);
+void ChangeMobHitp(struct char_data* ch, const char* arg, int type);
+void ChangeMobArmor(struct char_data* ch, const char* arg, int type);
+void ChangeMobDamplus(struct char_data* ch, const char* arg, int type);
+void ChangeMobDamsize(struct char_data* ch, const char* arg, int type);
+void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type);
+void ChangeMobMultatt(struct char_data* ch, const char* arg, int type);
+void MobHitReturn(struct char_data* ch, const char* arg, int type);
+void ChangeMobExp(struct char_data* ch, const char* arg, int type);
+void ChangeMobDpos(struct char_data* ch, const char* arg, int type);
+void ChangeMobRace(struct char_data* ch, const char* arg, int type);
+void ChangeMobResist(struct char_data* ch, const char* arg, int type);
+void ChangeMobImmune(struct char_data* ch, const char* arg, int type);
+void ChangeMobSuscep(struct char_data* ch, const char* arg, int type);
+void ChangeMobSound(struct char_data* ch, const char* arg, int type);
+void ChangeMobDsound(struct char_data* ch, const char* arg, int type);
+
 const char* mob_edit_menu = "    1) Name                    2) Short description\n\r"
 							"    3) Long description        4) Description\n\r"
 							"    5) Action flags            6) Affect flags\n\r"
@@ -81,225 +112,96 @@ const char* mob_edit_menu = "    1) Name                    2) Short description
 
 
 void ChangeMobActFlags(struct char_data* ch, const char* arg, int type) {
-	int i, row, update;
-	char buf[255];
+	int update = 0;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, 32, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = 1 << update;
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 31) {
-			return;
-		}
-		i = 1<<update;
-
-		if(i != ACT_POLYSELF)  {         /* do not allow polyself flags */
-			if(IS_SET(ch->specials.mobedit->specials.act, i)) {
-				REMOVE_BIT(ch->specials.mobedit->specials.act, i);
-			}
-			else {
-				SET_BIT(ch->specials.mobedit->specials.act, i);
+			if(i != ACT_POLYSELF)  {         /* do not allow polyself flags */
+				if(IS_SET(ch->specials.mobedit->specials.act, i)) {
+					REMOVE_BIT(ch->specials.mobedit->specials.act, i);
+				}
+				else {
+					SET_BIT(ch->specials.mobedit->specials.act, i);
+				}
 			}
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        sprintf(buf, VT_HOMECLR);
-        send_to_char(buf, ch);
-        sprintf(buf, "Mobile Action Flags:");
-        send_to_char(buf, ch);
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->specials.act), action_bits, 32},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Action Flags:", words, 1, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, 32);
+	}
 
-        row = 0;
-        for(i = 0; i < 32; i++)
-        {
-            sprintf(buf, VT_CURSPOS, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            send_to_char(buf, ch);
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->specials.act & (1<<i)) ? "X" : " "), action_bits[i]);
-            send_to_char(buf, ch);
-        }
-
-        sprintf(buf, VT_CURSPOS, 20, 1);
-        send_to_char(buf, ch);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Action Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 32; i++)
-        {
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->specials.act & (1<<i)) ? "X" : " ") % action_bits[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->specials.act & (1<<i)) ? "X" : " ") % action_bits[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\r\n\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-	send_to_char("Select the number to toggle, <C/R> to return to main menu.\n\r--> ",ch);
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobAffFlags(struct char_data* ch, const char* arg, int type) {
-	int row, update;
-	char buf[255];
-	long i;
-	unsigned long check = 0;
+	int update = 0;
+	constexpr int kAffToggleCount = 37; /* voci 1-37 attivabili; 38-41 solo in lista */
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, kAffToggleCount, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const unsigned long check = (update < 32) ? (1UL << update) : (1UL << (update - 32));
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 36) {
-			return;
+			if(update < 32) {
+				if(IS_SET(ch->specials.mobedit->specials.affected_by, check)) {
+					REMOVE_BIT(ch->specials.mobedit->specials.affected_by, check);
+				}
+				else {
+					SET_BIT(ch->specials.mobedit->specials.affected_by, check);
+				}
+			}
+			else {
+				if(IS_SET(ch->specials.mobedit->specials.affected_by2, check)) {
+					REMOVE_BIT(ch->specials.mobedit->specials.affected_by2, check);
+				}
+				else {
+					SET_BIT(ch->specials.mobedit->specials.affected_by2, check);
+				}
+			}
 		}
-		check = (update < 32) ? (1UL << update) : (1UL << (update - 32));
-
-        if(update<32)
-        {
-            if(IS_SET(ch->specials.mobedit->specials.affected_by, check)) {
-                REMOVE_BIT(ch->specials.mobedit->specials.affected_by, check);
-            }
-            else {
-                SET_BIT(ch->specials.mobedit->specials.affected_by, check);
-            }
-        }
-        else
-        {
-            if(IS_SET(ch->specials.mobedit->specials.affected_by2, check)) {
-                REMOVE_BIT(ch->specials.mobedit->specials.affected_by2, check);
-            }
-            else {
-                SET_BIT(ch->specials.mobedit->specials.affected_by2, check);
-            }
-        }
 	}
 
-    if(ch->term == VT100)
-    {
-        sprintf(buf, VT_HOMECLR);
-        send_to_char(buf, ch);
-        sprintf(buf, "Mobile Affect Flags:");
-        send_to_char(buf, ch);
+	{
+		/* 32 voci di affected_bits + le prime 9 di affected_bits2, come prima. */
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->specials.affected_by), affected_bits, 32},
+			{static_cast<unsigned long>(ch->specials.mobedit->specials.affected_by2), affected_bits2, 9},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Affect Flags:", words, 2, nullptr, true);
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, kAffToggleCount);
+	}
 
-        row = 0;
-        for(i = 0; i < 41; i++)
-        {
-            sprintf(buf, VT_CURSPOS, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            send_to_char(buf, ch);
-            check = (i < 32) ? (1UL << i) : (1UL << (i - 32));
-            if (i < 32)
-            {
-                sprintf(buf, "%-2ld [%s] %s", i + 1, ((ch->specials.mobedit->specials.affected_by & (check)) ? "X" : " "), affected_bits[ i ]);
-                send_to_char(buf, ch);
-            }
-            else
-            {
-                sprintf(buf, "%-2ld [%s] %s", i + 1, ((ch->specials.mobedit->specials.affected_by2 & (check)) ? "X" : " "), affected_bits2[ i-32 ]);
-                send_to_char(buf, ch);
-            }
-        }
-
-        sprintf(buf, VT_CURSPOS, 21, 1);
-        send_to_char(buf, ch);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Affect Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 41; i++)
-        {
-            check = (i < 32) ? (1UL << i) : (1UL << (i - 32));
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i < 32)
-            {
-                if(i & 1)
-                {
-                    fmt2 % "" % (i + 1) % ((ch->specials.mobedit->specials.affected_by & (check)) ? "X" : " ") % affected_bits[i];
-                    sb.append(fmt2.str().c_str());
-                }
-                else
-                {
-                    fmt % (i + 1) % ((ch->specials.mobedit->specials.affected_by & (check)) ? "X" : " ") % affected_bits[i];
-                    sb.append(fmt.str().c_str());
-                    x = strlen(fmt.str().c_str());
-                }
-            }
-            else
-            {
-                if(i & 1)
-                {
-                    fmt2 % "" % (i + 1) % ((ch->specials.mobedit->specials.affected_by2 & (check)) ? "X" : " ") % affected_bits2[i-32];
-                    sb.append(fmt2.str().c_str());
-                }
-                else
-                {
-                    fmt % (i + 1) % ((ch->specials.mobedit->specials.affected_by2 & (check)) ? "X" : " ") % affected_bits2[i-32];
-                    sb.append(fmt.str().c_str());
-                    x = strlen(fmt.str().c_str());
-                }
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\r\n\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-	send_to_char("Select the number to toggle, <C/R> to return to main menu.\n\r--> ",ch);
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
+
+
+} // namespace
 
 
 ACTION_FUNC(do_medit) {
@@ -354,31 +256,31 @@ ACTION_FUNC(do_medit) {
 }
 
 
-void UpdateMobMenu(struct char_data* ch) {
-	char buf[255];
+namespace {
+
+void UpdateMobMenu(struct char_data* ch, int invalid_count) {
 	struct char_data* mob;
 
 	mob = ch->specials.mobedit;
 
-	send_to_char(VT_HOMECLR, ch);
-	sprintf(buf, VT_CURSPOS, 1, 1);
-	send_to_char(buf, ch);
-    if(ch->term != VT100)
-    {
-        send_to_char("\n\r\n\r", ch);
-    }
-	sprintf(buf, "Mobile Name: %s", GET_NAME(mob));
-	send_to_char(buf, ch);
+	EditorClear(ch);
+	EditorGoto(ch, 1, 1);
+	EditorSend(ch, std::string("Mobile Name: ") + EditorStr(GET_NAME(mob)));
     if(ch->term != VT100)
     {
         send_to_char("\n\r", ch);
     }
-	sprintf(buf, VT_CURSPOS, 3, 1);
-	send_to_char(buf, ch);
+	EditorGoto(ch, 3, 1);
 	send_to_char("Menu:\n\r", ch);
 	send_to_char(mob_edit_menu, ch);
-	send_to_char("--> ", ch);
+	if(invalid_count > 0) {
+		EditorBitMenuInvalid(ch, invalid_count);
+	}
+	EditorPrompt(ch, "--> ");
 }
+
+
+} // namespace
 
 
 void MobEdit(struct char_data* ch, const char* arg) {
@@ -389,7 +291,14 @@ void MobEdit(struct char_data* ch, const char* arg) {
 			GET_POS(ch)=POSITION_STANDING;
 			return;
 		}
-		switch(atoi(arg)) {
+		/* 0 o soli spazi: menu ridisegnato come prima; testo o numero fuori
+		 * menu: menu ridisegnato con l'avviso. */
+		int choice = 0;
+		if(EditorParseIntRange(arg, 0, 23, &choice) == EditorBitMenuParse::Invalid) {
+			UpdateMobMenu(ch, 23);
+			return;
+		}
+		switch(choice) {
 		case 0:
 			UpdateMobMenu(ch);
 			return;
@@ -571,8 +480,31 @@ void MobEdit(struct char_data* ch, const char* arg) {
 }
 
 
+namespace {
+
+/* Valore di un campo numerico di medit in [min, max]. true: *value letto.
+ * false: gia' gestito (soli spazi: menu principale; non numerico o fuori
+ * range: avviso "inserisci un numero da MIN a MAX." e di nuovo prompt, il
+ * campo non cambia). */
+bool MobReadInt(struct char_data* ch, const char* arg, const char* prompt,
+				int min, int max, int* value) {
+	const EditorBitMenuParse parsed = EditorParseIntRange(arg, min, max, value);
+	if(parsed == EditorBitMenuParse::Valid) {
+		return true;
+	}
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorValueRangeInvalid(ch, min, max, prompt);
+		return false;
+	}
+	ch->specials.medit = MOB_MAIN_MENU;
+	UpdateMobMenu(ch);
+	return false;
+}
+
 void ChangeMobSpecial(struct char_data* ch, const char* arg, int type) {
-	char buf[256], proc[256], parms[256];
+	/* proc/parms: buffer di one_argument/only_argument e chiave di bsearch
+	 * (API C); gli special restano alla fase 6. */
+	char proc[256], parms[256];
 	struct char_data* mob;
 	struct OtherSpecialProcEntry* op;
 	int i;
@@ -624,17 +556,12 @@ void ChangeMobSpecial(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Special: %s %s", 	mob_index[mob->nr].specname ?
-													mob_index[mob->nr].specname :
-													"nothing",
-													mob_index[mob->nr].specparms ?
-													mob_index[mob->nr].specparms :
-													"");
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Mobile Special (name, parameters), type 'none' for no-special: ", ch);
+	EditorSend(ch, std::string("Current Mobile Special: ") +
+				   (mob_index[mob->nr].specname ? mob_index[mob->nr].specname : "nothing") +
+				   " " + EditorStr(mob_index[mob->nr].specparms));
+	EditorPrompt(ch, "\n\r\n\rNew Mobile Special (name, parameters), type 'none' for no-special: ");
 
 	return;
 }
@@ -648,25 +575,8 @@ void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type) {
 	const char* const prompt = "\n\r\n\rNew Spellpower [0-127]: ";
 
 	if(type != ENTER_CHECK) {
-		std::string_view in = arg ? arg : "";
-		while(!in.empty() && (in.front() == ' ' || in.front() == '\t')) {
-			in.remove_prefix(1);
-		}
-		while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
-							  in.back() == '\n' || in.back() == '\r')) {
-			in.remove_suffix(1);
-		}
-		if(in.empty()) {
-			ch->specials.medit = MOB_MAIN_MENU;
-			UpdateMobMenu(ch);
-			return;
-		}
 		int value = 0;
-		const char* const last = in.data() + in.size();
-		const auto [ptr, ec] = std::from_chars(in.data(), last, value);
-		if(ec != std::errc() || ptr != last || value < 0 || value > 127) {
-			send_to_char("\n\rEh no: serve un numero tra 0 e 127.", ch);
-			send_to_char(prompt, ch);
+		if(!MobReadInt(ch, arg, prompt, 0, 127, &value)) {
 			return;
 		}
 		GET_BASE_SPELLPOWER(mob) = static_cast<sbyte>(value);
@@ -677,16 +587,15 @@ void ChangeMobSpellpower(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	send_to_char(VT_HOMECLR, ch);
+	EditorClear(ch);
 	const std::string current = "Current Mob Spellpower: " +
 		std::to_string(static_cast<int>(GET_BASE_SPELLPOWER(mob)));
 	send_to_char(current.c_str(), ch);
-	send_to_char(prompt, ch);
+	EditorPrompt(ch, prompt);
 }
 
 
 void ChangeMobName(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK)
@@ -707,18 +616,15 @@ void ChangeMobName(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Name: %s",GET_NAME(mob));
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Mobile Name: ", ch);
+	EditorSend(ch, std::string("Current Mobile Name: ") + EditorStr(GET_NAME(mob)));
+	EditorPrompt(ch, "\n\r\n\rNew Mobile Name: ");
 
 	return;
 }
 
 void ChangeMobShort(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK)
@@ -739,18 +645,15 @@ void ChangeMobShort(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Short Description: %s", mob->player.short_descr);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Mobile Short Description: ", ch);
+	EditorSend(ch, std::string("Current Mobile Short Description: ") + EditorStr(mob->player.short_descr));
+	EditorPrompt(ch, "\n\r\n\rNew Mobile Short Description: ");
 
 	return;
 }
 
 void ChangeMobLong(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK)
@@ -771,19 +674,16 @@ void ChangeMobLong(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mobile Long Description: %s", mob->player.long_descr);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Mobile Long Description: ", ch);
+	EditorSend(ch, std::string("Current Mobile Long Description: ") + EditorStr(mob->player.long_descr));
+	EditorPrompt(ch, "\n\r\n\rNew Mobile Long Description: ");
 
 	return;
 }
 
 
 void ChangeMobDesc(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK) {
@@ -792,27 +692,23 @@ void ChangeMobDesc(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
 	mob=ch->specials.mobedit;
-	sprintf(buf, "Current Mobile Description:\n\r");
-	send_to_char(buf, ch);
+	send_to_char("Current Mobile Description:\n\r", ch);
 	send_to_char(mob->player.description, ch);
 	send_to_char("\n\r\n\rNew Mobile Description:\n\r", ch);
-	send_to_char("(Terminate with a @. Press <C/R> again to continue)\n\r", ch);
-	free(mob->player.description);
-	mob->player.description = NULL;
-	ch->desc->str = &mob->player.description;
-	ch->desc->max_str = MAX_STRING_LENGTH;
+	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
+	EditorBeginText(ch, &mob->player.description);
 	return;
 }
 
 
 void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	long change;
+	const char* const prompt =
+		"\n\r\n\rNew Alignment [between -1000[evil] and 1000[good]: ";
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -824,23 +720,21 @@ void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<-1000 || change>1000) {
-			change=0;
+		int value = 0;
+		if(!MobReadInt(ch, arg, prompt, -1000, 1000, &value)) {
+			return;
 		}
+		change = value;
 		GET_ALIGNMENT(mob) = change;
 		ch->specials.medit = MOB_MAIN_MENU;
 		UpdateMobMenu(ch);
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Alignment: %d", GET_ALIGNMENT(mob));
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Alignment [between -1000[evil] and 1000[good]: ",
-				 ch);
+	EditorSend(ch, "Current Mob Alignment: " + std::to_string(GET_ALIGNMENT(mob)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -848,9 +742,9 @@ void ChangeMobAlign(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Maximum Hit Points: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -861,9 +755,10 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<=0) {
-			change=1;
+		/* max_hit e' uno sh_int: 1..32767 (0 o meno prima diventava 1). */
+		if(!MobReadInt(ch, arg, prompt, 1, std::numeric_limits<sh_int>::max(),
+					   &change)) {
+			return;
 		}
 		mob->points.max_hit = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -871,12 +766,10 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Maximum Hit Points: %d", GET_MAX_HIT(mob));
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Maximum Hit Points: ", ch);
+	EditorSend(ch, "Current Maximum Hit Points: " + std::to_string(GET_MAX_HIT(mob)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -884,9 +777,10 @@ void ChangeMobHitp(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
-	signed int change;
+	int change;
+	const char* const prompt =
+		"\n\r\n\rNew Mob Armor Class[between -100[armored] and 100[naked]: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -897,23 +791,19 @@ void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<-100 || change>100) {
-			change=0;
+		if(!MobReadInt(ch, arg, prompt, -100, 100, &change)) {
+			return;
 		}
 		mob->points.armor = change;
-		sprintf(buf,"%d %d",change,mob->points.armor);
 		ch->specials.medit = MOB_MAIN_MENU;
 		UpdateMobMenu(ch);
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Armor Class: %d", mob->points.armor);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Mob Armor Class[between -100[armored] and 100[naked]: ", ch);
+	EditorSend(ch, "Current Mob Armor Class: " + std::to_string(mob->points.armor));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -921,9 +811,9 @@ void ChangeMobArmor(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Damroll Plus: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -934,9 +824,11 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<=0 || change>255) {
-			change=1;
+		/* damroll e' un sbyte: 1..127 (prima i valori fuori range
+		 * diventavano 1, e sopra 127 il campo si corrompeva). */
+		if(!MobReadInt(ch, arg, prompt, 1, std::numeric_limits<sbyte>::max(),
+					   &change)) {
+			return;
 		}
 		mob->points.damroll = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -944,12 +836,11 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Damroll Plus: %d", mob->points.damroll);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Damroll Plus: ", ch);
+	EditorSend(ch, "Current Mob Damroll Plus: " +
+				   std::to_string(static_cast<int>(mob->points.damroll)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -957,9 +848,9 @@ void ChangeMobDamplus(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Damage Dice Number of Sides: ";
 
 	if(type != ENTER_CHECK)
 		if(!*arg || (*arg == '\n')) {
@@ -970,9 +861,9 @@ void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<=0 || change>255) {
-			change=1;
+		/* damsizedice e' un ubyte: 1..255. */
+		if(!MobReadInt(ch, arg, prompt, 1, 255, &change)) {
+			return;
 		}
 		mob->specials.damsizedice = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -980,21 +871,20 @@ void ChangeMobDamsize(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Mob Damage Dice Number of Sides: %d", mob->specials.damsizedice);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Damage Dice Number of Sides: ", ch);
+	EditorSend(ch, "Current Mob Damage Dice Number of Sides: " +
+				   std::to_string(static_cast<int>(mob->specials.damsizedice)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 
 void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Number of Times Damage Dice is rolled: ";
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -1006,25 +896,21 @@ void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<=0) {
-			change=1;
+		/* damnodice e' un ubyte: 1..255. */
+		if(!MobReadInt(ch, arg, prompt, 1, 255, &change)) {
+			return;
 		}
-		if(change<=0 || change>255) {
-			change=1;
-		}
+		mob->specials.damnodice = change;
 		ch->specials.medit = MOB_MAIN_MENU;
 		UpdateMobMenu(ch);
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
-	sprintf(buf, "Current Number of Times Damage Dice is rolled: %d",
-			mob->specials.damnodice);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Number of Times Damage Dice is rolled: ", ch);
+	EditorSend(ch, "Current Number of Times Damage Dice is rolled: " +
+				   std::to_string(static_cast<int>(mob->specials.damnodice)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -1032,9 +918,9 @@ void ChangeMobDamnumb(struct char_data* ch, const char* arg, int type) {
 
 
 void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Number of Attacks: ";
 
 	mob=ch->specials.mobedit;
 
@@ -1047,9 +933,11 @@ void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
 	}
 
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<1) {
-			change = 1;
+		/* mult_att e' un float, ma l'editor accetta solo interi; non c'e'
+		 * un tetto nel codice, resta il range del valore letto (int). */
+		if(!MobReadInt(ch, arg, prompt, 1, std::numeric_limits<int>::max(),
+					   &change)) {
+			return;
 		}
 		mob->mult_att = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -1057,8 +945,7 @@ void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
 	if(mob->specials.mobtype=='S') {
 		send_to_char("This is a simple mobile, and does not have a number of "
@@ -1067,9 +954,9 @@ void ChangeMobMultatt(struct char_data* ch, const char* arg, int type) {
 		MobHitReturn(ch, "", ENTER_CHECK);
 		return;
 	}
-	sprintf(buf, "Current Mob Number of Attacks: %f", mob->mult_att);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Number of Attacks: ", ch);
+	/* std::to_string(float) scrive come "%f" (6 decimali). */
+	EditorSend(ch, "Current Mob Number of Attacks: " + std::to_string(mob->mult_att));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
@@ -1082,15 +969,21 @@ void MobHitReturn(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	send_to_char("\n\rHit return: ", ch);
+	EditorPrompt(ch, "\n\rHit return: ");
 
 	return;
 }
 
+/* Prompt di "Exp": importo per i mob semplici ('S'), expflag per gli altri. */
+const char* MobExpPrompt(const struct char_data* mob) {
+	return mob->specials.mobtype == 'S' ? "\n\r\n\rNew Exp Amount: "
+										: "\n\r\n\rNew Expflag: ";
+}
+
 void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	long change, expamount;
+	const char* const prompt = MobExpPrompt(ch->specials.mobedit);
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -1103,25 +996,22 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<0) {
-			change=0;
+		int value = 0;
+		const int exp_min = 0;
+		const int exp_max = (mob->specials.mobtype == 'S')
+							? std::numeric_limits<int>::max() : 32;
+		if(!MobReadInt(ch, arg, prompt, exp_min, exp_max, &value)) {
+			return;
 		}
+		change = value;
 		if(mob->specials.mobtype=='S') {
 			GET_EXP(mob) = change;
 		}
 		else {
-			if(change>32) {
-				send_to_char("That expflag is too high!\n\r",ch);
-				ch->specials.medit =  MOB_HIT_RETURN;
-				MobHitReturn(ch, "", ENTER_CHECK);
-				return;
-			}
 			mob->specials.exp_flag = change;
 			expamount = DetermineExp(mob, mob->specials.exp_flag) + mob->points.gold;
-			sprintf(buf,"This mobile will have around %ld exp the next time it is "
-					"loaded.\n\r", expamount);
-			send_to_char(buf,ch);
+			EditorSend(ch, "This mobile will have around " + std::to_string(expamount) +
+						   " exp the next time it is loaded.\n\r");
 			ch->specials.medit =  MOB_HIT_RETURN;
 			MobHitReturn(ch, "", ENTER_CHECK);
 			return;
@@ -1132,31 +1022,24 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
 	if(mob->specials.mobtype=='S') {
-		sprintf(buf, "Current Mob Exp: %d", GET_EXP(mob));
+		EditorSend(ch, "Current Mob Exp: " + std::to_string(GET_EXP(mob)));
 	}
 	else {
-		sprintf(buf, "Current Mob Expflag: %d", mob->specials.exp_flag);
+		EditorSend(ch, "Current Mob Expflag: " + std::to_string(mob->specials.exp_flag));
 	}
-	send_to_char(buf, ch);
-	if(mob->specials.mobtype=='S') {
-		send_to_char("\n\r\n\rNew Exp Amount: ", ch);
-	}
-	else {
-		send_to_char("\n\r\n\rNew Expflag: ", ch);
-	}
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 
 void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 	int change;
+	const char* const prompt = "\n\r\n\rNew Default Position: ";
 
 	if(type != ENTER_CHECK) {
 		if(!*arg || (*arg == '\n')) {
@@ -1169,9 +1052,8 @@ void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
 
 	mob=ch->specials.mobedit;
 	if(type != ENTER_CHECK) {
-		change=atoi(arg);
-		if(change<0 || change>9) {
-			change=0;
+		if(!MobReadInt(ch, arg, prompt, 0, 9, &change)) {
+			return;
 		}
 		mob->specials.default_pos = change;
 		ch->specials.medit = MOB_MAIN_MENU;
@@ -1179,470 +1061,171 @@ void ChangeMobDpos(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
 	send_to_char("Positions:\n\r",ch);
 	send_to_char(" 0 - dead            1 - mortally wounded\n\r",ch);
 	send_to_char(" 2 - incapacitated   3 - stunned\n\r",ch);
 	send_to_char(" 4 - sleeping        5 - resting\n\r",ch);
 	send_to_char(" 6 - sitting         7 - fighting\n\r",ch);
-	send_to_char(" 8 - standing        9 - mounted\n\r\n\r\n\r",ch);
-	sprintf(buf, "Current Mob Default Position: %d", mob->specials.default_pos);
-	send_to_char(buf, ch);
-	send_to_char("\n\r\n\rNew Default Position: ", ch);
+	send_to_char(" 8 - standing        9 - mounted\n\r\n\r",ch);
+	EditorSend(ch, "Current Mob Default Position: " +
+				   std::to_string(static_cast<int>(mob->specials.default_pos)));
+	EditorPrompt(ch, prompt);
 
 	return;
 }
 
 
 void ChangeMobRace(struct char_data* ch, const char* arg, int type) {
-	int update,row=2,i,a=0,column;
-	char buf[255];
+	int update = 0;
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, MAX_RACE, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-	}
-
-
-	update = atoi(arg);
-	update--;
-
-	if(type != ENTER_CHECK) {
-		switch(ch->specials.medit) {
-		case CHANGE_MOB_RACE:
-			if(update < 0 || update > MAX_RACE) {
-				return;
-			}
-			else {
-				GET_RACE(ch->specials.mobedit) = update;
-				ApplyRaceChange(ch->specials.mobedit);
-				ch->specials.medit = MOB_MAIN_MENU;
-				UpdateMobMenu(ch);
-				return;
-			}
+		if(parsed == EditorBitMenuParse::Valid &&
+		   ch->specials.medit == CHANGE_MOB_RACE) {
+			GET_RACE(ch->specials.mobedit) = update;
+			ApplyRaceChange(ch->specials.mobedit);
+			ch->specials.medit = MOB_MAIN_MENU;
+			UpdateMobMenu(ch);
+			return;
 		}
+		/* Non valido: si ridisegna il menu con l'avviso, qui sotto. */
 	}
 
-    if(ch->term == VT100)
-    {
-        sprintf(buf, VT_HOMECLR);
-        send_to_char(buf, ch);
-        sprintf(buf, "Mobile race: %s", RaceName[GET_RACE(ch->specials.mobedit)]);
-        send_to_char(buf, ch);
+	const std::string title = std::string("Mobile race: ") +
+							  RaceName[GET_RACE(ch->specials.mobedit)];
+	EditorShowChoiceMenu(ch, title.c_str(), RaceName, MAX_RACE,
+						 EditorChoiceLayout{3, 3, 0});
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, MAX_RACE);
+	}
 
-        for(i = 0; i < MAX_RACE; i++)
-        {
-            a++;
-            if(a==1)
-            {
-                column=5;
-            }
-            else if(a==2)
-            {
-                column = 30;
-            }
-            else if(a==3) {
-                column = 55;
-            }
-            else
-            {
-                column = 0;
-            }
-            sprintf(buf, VT_CURSPOS, row + 1, column);
-            if(a==3) {
-                row++;
-                a=0;
-            }
-            send_to_char(buf, ch);
-            sprintf(buf, "%-2d %s", i + 1, RaceName[i]);
-            send_to_char(buf, ch);
-        }
-#if 0
-        sprintf(buf, VT_CURSPOS, 21, 1);
-        send_to_char(buf, ch);
-#endif
-    }
-    else
-    {
-        string sb;
-        char buf2[255];
-        boost::format fmt ("     %-2d %s");
-        int x = 0;
-
-        sprintf(buf, "\n\rMobile race: %s\n\r\n\r", RaceName[GET_RACE(ch->specials.mobedit)]);
-        send_to_char(buf, ch);
-
-        for(i = 0; i < MAX_RACE; i++)
-        {
-            a++;
-            if(a == 1)
-            {
-                boost::format fmt ("     %-2d %s");
-                fmt % (i + 1) % RaceName[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-            else if(a == 2)
-            {
-                snprintf(buf2, sizeof(buf2), "%%-%d", 30-x);
-                strcat(buf2, "s%-2d %s");
-                boost::format fmt2 (buf2);
-                fmt2 % "" % (i + 1) % RaceName[i];
-                sb.append(fmt2.str().c_str());
-                x += strlen(fmt2.str().c_str());
-                fmt2.clear();
-            }
-            else if(a == 3)
-            {
-                snprintf(buf2, sizeof(buf2), "%%-%d", 55-x);
-                strcat(buf2, "s%-2d %s\n\r");
-                boost::format fmt (buf2);
-                fmt % "" % (i + 1) % RaceName[i];
-                sb.append(fmt.str().c_str());
-                x = 0;
-                a = 0;
-            }
-
-            fmt.clear();
-        }
-
-        sb.append("\r\n\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-	send_to_char("\n\rSelect the race number to set to, <C/R> to return to "
-				 "main menu.\n\r--> ", ch);
+	EditorPrompt(ch, "\n\rSelect the race number to set to, <C/R> to return to "
+				 "main menu.\n\r--> ");
 }
 
 void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	const int nflags = immunity_flag_count();
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, nflags, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-	}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = static_cast<int>(immunity_bit_at(update));
 
-
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 17) {
-			return;
-		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
-
-		if(IS_SET(ch->specials.mobedit->immune, i)) {
-			REMOVE_BIT(ch->specials.mobedit->immune, i);
-		}
-		else {
-			SET_BIT(ch->specials.mobedit->immune, i);
+			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+			ch->specials.mobedit->immune = static_cast<unsigned>(
+				EditorToggleBit(ch->specials.mobedit->immune, static_cast<unsigned long>(i),
+								EditorImmunityLevelMask()));
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        sprintf(buf, VT_HOMECLR);
-        send_to_char(buf, ch);
-        sprintf(buf, "Mobile Resistances Flags:");
-        send_to_char(buf, ch);
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->immune), immunity_names, -1},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Resistances Flags:", words, 1, nullptr, true);
+	}
 
-        row = 0;
-        for(i = 0; i < 18; i++)
-        {
-            sprintf(buf, VT_CURSPOS, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            send_to_char(buf, ch);
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->immune & (check)) ? "X" : " "), immunity_names[i]);
-            send_to_char(buf, ch);
-        }
+	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, nflags);
+	}
 
-        sprintf(buf, VT_CURSPOS, 20, 1);
-        send_to_char(buf, ch);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Resistances Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 18; i++)
-        {
-            check = 1;
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\r\n\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-	send_to_char("Select the number to toggle, <C/R> to return to main menu.\n\r--> ",ch);
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	const int nflags = immunity_flag_count();
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
 	if(type != ENTER_CHECK) {
-		if(!*arg || (*arg == '\n')) {
+		parsed = EditorParseBitMenuArg(arg, nflags, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
-	}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = static_cast<int>(immunity_bit_at(update));
 
-
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 17) {
-			return;
-		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
-
-		if(IS_SET(ch->specials.mobedit->M_immune, i)) {
-			REMOVE_BIT(ch->specials.mobedit->M_immune, i);
-		}
-		else {
-			SET_BIT(ch->specials.mobedit->M_immune, i);
+			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+			ch->specials.mobedit->M_immune = static_cast<unsigned>(
+				EditorToggleBit(ch->specials.mobedit->M_immune, static_cast<unsigned long>(i),
+								EditorImmunityLevelMask()));
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        sprintf(buf, VT_HOMECLR);
-        send_to_char(buf, ch);
-        sprintf(buf, "Mobile Immunities Flags:");
-        send_to_char(buf, ch);
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->M_immune), immunity_names, -1},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Immunities Flags:", words, 1, nullptr, true);
+	}
 
-        row = 0;
-        for(i = 0; i < 18; i++)
-        {
-            sprintf(buf, VT_CURSPOS, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            send_to_char(buf, ch);
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->M_immune & (check)) ? "X" : " "), immunity_names[i]);
-            send_to_char(buf, ch);
-        }
+	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, nflags);
+	}
 
-        sprintf(buf, VT_CURSPOS, 20, 1);
-        send_to_char(buf, ch);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Immunities Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 18; i++)
-        {
-            check = 1;
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->M_immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->M_immune & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\r\n\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-	send_to_char("Select the number to toggle, <C/R> to return to main menu.\n\r--> ",ch);
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
-	int i, a, check=0, row, update;
-	char buf[255];
+	int update = 0;
+	const int nflags = immunity_flag_count();
+	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
 
-	if(type != ENTER_CHECK)
-		if(!*arg || (*arg == '\n')) {
+	if(type != ENTER_CHECK) {
+		parsed = EditorParseBitMenuArg(arg, nflags, &update);
+		if(parsed == EditorBitMenuParse::Empty) {
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
 		}
+		if(parsed == EditorBitMenuParse::Valid) {
+			const int i = static_cast<int>(immunity_bit_at(update));
 
-	update = atoi(arg);
-	update--;
-	if(type != ENTER_CHECK) {
-		if(update < 0 || update > 17) {
-			return;
-		}
-		i=1;
-		if(update>0)
-			for(a=1; a<=update; a++) {
-				i*=2;
-			}
-
-		if(IS_SET(ch->specials.mobedit->susc, i)) {
-			REMOVE_BIT(ch->specials.mobedit->susc, i);
-		}
-		else {
-			SET_BIT(ch->specials.mobedit->susc, i);
+			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
+			ch->specials.mobedit->susc = static_cast<unsigned>(
+				EditorToggleBit(ch->specials.mobedit->susc, static_cast<unsigned long>(i),
+								EditorImmunityLevelMask()));
 		}
 	}
 
-    if(ch->term == VT100)
-    {
-        sprintf(buf, VT_HOMECLR);
-        send_to_char(buf, ch);
-        sprintf(buf, "Mobile Susceptibilities Flags:");
-        send_to_char(buf, ch);
+	{
+		const EditorBitWord words[] = {
+			{static_cast<unsigned long>(ch->specials.mobedit->susc), immunity_names, -1},
+		};
+		EditorShowBitMenuWords(ch, "Mobile Susceptibilities Flags:", words, 1, nullptr, true);
+	}
 
-        row = 0;
-        for(i = 0; i < 18; i++)
-        {
-            sprintf(buf, VT_CURSPOS, row + 4, ((i & 1) ? 45 : 5));
-            if(i & 1)
-            {
-                row++;
-            }
-            send_to_char(buf, ch);
-            check=1;
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-            sprintf(buf, "%-2d [%s] %s", i + 1, ((ch->specials.mobedit->susc & (check)) ? "X" : " "), immunity_names[i]);
-            send_to_char(buf, ch);
-        }
+	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
+	if(parsed == EditorBitMenuParse::Invalid) {
+		EditorBitMenuInvalid(ch, nflags);
+	}
 
-        sprintf(buf, VT_CURSPOS, 20, 1);
-        send_to_char(buf, ch);
-    }
-    else
-    {
-        string sb;
-        boost::format fmt ("     %-2d [%s] %s");
-        char buf2[255];
-        int x = 0;
-
-        send_to_char("\n\rMobile Susceptibilities Flags:\n\r\n\r", ch);
-
-        for(i = 0; i < 18; i++)
-        {
-            check = 1;
-            snprintf(buf2, sizeof(buf2), "%%-%d", 45-x);
-            strcat(buf2, "s%-2d [%s] %s\n\r");
-            boost::format fmt2 (buf2);
-
-            if(i>0)
-                for(a=1; a<=i; a++)
-                {
-                    check*=2;
-                }
-
-            if(i & 1)
-            {
-                fmt2 % "" % (i + 1) % ((ch->specials.mobedit->susc & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt2.str().c_str());
-            }
-            else
-            {
-                fmt % (i + 1) % ((ch->specials.mobedit->susc & (check)) ? "X" : " ") % immunity_names[i];
-                sb.append(fmt.str().c_str());
-                x = strlen(fmt.str().c_str());
-            }
-
-            fmt.clear();
-            fmt2.clear();
-        }
-
-        sb.append("\r\n\n\r");
-        page_string(ch->desc, sb.c_str(), true);
-    }
-
-    send_to_char("Select the number to toggle, <C/R> to return to main menu.\n\r--> ",ch);
+	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
 }
 
 
 void ChangeMobSound(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK) {
@@ -1651,8 +1234,7 @@ void ChangeMobSound(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
 	mob=ch->specials.mobedit;
 	if(mob->specials.mobtype!='L') {
@@ -1662,21 +1244,16 @@ void ChangeMobSound(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, "Current Mobile Sound:\n\r");
-	send_to_char(buf, ch);
+	send_to_char("Current Mobile Sound:\n\r", ch);
 	send_to_char(mob->player.sounds, ch);
 	send_to_char("\n\r\n\rNew Mobile Sound:\n\r", ch);
-	send_to_char("(Terminate with a @. Press <C/R> again to continue)\n\r", ch);
-	free(mob->player.sounds);
-	mob->player.sounds = NULL;
-	ch->desc->str = &mob->player.sounds;
-	ch->desc->max_str = MAX_STRING_LENGTH;
+	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
+	EditorBeginText(ch, &mob->player.sounds);
 	return;
 }
 
 
 void ChangeMobDsound(struct char_data* ch, const char* arg, int type) {
-	char buf[255];
 	struct char_data* mob;
 
 	if(type != ENTER_CHECK) {
@@ -1685,8 +1262,7 @@ void ChangeMobDsound(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, VT_HOMECLR);
-	send_to_char(buf, ch);
+	EditorClear(ch);
 
 	mob=ch->specials.mobedit;
 	if(mob->specials.mobtype!='L') {
@@ -1696,17 +1272,15 @@ void ChangeMobDsound(struct char_data* ch, const char* arg, int type) {
 		return;
 	}
 
-	sprintf(buf, "Current Mobile Distant Sound:\n\r");
-	send_to_char(buf, ch);
+	send_to_char("Current Mobile Distant Sound:\n\r", ch);
 	send_to_char(mob->player.distant_snds, ch);
 	send_to_char("\n\r\n\rNew Mobile Distant Sound:\n\r", ch);
-	send_to_char("(Terminate with a @. Press <C/R> again to continue)\n\r", ch);
-	free(mob->player.distant_snds);
-	mob->player.distant_snds = NULL;
-	ch->desc->str = &mob->player.distant_snds;
-	ch->desc->max_str = MAX_STRING_LENGTH;
+	send_to_char("(Terminate with a @. A lone @ before typing anything keeps the current text.\n\r Press <C/R> again to continue)\n\r", ch);
+	EditorBeginText(ch, &mob->player.distant_snds);
 	return;
 }
 
+
+} // namespace
 
 } // namespace Alarmud

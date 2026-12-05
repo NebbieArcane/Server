@@ -32,6 +32,9 @@ const char myst_compile_mysql_port_default[] = MYSQL_PORT;
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <cctype>
+#include <string>
+#include <string_view>
 using std::cout;
 using std::endl;
 using std::string;
@@ -249,6 +252,7 @@ void Sql::dbUpdate() {
       }
       character_item_loss_purge_old();
       vault_purge_old();
+      refund_history_purge_old();
     } catch (std::exception &e) {
       mudlog(LOG_SYSERR, "DB error: %s", e.what());
       std::cerr << "FATAL: cannot initialize MySQL/ODB schema: " << e.what()
@@ -259,12 +263,93 @@ void Sql::dbUpdate() {
 #endif
 }
 
+namespace {
+
+bool is_sql_ident_char(unsigned char c) noexcept {
+  return std::isalnum(c) != 0 || c == '_';
+}
+
+bool starts_with_password(std::string_view sql, std::size_t i) noexcept {
+  constexpr std::string_view k("password");
+  if (i + k.size() > sql.size()) {
+    return false;
+  }
+  for (std::size_t n = 0; n < k.size(); ++n) {
+    if (static_cast<char>(std::tolower(static_cast<unsigned char>(sql[i + n]))) !=
+        k[n]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* Sostituisce i literal quotati dopo colonna password = ... (SET o WHERE),
+ * cosi' query.log non contiene hash. Gestisce '...' e "...", escape \X e
+ * il raddoppio del delimitatore (''). Le SELECT/INSERT ODB usano ? e restano
+ * invariate. */
+std::string mask_password_literals(std::string_view sql) {
+  std::string out;
+  out.reserve(sql.size());
+  const std::size_t n = sql.size();
+  for (std::size_t i = 0; i < n;) {
+    const bool ident_start =
+        (i == 0) || !is_sql_ident_char(static_cast<unsigned char>(sql[i - 1]));
+    if (ident_start && starts_with_password(sql, i)) {
+      std::size_t j = i + 8; /* lunghezza di "password" */
+      if (j < n && (sql[j] == '`' || sql[j] == '"')) {
+        ++j;
+      }
+      while (j < n && (sql[j] == ' ' || sql[j] == '\t' || sql[j] == '\n' ||
+                       sql[j] == '\r')) {
+        ++j;
+      }
+      if (j < n && sql[j] == '=') {
+        ++j;
+        while (j < n && (sql[j] == ' ' || sql[j] == '\t' || sql[j] == '\n' ||
+                         sql[j] == '\r')) {
+          ++j;
+        }
+        if (j < n && (sql[j] == '\'' || sql[j] == '"')) {
+          const char q = sql[j];
+          out.append(sql.substr(i, j - i + 1));
+          out.append("****");
+          ++j;
+          while (j < n) {
+            if (sql[j] == '\\' && j + 1 < n) {
+              j += 2;
+              continue;
+            }
+            if (sql[j] == q) {
+              if (j + 1 < n && sql[j + 1] == q) {
+                j += 2;
+                continue;
+              }
+              out.push_back(q);
+              ++j;
+              break;
+            }
+            ++j;
+          }
+          i = j;
+          continue;
+        }
+      }
+    }
+    out.push_back(sql[i]);
+    ++i;
+  }
+  return out;
+}
+
+} // namespace
+
 void sqlTrace::execute(odb::connection &c, const char *statement) {
   (void)c;
   /* SQL letterale: non passare statement come format-string (% nei .dat/.aux)
    */
   if (statement) {
-    mudlog(LOG_QUERY, "%s", statement);
+    const std::string masked = mask_password_literals(statement);
+    mudlog(LOG_QUERY, "%s", masked.c_str());
   }
 }
 sqlTrace logTracer;
