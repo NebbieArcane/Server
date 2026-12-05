@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 /***************************  Local    include ************************************/
+#include "typedefs.hpp"
 #if USE_MYSQL
 namespace odb {
 class database;
@@ -67,7 +68,7 @@ void WriteObjsOld(FILE* fl, struct old_obj_file_u* st) ;
 void ZeroRent(char* n) ;
 void add_obj_cost(struct char_data* ch, struct char_data* re,struct obj_data* obj, struct obj_cost* cost);
 int contained_weight(struct obj_data* container) ;
-int creceptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob, int type) ;
+MOBSPECIAL_FUNC(creceptionist);
 void apply_char_extra_entry(struct char_data* ch, const char* tag, const char* value);
 void load_char_extra(struct char_data* ch) ;
 bool load_char_extra_mysql(const char* name, struct char_data* ch);
@@ -105,7 +106,7 @@ void obj_to_store(struct obj_data* obj, struct obj_file_u* st, struct char_data*
 void old_st_to_st(struct old_obj_file_u* old_st, struct obj_file_u* st);
 void put_obj_in_store(struct obj_data* obj, struct obj_file_u* st, struct char_data* ch) ;
 bool recep_offer(struct char_data* ch, struct char_data* receptionist, struct obj_cost* cost, int forcerent);
-int receptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob, int type) ;
+MOBSPECIAL_FUNC(receptionist);
 /** Rent: salva body CON eq prima di save_obj/strip. */
 void reception_save_migrated_body_before_extract(struct char_data* ch, int save_room);
 /** Rent: extract senza riscrivere body (gia' salvato pre-strip). */

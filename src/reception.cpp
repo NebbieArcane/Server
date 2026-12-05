@@ -2846,7 +2846,7 @@ void reception_finish_rent(struct char_data* ch, int save_room) {
 }
 
 
-int receptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob, int type) {
+MOBSPECIAL_FUNC(receptionist) {
 	struct obj_cost cost;
 	struct char_data* recep = 0;
 	struct char_data* temp_char;
@@ -2967,7 +2967,7 @@ int receptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob
 }
 
 /* Procedura per le receptionist dei castelli *** Flyp 20020214 *** */
-int creceptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob, int type) {
+MOBSPECIAL_FUNC(creceptionist) {
 	struct obj_cost cost;
 	struct char_data* recep = 0;
 	struct char_data* temp_char;
