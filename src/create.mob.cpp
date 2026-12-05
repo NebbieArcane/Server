@@ -34,6 +34,7 @@
 #include "utility.hpp"
 #include "vt100c.hpp"
 #include "editor_term.hpp"
+#include "specialproc_other.hpp" /* OtherSpecialProcEntry */
 
 namespace Alarmud {
 
@@ -205,9 +206,7 @@ void ChangeMobAffFlags(struct char_data* ch, const char* arg, int type) {
 
 
 ACTION_FUNC(do_medit) {
-	char name[MAX_INPUT_LENGTH];
 	struct char_data* mob;
-	int i;
 
 	if(IS_NPC(ch)) {
 		return;
@@ -221,16 +220,13 @@ ACTION_FUNC(do_medit) {
 		return;    /* the ch->desc->str field will cause problems... */
 	}
 
-
-	for(i = 0; *(arg + i) == ' '; i++);
-	if(!*(arg + i)) {
+	const std::string name = EditorFirstArgLower(arg);
+	if(name.empty()) {
 		send_to_char("Quale mob vuoi modificare?\n\r", ch);
 		return;
 	}
 
-	arg = one_argument(arg, name);
-
-	if(!(mob = (struct char_data*)get_char_room_vis(ch, name)))         {
+	if(!(mob = (struct char_data*)get_char_room_vis(ch, name.c_str())))         {
 		send_to_char("Questo mob non e' qui.\n\r",ch);
 		return;
 	}
@@ -502,68 +498,40 @@ bool MobReadInt(struct char_data* ch, const char* arg, const char* prompt,
 }
 
 void ChangeMobSpecial(struct char_data* ch, const char* arg, int type) {
-	/* proc/parms: buffer di one_argument/only_argument e chiave di bsearch
-	 * (API C); gli special restano alla fase 6. */
-	char proc[256], parms[256];
-	struct char_data* mob;
-	struct OtherSpecialProcEntry* op;
-	int i;
-	int lastotherproc = 0;
+	struct char_data* const mob = ch->specials.mobedit;
+	const char* const prompt =
+		"\n\r\n\rNew Mobile Special (name, parameters), type 'none' for no-special: ";
 
-	if(type != ENTER_CHECK)
-	{
-		if(!*arg || (*arg == '\n'))
-		{
-			ch->specials.medit = MOB_MAIN_MENU;
-			UpdateMobMenu(ch);
+	if(type != ENTER_CHECK) {
+		EditorSpecialChoice choice;
+		const std::vector<EditorSpecialRef> table = EditorSpecialRefsOther(SpecialProcKind::Mob);
+		switch(EditorParseSpecialArg(ch, arg, prompt, &choice, table.data(),
+								   static_cast<int>(table.size()),
+								   "Questa procedura e' per gli oggetti, non per i mob.")) {
+		case EditorSpecialParse::Handled:
 			return;
-		}
-	}
-
-	mob = ch->specials.mobedit;
-	if(type != ENTER_CHECK)
-	{
-		arg = one_argument(arg, proc);
-		only_argument(arg, parms);
-
-		if(strstr(proc, "nessuna") || strstr(proc, "none"))
-		{
+		case EditorSpecialParse::Empty:
+			break;
+		case EditorSpecialParse::None:
 			mob_index[mob->nr].func         = NULL;
 			mob_index[mob->nr].specname     = NULL;
 			mob_index[mob->nr].specparms    = NULL;
+			break;
+		case EditorSpecialParse::Assign: {
+			const auto* e = static_cast<const OtherSpecialProcEntry*>(choice.data);
+			mob_index[mob->nr].func         = e->proc;
+			mob_index[mob->nr].specname     = e->nome;
+			mob_index[mob->nr].specparms    = strdup(choice.parms.c_str());
+			break;
 		}
-		else
-		{
-			for(i = 0; strcmp(otherproc[i].nome, "zFineprocedure"); i++)
-			{
-				lastotherproc++;
-			}
-
-			if(!(op = (struct OtherSpecialProcEntry*) bsearch(&proc, otherproc, lastotherproc, sizeof(struct OtherSpecialProcEntry), nomecompare)))
-			{
-				mudlog(LOG_ERROR, "mobile_assign: Mobile %d not found in database.", mob_index[mob->nr].iVNum);
-			}
-			else
-			{
-				mob_index[mob->nr].func         = op->proc;
-				mob_index[mob->nr].specname     = op->nome;
-				mob_index[mob->nr].specparms    = strdup(parms);
-			}
 		}
-
 		ch->specials.medit = MOB_MAIN_MENU;
 		UpdateMobMenu(ch);
 		return;
 	}
 
-	EditorClear(ch);
-
-	EditorSend(ch, std::string("Current Mobile Special: ") +
-				   (mob_index[mob->nr].specname ? mob_index[mob->nr].specname : "nothing") +
-				   " " + EditorStr(mob_index[mob->nr].specparms));
-	EditorPrompt(ch, "\n\r\n\rNew Mobile Special (name, parameters), type 'none' for no-special: ");
-
-	return;
+	EditorShowSpecial(ch, "Mobile", mob_index[mob->nr].specname,
+					  mob_index[mob->nr].specparms, prompt);
 }
 
 

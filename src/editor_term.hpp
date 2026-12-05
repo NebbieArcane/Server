@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 /***************************  Local    include ************************************/
+#include "specialproc_other.hpp"
 namespace Alarmud {
 
 struct char_data;
@@ -46,6 +48,9 @@ enum class EditorBitMenuParse {
 [[nodiscard]] EditorBitMenuParse EditorParseIntArg(const char* arg, int* value);
 /** arg senza spazi, tab e a capo iniziali/finali (nullptr: vista vuota). */
 [[nodiscard]] std::string_view EditorTrimArg(const char* arg);
+/** Prima parola di arg, senza spazi iniziali, in minuscolo come one_argument
+ *  (solo A-Z). Non salta le parole filler. Stringa vuota se manca l'argomento. */
+[[nodiscard]] std::string EditorFirstArgLower(const char* arg);
 /** Intero in [min, max] (from_chars su tutta la stringa ripulita).
  *  Empty: invio vuoto. Invalid: non numerico, overflow o fuori intervallo:
  *  in quel caso *value non viene toccato (mai uno 0 silenzioso). */
@@ -63,6 +68,47 @@ void EditorValueRangeInvalid(struct char_data* ch, long min, long max,
 							 const char* prompt);
 /** send_to_char per std::string. */
 void EditorSend(struct char_data* ch, const std::string& text);
+/** Esito di EditorParseSpecialArg. */
+enum class EditorSpecialParse {
+	Empty,   /* invio vuoto: il chiamante torna al menu principale */
+	None,    /* 'none' / 'nessuna' / 'nessuno': togliere la special */
+	Assign,  /* procedura trovata: *out e' pronto */
+	Handled  /* avviso o elenco gia' mostrato e prompt riproposto */
+};
+/** Voce di una tabella di special (otherproc o roomproc) vista dall'editor. */
+struct EditorSpecialRef {
+	const char* nome;
+	const void* data; /* puntatore alla voce originale, stabile */
+	bool allowed;     /* false: visibile solo per l'avviso "altro tipo" */
+};
+/** Procedura scelta e parametri (senza buffer di lunghezza fissa). */
+struct EditorSpecialChoice {
+	const void* data = nullptr;
+	const char* nome = nullptr;
+	std::string parms;
+};
+/** Tabelle per EditorParseSpecialArg: otherproc filtrata per tipo (allowed =
+ *  Mob+Both o Obj+Both; le altre voci restano con allowed=false), o roomproc
+ *  (tutte allowed, nessun filtro). */
+[[nodiscard]] std::vector<EditorSpecialRef> EditorSpecialRefsOther(SpecialProcKind wanted);
+[[nodiscard]] std::vector<EditorSpecialRef> EditorSpecialRefsRoom();
+/** Input del prompt "Special (nome, parametri)" di medit/oedit/redit.
+ *  table e' la vista della tabella (otherproc o roomproc). Il nome si cerca
+ *  senza distinguere maiuscole e minuscole: nome esatto, altrimenti prefisso
+ *  unico tra le voci allowed. Nome esatto con allowed=false: avviso
+ *  wrong_kind_msg (se non nullptr) e nessuna assegnazione; se wrong_kind_msg
+ *  e' nullptr viene trattato come sconosciuto. Prefisso ambiguo o sconosciuto,
+ *  parametri troppo lunghi (max 255): avviso e prompt di nuovo (Handled).
+ *  '?' spiega l'uso, '?prefisso' elenca in colonne le procedure allowed. */
+[[nodiscard]] EditorSpecialParse EditorParseSpecialArg(struct char_data* ch, const char* arg,
+													   const char* prompt,
+													   EditorSpecialChoice* out,
+													   const EditorSpecialRef* table, int count,
+													   const char* wrong_kind_msg);
+/** Schermata della special corrente: "Current <what> Special: nome parametri",
+ *  breve suggerimento su '?', poi il prompt. */
+void EditorShowSpecial(struct char_data* ch, const char* what, const char* specname,
+					   const char* specparms, const char* prompt);
 /** Campo char* di una struct pronto da concatenare: nullptr diventa "". */
 [[nodiscard]] inline const char* EditorStr(const char* text) {
 	return text != nullptr ? text : "";

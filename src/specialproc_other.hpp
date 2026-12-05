@@ -8,9 +8,17 @@
 /***************************  Local    include ************************************/
 #include "typedefs.hpp"
 namespace Alarmud {
+/** Chi puo' usare la procedura in medit/oedit. Both: entrambi, o tipo incerto. */
+enum class SpecialProcKind {
+	Mob,
+	Obj,
+	Both
+};
+
 struct OtherSpecialProcEntry {
 	const char* nome;
 	genericspecial_func proc;
+	SpecialProcKind kind;
 };
 extern struct OtherSpecialProcEntry otherproc[];
 } // namespace Alarmud

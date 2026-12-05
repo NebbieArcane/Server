@@ -14,6 +14,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -438,31 +439,15 @@ void ChangeRoomSpecial(struct room_data* rp, struct char_data* ch, const char* a
 	}
 
 	if(type != ENTER_CHECK) {
-		std::string_view in = arg ? arg : "";
-		while(!in.empty() && (in.front() == ' ' || in.front() == '\t')) {
-			in.remove_prefix(1);
-		}
-		while(!in.empty() && (in.back() == ' ' || in.back() == '\t' ||
-							  in.back() == '\n' || in.back() == '\r')) {
-			in.remove_suffix(1);
-		}
-		if(in.empty()) {
-			ch->specials.edit = MAIN_MENU;
-			UpdateRoomMenu(ch);
+		EditorSpecialChoice choice;
+		const std::vector<EditorSpecialRef> table = EditorSpecialRefsRoom();
+		switch(EditorParseSpecialArg(ch, arg, prompt, &choice, table.data(),
+									 static_cast<int>(table.size()), nullptr)) {
+		case EditorSpecialParse::Handled:
 			return;
-		}
-		const std::size_t sp = in.find_first_of(" \t");
-		const std::string name(in.substr(0, sp));
-		std::string_view rest;
-		if(sp != std::string_view::npos) {
-			rest = in.substr(sp);
-			while(!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) {
-				rest.remove_prefix(1);
-			}
-		}
-		const std::string parms(rest);
-
-		if(!str_cmp(name.c_str(), "none") || !str_cmp(name.c_str(), "nessuna")) {
+		case EditorSpecialParse::Empty:
+			break;
+		case EditorSpecialParse::None:
 			rp->funct = nullptr;
 			rp->specname = nullptr;
 			if(rp->specparms) {
@@ -471,51 +456,26 @@ void ChangeRoomSpecial(struct room_data* rp, struct char_data* ch, const char* a
 			}
 			mudlog(LOG_PLAYERS, "redit: %s toglie lo special alla stanza %ld",
 				   GET_NAME(ch), rp->number);
-		}
-		else {
-			const RoomSpecialProcEntry* found = nullptr;
-			for(const RoomSpecialProcEntry* e = roomproc;
-				e->nome && std::strcmp(e->nome, "zFineprocedure") != 0; ++e) {
-				if(!str_cmp(name.c_str(), e->nome)) {
-					found = e;
-					break;
-				}
-			}
-			if(!found) {
-				const std::string msg = "\n\rMai sentita una procedura '" + name +
-					"'. Controlla il nome (come in myst.spe).";
-				send_to_char(msg.c_str(), ch);
-				EditorPrompt(ch, prompt);
-				return;
-			}
-			rp->funct = found->proc;
-			rp->specname = found->nome;
+			break;
+		case EditorSpecialParse::Assign: {
+			const auto* e = static_cast<const RoomSpecialProcEntry*>(choice.data);
+			rp->funct = e->proc;
+			rp->specname = e->nome;
 			if(rp->specparms) {
 				free(rp->specparms);
 			}
-			rp->specparms = strdup(parms.c_str());
+			rp->specparms = strdup(choice.parms.c_str());
 			mudlog(LOG_PLAYERS, "redit: %s mette lo special %s alla stanza %ld",
-				   GET_NAME(ch), found->nome, rp->number);
+				   GET_NAME(ch), e->nome, rp->number);
+			break;
+		}
 		}
 		ch->specials.edit = MAIN_MENU;
 		UpdateRoomMenu(ch);
 		return;
 	}
 
-	EditorClear(ch);
-	std::string current = "Current Room Special: ";
-	if(rp->specname) {
-		current += rp->specname;
-	}
-	else {
-		current += "nothing";
-	}
-	if(rp->specparms && *rp->specparms) {
-		current += " ";
-		current += rp->specparms;
-	}
-	send_to_char(current.c_str(), ch);
-	EditorPrompt(ch, prompt);
+	EditorShowSpecial(ch, "Room", rp->specname, rp->specparms, prompt);
 }
 
 

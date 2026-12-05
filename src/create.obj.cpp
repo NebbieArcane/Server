@@ -34,6 +34,7 @@
 #include "utility.hpp"
 #include "vt100c.hpp"
 #include "editor_term.hpp"
+#include "specialproc_other.hpp" /* OtherSpecialProcEntry */
 #include "procarea.hpp"
 #include "db.hpp"
 #include "object_instance.hpp"
@@ -1462,10 +1463,7 @@ static void SendObjEditDiffReport(struct char_data* ch, struct obj_data* obj) {
 
 
 ACTION_FUNC(do_oedit) {
-	/* Buffer di one_argument (API C). */
-	char name[MAX_INPUT_LENGTH];
 	struct obj_data* obj;
-	int i;
 
 	if(IS_NPC(ch)) {
 		return;
@@ -1485,15 +1483,13 @@ ACTION_FUNC(do_oedit) {
 		return;
 	}
 
-	for(i = 0; *(arg + i) == ' '; i++);
-	if(!*(arg + i)) {
+	const std::string name = EditorFirstArgLower(arg);
+	if(name.empty()) {
 		send_to_char("Quale oggetto vuoi modificare?\n\r", ch);
 		return;
 	}
 
-	arg = one_argument(arg, name);
-
-	if(!(obj = (struct obj_data*)get_obj_vis_accessible(ch, name)))         {
+	if(!(obj = (struct obj_data*)get_obj_vis_accessible(ch, name.c_str())))         {
 		send_to_char("Questo oggetto non e' qui!\n\r",ch);
 		return;
 	}
@@ -1717,69 +1713,40 @@ void ObjEdit(struct char_data* ch, const char* arg) {
 namespace {
 
 void ChangeObjSpecial(struct char_data* ch, const char* arg, int type) {
-	/* proc/parms: buffer di one_argument/only_argument e chiave di bsearch
-	 * (API C); gli special restano alla fase 6. */
-	char proc[256], parms[256];
-	struct obj_data* obj;
-	struct OtherSpecialProcEntry* op;
-	int i;
-	int lastotherproc = 0;
+	struct obj_data* const obj = ch->specials.objedit;
+	const char* const prompt =
+		"\n\r\n\rNew Obj Special (name, parameters), type 'none' for no-special: ";
 
-	if(type != ENTER_CHECK)
-	{
-		if(!*arg || (*arg == '\n'))
-		{
-			ch->specials.oedit = OBJ_MAIN_MENU;
-			UpdateObjMenu(ch);
+	if(type != ENTER_CHECK) {
+		EditorSpecialChoice choice;
+		const std::vector<EditorSpecialRef> table = EditorSpecialRefsOther(SpecialProcKind::Obj);
+		switch(EditorParseSpecialArg(ch, arg, prompt, &choice, table.data(),
+								   static_cast<int>(table.size()),
+								   "Questa procedura e' per i mob, non per gli oggetti.")) {
+		case EditorSpecialParse::Handled:
 			return;
-		}
-	}
-
-	obj = ch->specials.objedit;
-	if(type != ENTER_CHECK)
-	{
-		arg = one_argument(arg, proc);
-		only_argument(arg, parms);
-
-		if(strstr(proc, "nessuna") || strstr(proc, "none"))
-		{
+		case EditorSpecialParse::Empty:
+			break;
+		case EditorSpecialParse::None:
 			obj_index[obj->item_number].func         = NULL;
 			obj_index[obj->item_number].specname     = NULL;
 			obj_index[obj->item_number].specparms    = NULL;
+			break;
+		case EditorSpecialParse::Assign: {
+			const auto* e = static_cast<const OtherSpecialProcEntry*>(choice.data);
+			obj_index[obj->item_number].func         = e->proc;
+			obj_index[obj->item_number].specname     = e->nome;
+			obj_index[obj->item_number].specparms    = strdup(choice.parms.c_str());
+			break;
 		}
-		else
-		{
-			for(i = 0; strcmp(otherproc[i].nome, "zFineprocedure"); i++)
-			{
-				lastotherproc++;
-			}
-
-			if(!(op = (struct OtherSpecialProcEntry*) bsearch(&proc, otherproc, lastotherproc, sizeof(struct OtherSpecialProcEntry), nomecompare)))
-			{
-				mudlog(LOG_ERROR, "obj_assign: Obj %d not found in database.", obj_index[obj->item_number].iVNum);
-			}
-			else
-			{
-				obj_index[obj->item_number].func         = op->proc;
-				obj_index[obj->item_number].specname     = op->nome;
-				obj_index[obj->item_number].specparms    = strdup(parms);
-			}
 		}
-
 		ch->specials.oedit = OBJ_MAIN_MENU;
 		UpdateObjMenu(ch);
 		return;
 	}
 
-	EditorClear(ch);
-
-	EditorSend(ch, std::string("Current Obj Special: ") +
-				   (obj_index[obj->item_number].specname ? obj_index[obj->item_number].specname
-														 : "nothing") +
-				   " " + EditorStr(obj_index[obj->item_number].specparms));
-	EditorPrompt(ch, "\n\r\n\rNew Obj Special (name, parameters), type 'none' for no-special: ");
-
-	return;
+	EditorShowSpecial(ch, "Obj", obj_index[obj->item_number].specname,
+					  obj_index[obj->item_number].specparms, prompt);
 }
 
 void ChangeObjName(struct char_data* ch, const char* arg, int type) {

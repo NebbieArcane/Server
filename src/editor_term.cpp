@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <charconv>
+#include <cctype>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
@@ -21,6 +22,8 @@
 #include "autoenums.hpp"
 /***************************  Local    include ************************************/
 #include "editor_term.hpp"
+#include "specialproc_other.hpp" /* otherproc */
+#include "specialproc_room.hpp" /* roomproc */
 #include "comm.hpp"
 #include "modify.hpp"      /* page_string */
 #include "create.obj.hpp"   /* oedit_snapshot_clear */
@@ -112,6 +115,22 @@ std::string_view EditorTrimArg(const char* arg) {
 	return in;
 }
 
+std::string EditorFirstArgLower(const char* arg) {
+	/* Come one_argument: spazi iniziali (isspace), parola finche' i caratteri
+	 * sono > ' ', LOWER solo su A-Z. Nessun salto dei filler. */
+	std::string_view in = arg != nullptr ? std::string_view(arg) : std::string_view();
+	std::size_t i = 0;
+	while(i < in.size() && std::isspace(static_cast<unsigned char>(in[i]))) {
+		++i;
+	}
+	std::string out;
+	while(i < in.size() && in[i] > ' ') {
+		const char c = in[i++];
+		out += (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+	}
+	return out;
+}
+
 namespace {
 
 /** from_chars su tutta la vista ripulita, poi l'intervallo [min, max]. */
@@ -184,6 +203,269 @@ void EditorValueRangeInvalid(struct char_data* ch, long min, long max,
 void EditorSend(struct char_data* ch, const std::string& text) {
 	if(ch != nullptr) {
 		send_to_char(text.c_str(), ch);
+	}
+}
+
+namespace {
+
+constexpr std::size_t kSpecialParmsMax = 255; /* come il vecchio buffer da 256 */
+constexpr std::size_t kSpecialListMax = 60;
+int SpecialTableLen(const EditorSpecialRef* table, int count) {
+	return (table != nullptr && count > 0) ? count : 0;
+}
+
+char SpecialLower(char c) {
+	return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+}
+
+bool SpecialSameName(std::string_view a, std::string_view b) {
+	if(a.size() != b.size()) {
+		return false;
+	}
+	for(std::size_t i = 0; i < a.size(); i++) {
+		if(SpecialLower(a[i]) != SpecialLower(b[i])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool SpecialHasPrefix(std::string_view name, std::string_view prefix) {
+	return name.size() >= prefix.size() &&
+		   SpecialSameName(name.substr(0, prefix.size()), prefix);
+}
+
+bool SpecialIsBlank(char c) {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+std::string_view SpecialTrimFront(std::string_view in) {
+	while(!in.empty() && SpecialIsBlank(in.front())) {
+		in.remove_prefix(1);
+	}
+	return in;
+}
+
+/** Primo token di in; rest e' il resto senza spazi iniziali. */
+std::string_view SpecialFirstToken(std::string_view in, std::string_view* rest) {
+	in = SpecialTrimFront(in);
+	std::size_t end = 0;
+	while(end < in.size() && !SpecialIsBlank(in[end])) {
+		++end;
+	}
+	if(rest != nullptr) {
+		*rest = SpecialTrimFront(in.substr(end));
+	}
+	return in.substr(0, end);
+}
+
+/** Nomi allowed che iniziano con prefix, nell'ordine della vista. */
+std::vector<EditorSpecialRef> SpecialMatches(std::string_view prefix,
+											 const EditorSpecialRef* table, int count) {
+	std::vector<EditorSpecialRef> out;
+	const int n = SpecialTableLen(table, count);
+	for(int i = 0; i < n; i++) {
+		if(table[i].nome != nullptr && table[i].allowed &&
+				SpecialHasPrefix(table[i].nome, prefix)) {
+			out.push_back(table[i]);
+		}
+	}
+	return out;
+}
+
+const EditorSpecialRef* SpecialExact(std::string_view name,
+									 const EditorSpecialRef* table, int count) {
+	const int n = SpecialTableLen(table, count);
+	for(int i = 0; i < n; i++) {
+		if(table[i].nome != nullptr && SpecialSameName(table[i].nome, name)) {
+			return &table[i];
+		}
+	}
+	return nullptr;
+}
+
+/** Elenco in colonne (solo nomi), larghezza 78 come lo schermo. */
+void SpecialShowNames(struct char_data* ch, const std::string& title,
+					  const std::vector<EditorSpecialRef>& matches) {
+	std::size_t longest = 0;
+	for(const EditorSpecialRef& e : matches) {
+		longest = std::max(longest, std::strlen(e.nome));
+	}
+	const std::size_t width = longest + 2;
+	const std::size_t columns = std::max<std::size_t>(1, 78 / width);
+	std::string out = "\n\r" + title + "\n\r\n\r";
+	std::size_t col = 0;
+	for(const EditorSpecialRef& e : matches) {
+		out += (col + 1 == columns) ? std::string(e.nome) : EditorPadRight(e.nome, width);
+		if(++col == columns) {
+			out += "\n\r";
+			col = 0;
+		}
+	}
+	if(col != 0) {
+		out += "\n\r";
+	}
+	EditorSend(ch, out);
+}
+
+void SpecialWarn(struct char_data* ch, const std::string& text, const char* prompt) {
+	EditorSend(ch, text + "\n\r");
+	if(prompt != nullptr) {
+		EditorPrompt(ch, prompt);
+	}
+}
+
+} // namespace
+
+std::vector<EditorSpecialRef> EditorSpecialRefsOther(SpecialProcKind wanted) {
+	std::vector<EditorSpecialRef> out;
+	for(int i = 0; otherproc[i].nome != nullptr &&
+			std::strcmp(otherproc[i].nome, "zFineprocedure") != 0; i++) {
+		if(otherproc[i].proc == nullptr) {
+			continue;
+		}
+		const bool allowed = (otherproc[i].kind == SpecialProcKind::Both ||
+							  otherproc[i].kind == wanted);
+		out.push_back(EditorSpecialRef{otherproc[i].nome, &otherproc[i], allowed});
+	}
+	return out;
+}
+
+std::vector<EditorSpecialRef> EditorSpecialRefsRoom() {
+	std::vector<EditorSpecialRef> out;
+	for(int i = 0; roomproc[i].nome != nullptr &&
+			std::strcmp(roomproc[i].nome, "zFineprocedure") != 0; i++) {
+		if(roomproc[i].proc == nullptr) {
+			continue;
+		}
+		out.push_back(EditorSpecialRef{roomproc[i].nome, &roomproc[i], true});
+	}
+	return out;
+}
+
+EditorSpecialParse EditorParseSpecialArg(struct char_data* ch, const char* arg,
+										 const char* prompt, EditorSpecialChoice* out,
+										 const EditorSpecialRef* table, int count,
+										 const char* wrong_kind_msg) {
+	const std::string_view in = EditorTrimArg(arg);
+	if(in.empty()) {
+		return EditorSpecialParse::Empty;
+	}
+
+	if(in.front() == '?') {
+		std::string_view rest;
+		const std::string_view prefix = SpecialFirstToken(in.substr(1), &rest);
+		if(prefix.empty()) {
+			EditorSend(ch,
+					   "\n\rScrivi il nome della procedura (anche solo l'inizio, senza "
+					   "distinzione tra maiuscole e minuscole) seguito dai parametri.\n\r"
+					   "'none' o 'nessuna' toglie la special.\n\r"
+					   "?prefisso elenca le procedure che iniziano cosi' (esempio: ?shop).\n\r");
+			if(prompt != nullptr) {
+				EditorPrompt(ch, prompt);
+			}
+			return EditorSpecialParse::Handled;
+		}
+		const auto matches = SpecialMatches(prefix, table, count);
+		if(matches.empty()) {
+			SpecialWarn(ch, "Nessuna procedura inizia con \"" + std::string(prefix) + "\".",
+						prompt);
+		}
+		else if(matches.size() > kSpecialListMax) {
+			SpecialWarn(ch,
+						"Troppe corrispondenze (" + std::to_string(matches.size()) +
+							"). Affina il prefisso (esempio: ?shop).",
+						prompt);
+		}
+		else {
+			SpecialShowNames(ch, "Procedure che iniziano con \"" + std::string(prefix) + "\":",
+							 matches);
+			if(prompt != nullptr) {
+				EditorPrompt(ch, prompt);
+			}
+		}
+		return EditorSpecialParse::Handled;
+	}
+
+	std::string_view parms;
+	const std::string_view proc = SpecialFirstToken(in, &parms);
+
+	if(SpecialSameName(proc, "none") || SpecialSameName(proc, "nessuna") ||
+			SpecialSameName(proc, "nessuno")) {
+		return EditorSpecialParse::None;
+	}
+
+	if(parms.size() > kSpecialParmsMax) {
+		SpecialWarn(ch,
+					"Parametri troppo lunghi: massimo " + std::to_string(kSpecialParmsMax) +
+						" caratteri.",
+					prompt);
+		return EditorSpecialParse::Handled;
+	}
+
+	if(const EditorSpecialRef* exact = SpecialExact(proc, table, count)) {
+		if(!exact->allowed) {
+			if(wrong_kind_msg != nullptr) {
+				SpecialWarn(ch, wrong_kind_msg, prompt);
+			}
+			else {
+				SpecialWarn(ch,
+							"Procedura sconosciuta: \"" + std::string(proc) +
+								"\". Usa ?prefisso per cercarla.",
+							prompt);
+			}
+			return EditorSpecialParse::Handled;
+		}
+		if(out != nullptr) {
+			out->data = exact->data;
+			out->nome = exact->nome;
+			out->parms = std::string(parms);
+		}
+		return EditorSpecialParse::Assign;
+	}
+
+	const EditorSpecialRef* found = nullptr;
+	const auto matches = SpecialMatches(proc, table, count);
+	if(matches.size() == 1) {
+		found = &matches.front();
+	}
+	else if(matches.empty()) {
+		SpecialWarn(ch,
+					"Procedura sconosciuta: \"" + std::string(proc) +
+						"\". Usa ?prefisso per cercarla.",
+					prompt);
+		return EditorSpecialParse::Handled;
+	}
+	else if(matches.size() > kSpecialListMax) {
+		SpecialWarn(ch,
+					"Troppe corrispondenze (" + std::to_string(matches.size()) +
+						"). Scrivi qualche lettera in piu'.",
+					prompt);
+		return EditorSpecialParse::Handled;
+	}
+	else {
+		SpecialShowNames(ch, "Prefisso ambiguo, corrispondenze:", matches);
+		SpecialWarn(ch, "Prefisso ambiguo: scrivi un nome piu' preciso.", prompt);
+		return EditorSpecialParse::Handled;
+	}
+
+	if(out != nullptr) {
+		out->data = found->data;
+		out->nome = found->nome;
+		out->parms = std::string(parms);
+	}
+	return EditorSpecialParse::Assign;
+}
+
+void EditorShowSpecial(struct char_data* ch, const char* what, const char* specname,
+					   const char* specparms, const char* prompt) {
+	EditorClear(ch);
+	EditorSend(ch, std::string("Current ") + what + " Special: " +
+					   (specname != nullptr ? specname : "nothing") + " " +
+					   EditorStr(specparms));
+	EditorSend(ch, "\n\r(? spiega l'uso, ?prefisso cerca una procedura)");
+	if(prompt != nullptr) {
+		EditorPrompt(ch, prompt);
 	}
 }
 
