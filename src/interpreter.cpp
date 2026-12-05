@@ -354,6 +354,29 @@ int old_search_block(const char* argument,int begin,int length,const char** list
 	return (found ? guess : -1);
 }
 #endif
+/* Riga di comando per il log dei comandi (ACMD/CCMD/PCMD/ICMD/GCMD): per
+ * chpwd/passwd tiene solo comando e bersaglio, la password diventa "****". */
+static std::string command_log_line(int cmd, const char *argument) {
+  std::string line(argument != nullptr ? argument : "");
+  if (cmd != CMD_CHPWD) {
+    return line;
+  }
+  std::size_t pos = 0;
+  for (int token = 0; token < 2; ++token) { /* comando, poi bersaglio */
+    pos = line.find_first_not_of(' ', pos);
+    if (pos == std::string::npos) {
+      return line;
+    }
+    pos = line.find(' ', pos);
+    if (pos == std::string::npos) {
+      return line; /* niente dopo il bersaglio: nessuna password */
+    }
+  }
+  line.erase(pos);
+  line.append(" ****");
+  return line;
+}
+
 void command_interpreter(struct char_data *ch, const char *argument) {
   char buf[254];
   NODE *n;
@@ -502,19 +525,24 @@ void command_interpreter(struct char_data *ch, const char *argument) {
                 (IS_SET(SystemFlags, SYS_LOGMOB) &&
                  (IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF)))) {
               mudlog(LOG_CHECK, "[%5ld]ACMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (n->log) {
               mudlog(LOG_CHECK, "[%5ld]CCMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (IS_AFFECTED2(ch, AFF2_LOG_ME)) {
               mudlog(LOG_CHECK, "[%5ld]PCMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (GetMaxLevel(ch) >= IMMORTALE && GetMaxLevel(ch) < 60) {
               mudlog(LOG_CHECK, "[%5ld]ICMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             } else if (GET_GOLD(ch) > 2000000) {
               mudlog(LOG_CHECK, "[%5ld]GCMD %s:%s", ch->in_room,
-                     ch->player.name, argument);
+                     ch->player.name,
+                     command_log_line(n->number, argument).c_str());
             }
 
             /* special() restituisce TRUE se il comando e' stato
@@ -2028,7 +2056,10 @@ NANNY_FUNC(con_account_pwd) {
     mudlog(LOG_CONNECT, "Id: %d ,email: %s toon: %s", d->AccountData.id,
            d->AccountData.email.c_str(), d->AccountData.choosen.c_str());
   }
-  if (u and (IsTest() or password_verify(arg, d->AccountData.password))) {
+  /* rehash solo se la password e' stata davvero verificata (non col bypass IsTest) */
+  const bool pwd_verified =
+      u and password_verify(arg, d->AccountData.password);
+  if (u and (IsTest() or pwd_verified)) {
 
     if (PORT == DEVEL_PORT and d->AccountData.level < IMMORTALE and
         d->AccountData.ptr != DevAccess::On) {
@@ -2052,6 +2083,10 @@ static_cast<unsigned>(d->AccountData.ptr));
 l'autorizzazione",d); close_socket(d); return false;
     }
 */
+    if (pwd_verified) {
+      /* non fatale: in caso d'errore il login prosegue con l'hash vecchio */
+      account_rehash_after_login(d->AccountData, arg);
+    }
     d->AccountData.authorized = true;
     string message("Benvenuto ");
     message.append(d->AccountData.nickname).append("\r\n");
@@ -2969,6 +3004,8 @@ NANNY_FUNC(con_pwdnrm) {
     close_socket(d);
     return false;
   }
+  /* non fatale: in caso d'errore il login prosegue con l'hash vecchio */
+  toon_rehash_after_login(d->AccountData.choosen, d->pwd, arg);
   SET_STATE(d, CON_REGISTER);
   return true;
 }
@@ -3277,10 +3314,17 @@ NANNY_FUNC(con_pwdok) {
  */
 NANNY_FUNC(con_pwdget) {
   oldarg(false);
-  if (!*arg || strlen(arg) > 10 ||
-      !strcasecmp(arg, d->character->player.name)) {
+  if (!password_length_ok(arg)) {
     echoOn(d);
-    SEND_TO_Q("Password non valida.(MAx 10 caratteri - diversa dal nome)\n\r",
+    SEND_TO_Q(kPasswordLengthMessage, d);
+    SEND_TO_Q("Password: ", d);
+    echoOff(d);
+    return false;
+  }
+  if (!strcasecmp(arg, d->character->player.name)) {
+    echoOn(d);
+    SEND_TO_Q("Password non valida: deve essere diversa dal nome del "
+              "personaggio.\n\r",
               d);
     SEND_TO_Q("Password: ", d);
     echoOff(d);
@@ -3291,8 +3335,7 @@ NANNY_FUNC(con_pwdget) {
     mudlog(LOG_SYSERR, "con_pwdget: password_hash fallito per %s",
            d->character->player.name);
     echoOn(d);
-    SEND_TO_Q("Password non valida.(MAx 10 caratteri - diversa dal nome)\n\r",
-              d);
+    SEND_TO_Q("Errore interno nel calcolo della password, riprova.\n\r", d);
     SEND_TO_Q("Password: ", d);
     echoOff(d);
     return false;
@@ -3830,11 +3873,9 @@ NANNY_FUNC(con_delete_me) {
 
 NANNY_FUNC(con_pwdnew) {
   oldarg(false);
-  if (!*arg || strlen(arg) > 10 || strlen(arg) < 6) {
+  if (!password_length_ok(arg)) {
     echoOn(d);
-    SEND_TO_Q("Password non valida (deve essere di lunghezza compresa fra 6 e "
-              "10 caratteri).\n\r",
-              d);
+    SEND_TO_Q(kPasswordLengthMessage, d);
     SEND_TO_Q("Password: ", d);
     echoOff(d);
     return false;
@@ -3843,9 +3884,7 @@ NANNY_FUNC(con_pwdnew) {
   if (!new_hash) {
     mudlog(LOG_SYSERR, "con_pwdnew: password_hash fallito");
     echoOn(d);
-    SEND_TO_Q("Password non valida (deve essere di lunghezza compresa fra 6 e "
-              "10 caratteri).\n\r",
-              d);
+    SEND_TO_Q("Errore interno nel calcolo della password, riprova.\n\r", d);
     SEND_TO_Q("Password: ", d);
     echoOff(d);
     return false;

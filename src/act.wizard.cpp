@@ -797,8 +797,8 @@ ACTION_FUNC(do_passwd) {
 	// Il .dat e' sola lettura: la password si cambia solo nel DB.
 	if(cmd == CMD_CHPWD) {
 
-		if(npasswd.empty() || npasswd.size() > 10 || npasswd.size() < 5) {
-			send_to_char("Password illegale (min 5, max 10 caratteri).\n\r", ch);
+		if(!password_length_ok(npasswd)) {
+			send_to_char(kPasswordLengthMessage, ch);
 			return;
 		}
 

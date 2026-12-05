@@ -30,6 +30,7 @@ namespace Alarmud {
 namespace {
 
 constexpr std::size_t kDesHashLen = 13;
+constexpr std::size_t kSha512SaltLen = 16;
 constexpr std::size_t kDesTruncatedMinLen = 3;
 constexpr std::string_view kSaltChars =
 	"./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
@@ -74,13 +75,18 @@ std::string sql_quote(std::string_view s) {
 	return out;
 }
 
-bool execute_password_update(const std::string& sql, const char* who) {
+/* rows: righe cambiate (se rows != nullptr). */
+bool execute_password_update(const std::string& sql, const char* who,
+							 unsigned long long* rows = nullptr) {
 	try {
 		DB* db = Sql::getMysql();
 		odb::transaction t(db->begin());
 		t.tracer(logTracer);
-		db->execute(sql);
+		const unsigned long long changed = db->execute(sql);
 		t.commit();
+		if(rows != nullptr) {
+			*rows = changed;
+		}
 		return true;
 	}
 	catch(const odb::exception& e) {
@@ -88,9 +94,44 @@ bool execute_password_update(const std::string& sql, const char* who) {
 		return false;
 	}
 }
+
+/* toon e' un oggetto ODB con session attiva (Sql.cpp: odbSession globale, toon non ha
+ * session(false)): getOne<toon> riesegue la SELECT ma restituisce l'istanza gia' in
+ * cache senza rileggerne le colonne. Un UPDATE raw lascia quindi in RAM l'hash vecchio:
+ * il login con la password nuova viene rifiutato (e quella vecchia continua a valere
+ * fino al riavvio), e un Sql::update(*pg) successivo riscriverebbe l'hash vecchio nel DB.
+ * Dopo ogni UPDATE raw di toon.password si riallinea l'istanza in cache. user invece e'
+ * session(false), non serve. */
+void toon_cache_set_password(unsigned long long toon_id, const std::string& hash) {
+	try {
+		const toonPtr cached = Sql::getOne<toon>(toonQuery::id == toon_id);
+		if(cached && cached->id == toon_id) {
+			cached->password = hash;
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "toon_cache_set_password: %s", e.what());
+	}
+}
+
+void toon_cache_set_password(const std::string& toon_name, const std::string& hash) {
+	try {
+		const toonPtr cached = Sql::getOne<toon>(toonQuery::name == toon_name);
+		if(cached && cached->id != 0) {
+			cached->password = hash;
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "toon_cache_set_password: %s", e.what());
+	}
+}
 #endif
 
 } // namespace
+
+bool password_length_ok(std::string_view plain) noexcept {
+	return plain.size() >= kPasswordMinLen && plain.size() <= kPasswordMaxLen;
+}
 
 PasswordFormat password_classify(std::string_view stored) noexcept {
 	if(stored.empty()) {
@@ -136,14 +177,20 @@ std::optional<std::string> password_hash(std::string_view plain) {
 	}
 	std::random_device rd;
 	std::uniform_int_distribution<std::size_t> pick(0, kSaltChars.size() - 1);
-	std::string salt;
-	salt.push_back(kSaltChars[pick(rd)]);
-	salt.push_back(kSaltChars[pick(rd)]);
-	return crypt_string(plain, salt);
+	std::string salt = "$6$";
+	for(std::size_t i = 0; i < kSha512SaltLen; ++i) {
+		salt.push_back(kSaltChars[pick(rd)]);
+	}
+	salt.push_back('$');
+	std::optional<std::string> hashed = crypt_string(plain, salt);
+	if(!hashed || hashed->compare(0, 3, "$6$") != 0) {
+		return std::nullopt;
+	}
+	return hashed;
 }
 
 bool password_needs_rehash(std::string_view stored) noexcept {
-	return stored.substr(0, 3) != "$6$";
+	return !stored.empty() && stored.substr(0, 3) != "$6$";
 }
 
 bool toon_set_password(unsigned long long toon_id, const std::string& hash) {
@@ -153,7 +200,11 @@ bool toon_set_password(unsigned long long toon_id, const std::string& hash) {
 	}
 	const std::string sql = "UPDATE toon SET password=" + sql_quote(hash) +
 							" WHERE id=" + std::to_string(toon_id);
-	return execute_password_update(sql, "toon_set_password");
+	if(!execute_password_update(sql, "toon_set_password")) {
+		return false;
+	}
+	toon_cache_set_password(toon_id, hash);
+	return true;
 #else
 	(void)toon_id;
 	(void)hash;
@@ -168,7 +219,11 @@ bool toon_set_password(const std::string& toon_name, const std::string& hash) {
 	}
 	const std::string sql = "UPDATE toon SET password=" + sql_quote(hash) +
 							" WHERE name=" + sql_quote(toon_name);
-	return execute_password_update(sql, "toon_set_password");
+	if(!execute_password_update(sql, "toon_set_password")) {
+		return false;
+	}
+	toon_cache_set_password(toon_name, hash);
+	return true;
 #else
 	(void)toon_name;
 	(void)hash;
@@ -189,6 +244,89 @@ bool account_set_password(unsigned long long user_id, const std::string& hash) {
 	(void)hash;
 	return false;
 #endif
+}
+
+bool toon_rehash_password(const std::string& toon_name, const std::string& expected_old,
+						  const std::string& new_hash) {
+#if USE_MYSQL
+	if(toon_name.empty() || expected_old.empty() || new_hash.empty()) {
+		return false;
+	}
+	const std::string sql = "UPDATE toon SET password=" + sql_quote(new_hash) +
+							" WHERE name=" + sql_quote(toon_name) +
+							" AND password=" + sql_quote(expected_old);
+	unsigned long long rows = 0;
+	if(!execute_password_update(sql, "toon_rehash_password", &rows) || rows != 1) {
+		return false;
+	}
+	toon_cache_set_password(toon_name, new_hash);
+	return true;
+#else
+	(void)toon_name;
+	(void)expected_old;
+	(void)new_hash;
+	return false;
+#endif
+}
+
+bool account_rehash_password(unsigned long long user_id, const std::string& expected_old,
+							 const std::string& new_hash) {
+#if USE_MYSQL
+	if(user_id == 0 || expected_old.empty() || new_hash.empty()) {
+		return false;
+	}
+	const std::string sql = "UPDATE user SET password=" + sql_quote(new_hash) +
+							" WHERE id=" + std::to_string(user_id) +
+							" AND password=" + sql_quote(expected_old);
+	unsigned long long rows = 0;
+	return execute_password_update(sql, "account_rehash_password", &rows) && rows == 1;
+#else
+	(void)user_id;
+	(void)expected_old;
+	(void)new_hash;
+	return false;
+#endif
+}
+
+bool account_rehash_after_login(user& acc, std::string_view plain) {
+	if(acc.id == 0 || !password_needs_rehash(acc.password)) {
+		return false;
+	}
+	const std::optional<std::string> fresh = password_hash(plain);
+	if(!fresh) {
+		mudlog(LOG_SYSERR, "Rehash account password: password_hash fallito per id %llu",
+			   static_cast<unsigned long long>(acc.id));
+		return false;
+	}
+	if(!account_rehash_password(acc.id, acc.password, *fresh)) {
+		mudlog(LOG_SYSERR, "Rehash account password non riuscito per id %llu",
+			   static_cast<unsigned long long>(acc.id));
+		return false;
+	}
+	acc.password = *fresh;
+	mudlog(LOG_CONNECT, "Rehashed account password for id %llu",
+		   static_cast<unsigned long long>(acc.id));
+	return true;
+}
+
+bool toon_rehash_after_login(const std::string& toon_name, std::string& stored,
+							 std::string_view plain) {
+	if(toon_name.empty() || !password_needs_rehash(stored)) {
+		return false;
+	}
+	const std::optional<std::string> fresh = password_hash(plain);
+	if(!fresh) {
+		mudlog(LOG_SYSERR, "Rehash toon password: password_hash fallito per %s",
+			   toon_name.c_str());
+		return false;
+	}
+	if(!toon_rehash_password(toon_name, stored, *fresh)) {
+		mudlog(LOG_SYSERR, "Rehash toon password non riuscito per %s", toon_name.c_str());
+		return false;
+	}
+	stored = *fresh;
+	mudlog(LOG_CONNECT, "Rehashed toon password for %s", toon_name.c_str());
+	return true;
 }
 
 void account_reload_password(user& acc) {
