@@ -550,7 +550,7 @@ void spell_dispel_evil(byte level, struct char_data* ch,
 			}
 		}
 		if(!saves_spell(victim, SAVING_SPELL)) {
-			act("$c0014$n scaccia $N $c0014da questo piano di esistenza.", TRUE, ch, 0, victim, TO_ROOM);
+			act("$c0014$n scaccia $N $c0014da questo piano di esistenza.", TRUE, ch, 0, victim, TO_NOTVICT);
 			act("$c0014Scacci $N $c0014da questo piano di esistenza.", TRUE, ch, 0, victim, TO_CHAR);
 			act("$c0014$n ti scaccia da questo piano di esistenza.", TRUE, ch, 0, victim,TO_VICT);
 			gain_exp(ch, MIN(GET_EXP(victim)/2, 150000));
@@ -3691,7 +3691,7 @@ void disintegrate_core(byte level, struct char_data* ch,  struct char_data* vict
 						act("$c0010Gli atomi di $p $c0010rimangono saldamente uniti.",
 							TRUE, ch, obj, victim, TO_VICT);
 						act("$c0010Gli atomi di $p $c0010di $c0015$N$c0010 rimangono saldamente uniti.",
-							FALSE, ch, obj, victim, TO_ROOM);
+							FALSE, ch, obj, victim, TO_NOTVICT);
 					}
 				} /* end saved obj */
 			}
