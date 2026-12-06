@@ -5,26 +5,38 @@
 /*
  * Tratti innati razza / classe — unica sorgente dati.
  *
- * Immunita' razza: array completo indicizzato da e_races (anche profili a 0).
+ * Resistenze: profili signed -100..+100 per bit IMM_* (indice = posizione bit).
+ * In tabella i numeri sono espliciti via resist(IMM_*, valore, ...):
+ *   +50  = ex "immune" (resistenza)
+ *   +100 = ex "M_immune" (immunita')
+ *   -100 = ex "susc"
+ * SyncImmunities: somma strati (razza + classe + bit proto/eq/affect), poi clamp.
+ * Cap mob: -100..+100. Cap PG/poly: -100..+50 (default), +80 se razza +100 su
+ * quel bit, +100 su Poison/Drain/Charm; regole classe battono il cap.
+ * Ponte bit legacy per il combat (M_immune >= +100, immune >= +50, susc <= -50).
+ *
  * Affect AFF: solo righe presenti (lista sparsa).
- * SyncImmunities / SyncInnateAffects restano rebuild separati.
- *
- * FUTURO: immune/M_immune/susc -> profili signed -100..+100 (SyncResists).
- *
- * Convenzione bit attuale:
- *   immune   = resistenza
- *   M_immune = immunita' / meta
- *   susc     = vulnerabilita'
  *
  * Se aggiungi una razza in e_races, aggiungi la riga qui: static_assert sul size.
  */
 #ifndef __INNATE_TABLES_INC
 #define __INNATE_TABLES_INC
 
-struct ImmunityBits {
-	unsigned immune = 0;
-	unsigned M_immune = 0;
-	unsigned susc = 0;
+inline constexpr short kResistResiValue = 50;
+inline constexpr short kResistImmValue = 100;
+inline constexpr short kResistSuscValue = -100;
+/** Cap superiore PG/poly (default). */
+inline constexpr short kResistCapPcDefault = 50;
+/** Cap PG se contributo razziale sul bit e' +100. */
+inline constexpr short kResistCapPcRacialImm = 80;
+/** Cap PG su Poison/Drain/Charm, o se la classe impone +100 su quel bit. */
+inline constexpr short kResistCapPcSpecial = 100;
+/** Bit con cap speciale +100 per PG (indipendenti dalla razza). */
+inline constexpr unsigned kResistPcSpecialBits =
+	IMM_POISON | IMM_DRAIN | IMM_CHARM;
+
+struct ResistanceProfile {
+	std::array<short, kMaxResistTypes> v{};
 };
 
 /** Affect AFF di razza (INNATE_RACE_*). Una riga per tratto. */
@@ -34,15 +46,13 @@ struct RaceInnateAffectRow {
 	long bitvector;
 };
 
-/** Soglie immunita' di classe. min_level inclusivo (>=). only_class: OnlyClass(). */
+/** Soglie resistenza di classe. min_level inclusivo (>=). only_class: OnlyClass(). */
 struct ClassImmunityRow {
 	unsigned class_bits;
 	int level_ind;
 	int min_level;
 	bool only_class;
-	unsigned immune;
-	unsigned M_immune;
-	unsigned susc;
+	ResistanceProfile resist;
 };
 
 /**
@@ -57,19 +67,65 @@ struct ClassInnateAffectRow {
 	long bitvector;
 };
 
-/* Indice = valore e_races (0 .. E_RACES_COUNT-1). Commento = nome razza. */
-static constexpr ImmunityBits kRaceImmunities[E_RACES_COUNT] = {
+[[nodiscard]] constexpr int resist_bit_index(unsigned bit) noexcept {
+	int i = 0;
+	unsigned b = bit;
+	while(b > 1u) {
+		b >>= 1u;
+		++i;
+	}
+	return i;
+}
+
+constexpr void resist_set_one(ResistanceProfile& p, unsigned bit, short value) noexcept {
+	if(bit == 0u || (bit & (bit - 1u)) != 0u) {
+		return;
+	}
+	const int i = resist_bit_index(bit);
+	if(i >= 0 && static_cast<std::size_t>(i) < p.v.size()) {
+		p.v[static_cast<std::size_t>(i)] = value;
+	}
+}
+
+/** Profilo con valori espliciti: resist(IMM_FIRE, 100, IMM_COLD, -100). */
+[[nodiscard]] constexpr ResistanceProfile resist() noexcept {
+	return {};
+}
+
+template<typename... Rest>
+[[nodiscard]] constexpr ResistanceProfile resist(unsigned bit, short value,
+												 Rest... rest) noexcept {
+	ResistanceProfile p = resist(rest...);
+	resist_set_one(p, bit, value);
+	return p;
+}
+
+/** Bit presenti (valore != 0) in un profilo — per StripRaceImmunityBase. */
+[[nodiscard]] constexpr unsigned resist_profile_bits(const ResistanceProfile& p) {
+	unsigned out = 0;
+	for(std::size_t i = 0; i < p.v.size(); ++i) {
+		if(p.v[i] != 0) {
+			out |= (1u << static_cast<unsigned>(i));
+		}
+	}
+	return out;
+}
+
+/* Indice = valore e_races (0 .. E_RACES_COUNT-1). Commento = nome razza.
+ * Numeri: +50 resi, +100 imm, -100 susc (stessa scala del sync). */
+static constexpr ResistanceProfile kRaceResists[E_RACES_COUNT] = {
 	/*  0 RACE_HALFBREED */ {},
 	/*  1 RACE_HUMAN */ {},
-	/*  2 RACE_ELVEN */ {IMM_CHARM, 0, 0},
+	/*  2 RACE_ELVEN */ resist(IMM_CHARM, 50),
 	/*  3 RACE_DWARF */ {},
 	/*  4 RACE_HALFLING */ {},
 	/*  5 RACE_GNOME */ {},
 	/*  6 RACE_REPTILE */ {},
 	/*  7 RACE_SPECIAL */ {},
-	/*  8 RACE_LYCANTH */ {0, IMM_NONMAG, 0},
+	/*  8 RACE_LYCANTH */ resist(IMM_NONMAG, 100),
 	/*  9 RACE_DRAGON */ {},
-	/* 10 RACE_UNDEAD */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
+	/* 10 RACE_UNDEAD */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+								IMM_HOLD, 100, IMM_CHARM, 100),
 	/* 11 RACE_ORC */ {},
 	/* 12 RACE_INSECT */ {},
 	/* 13 RACE_ARACHNID */ {},
@@ -80,7 +136,7 @@ static constexpr ImmunityBits kRaceImmunities[E_RACES_COUNT] = {
 	/* 18 RACE_PREDATOR */ {},
 	/* 19 RACE_PARASITE */ {},
 	/* 20 RACE_SLIME */ {},
-	/* 21 RACE_DEMON */ {0, IMM_FIRE | IMM_POISON, 0},
+	/* 21 RACE_DEMON */ resist(IMM_FIRE, 100, IMM_POISON, 100),
 	/* 22 RACE_SNAKE */ {},
 	/* 23 RACE_HERBIV */ {},
 	/* 24 RACE_TREE */ {},
@@ -95,7 +151,7 @@ static constexpr ImmunityBits kRaceImmunities[E_RACES_COUNT] = {
 	/* 33 RACE_MFLAYER */ {},
 	/* 34 RACE_PRIMATE */ {},
 	/* 35 RACE_ENFAN */ {},
-	/* 36 RACE_DARK_ELF */ {IMM_CHARM, 0, 0},
+	/* 36 RACE_DARK_ELF */ resist(IMM_CHARM, 50),
 	/* 37 RACE_GOLEM */ {},
 	/* 38 RACE_SKEXIE */ {},
 	/* 39 RACE_TROGMAN */ {},
@@ -110,29 +166,37 @@ static constexpr ImmunityBits kRaceImmunities[E_RACES_COUNT] = {
 	/* 48 RACE_ASTRAL */ {},
 	/* 49 RACE_GOD */ {},
 	/* 50 RACE_GIANT_HILL */ {},
-	/* 51 RACE_GIANT_FROST */ {0, IMM_COLD, IMM_FIRE},
-	/* 52 RACE_GIANT_FIRE */ {0, IMM_FIRE, IMM_COLD},
-	/* 53 RACE_GIANT_CLOUD */ {0, IMM_SLEEP, IMM_ACID}, /* sleep: no IMM_GAS */
-	/* 54 RACE_GIANT_STORM */ {0, IMM_ELEC, 0},
-	/* 55 RACE_GIANT_STONE */ {0, IMM_PIERCE, 0},
-	/* 56 RACE_DRAGON_RED */ {0, IMM_FIRE, IMM_COLD},
-	/* 57 RACE_DRAGON_BLACK */ {0, IMM_ACID, 0},
-	/* 58 RACE_DRAGON_GREEN */ {0, IMM_SLEEP, 0},
-	/* 59 RACE_DRAGON_WHITE */ {0, IMM_COLD, IMM_FIRE},
-	/* 60 RACE_DRAGON_BLUE */ {0, IMM_ELEC, 0},
-	/* 61 RACE_DRAGON_SILVER */ {0, IMM_ENERGY, 0},
-	/* 62 RACE_DRAGON_GOLD */ {0, IMM_SLEEP | IMM_ENERGY, 0},
-	/* 63 RACE_DRAGON_BRONZE */ {0, IMM_COLD | IMM_ACID, 0},
-	/* 64 RACE_DRAGON_COPPER */ {0, IMM_FIRE, 0},
-	/* 65 RACE_DRAGON_BRASS */ {0, IMM_ELEC, 0},
-	/* 66 RACE_UNDEAD_VAMPIRE */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 67 RACE_UNDEAD_LICH */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 68 RACE_UNDEAD_WIGHT */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 69 RACE_UNDEAD_GHAST */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 70 RACE_UNDEAD_SPECTRE */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 71 RACE_UNDEAD_ZOMBIE */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 72 RACE_UNDEAD_SKELETON */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
-	/* 73 RACE_UNDEAD_GHOUL */ {0, IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_HOLD | IMM_CHARM, 0},
+	/* 51 RACE_GIANT_FROST */ resist(IMM_COLD, 100, IMM_FIRE, -100),
+	/* 52 RACE_GIANT_FIRE */ resist(IMM_FIRE, 100, IMM_COLD, -100),
+	/* 53 RACE_GIANT_CLOUD */ resist(IMM_SLEEP, 100, IMM_ACID, -100),
+	/* 54 RACE_GIANT_STORM */ resist(IMM_ELEC, 100),
+	/* 55 RACE_GIANT_STONE */ resist(IMM_PIERCE, 100),
+	/* 56 RACE_DRAGON_RED */ resist(IMM_FIRE, 100, IMM_COLD, -100),
+	/* 57 RACE_DRAGON_BLACK */ resist(IMM_ACID, 100),
+	/* 58 RACE_DRAGON_GREEN */ resist(IMM_SLEEP, 100),
+	/* 59 RACE_DRAGON_WHITE */ resist(IMM_COLD, 100, IMM_FIRE, -100),
+	/* 60 RACE_DRAGON_BLUE */ resist(IMM_ELEC, 100),
+	/* 61 RACE_DRAGON_SILVER */ resist(IMM_ENERGY, 100),
+	/* 62 RACE_DRAGON_GOLD */ resist(IMM_SLEEP, 100, IMM_ENERGY, 100),
+	/* 63 RACE_DRAGON_BRONZE */ resist(IMM_COLD, 100, IMM_ACID, 100),
+	/* 64 RACE_DRAGON_COPPER */ resist(IMM_FIRE, 100),
+	/* 65 RACE_DRAGON_BRASS */ resist(IMM_ELEC, 100),
+	/* 66 RACE_UNDEAD_VAMPIRE */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+									   IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 67 RACE_UNDEAD_LICH */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+									 IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 68 RACE_UNDEAD_WIGHT */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+									  IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 69 RACE_UNDEAD_GHAST */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+									  IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 70 RACE_UNDEAD_SPECTRE */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+										IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 71 RACE_UNDEAD_ZOMBIE */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+									   IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 72 RACE_UNDEAD_SKELETON */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+										 IMM_HOLD, 100, IMM_CHARM, 100),
+	/* 73 RACE_UNDEAD_GHOUL */ resist(IMM_POISON, 100, IMM_DRAIN, 100, IMM_SLEEP, 100,
+									  IMM_HOLD, 100, IMM_CHARM, 100),
 	/* 74 RACE_HALF_ELVEN */ {},
 	/* 75 RACE_HALF_OGRE */ {},
 	/* 76 RACE_HALF_ORC */ {},
@@ -141,13 +205,13 @@ static constexpr ImmunityBits kRaceImmunities[E_RACES_COUNT] = {
 	/* 79 RACE_DARK_DWARF */ {},
 	/* 80 RACE_DEEP_GNOME */ {},
 	/* 81 RACE_GNOLL */ {},
-	/* 82 RACE_GOLD_ELF */ {IMM_CHARM, 0, 0},
-	/* 83 RACE_WILD_ELF */ {IMM_CHARM, 0, 0},
-	/* 84 RACE_SEA_ELF */ {IMM_CHARM, 0, 0},
+	/* 82 RACE_GOLD_ELF */ resist(IMM_CHARM, 50),
+	/* 83 RACE_WILD_ELF */ resist(IMM_CHARM, 50),
+	/* 84 RACE_SEA_ELF */ resist(IMM_CHARM, 50),
 };
 
-static_assert(sizeof(kRaceImmunities) / sizeof(kRaceImmunities[0]) == E_RACES_COUNT,
-			  "kRaceImmunities size must match E_RACES_COUNT");
+static_assert(sizeof(kRaceResists) / sizeof(kRaceResists[0]) == E_RACES_COUNT,
+			  "kRaceResists size must match E_RACES_COUNT");
 
 static constexpr RaceInnateAffectRow kRaceInnateAffects[] = {
 	{RACE_BIRD, INNATE_RACE_FLY, AFF_FLYING},
@@ -192,13 +256,13 @@ static constexpr RaceInnateAffectRow kRaceInnateAffects[] = {
  * Precedenza: se ha CLASS_MONK si applicano solo le righe monk (come prima).
  */
 static constexpr ClassImmunityRow kClassImmunities[] = {
-	{CLASS_MONK, MONK_LEVEL_IND, 11, false, 0, IMM_HOLD, 0},
-	{CLASS_MONK, MONK_LEVEL_IND, 19, false, IMM_CHARM, 0, 0},
-	{CLASS_MONK, MONK_LEVEL_IND, 23, false, 0, IMM_POISON, 0},
-	{CLASS_MONK, MONK_LEVEL_IND, 50, true, 0, IMM_DRAIN, 0},
+	{CLASS_MONK, MONK_LEVEL_IND, 11, false, resist(IMM_HOLD, 100)},
+	{CLASS_MONK, MONK_LEVEL_IND, 19, false, resist(IMM_CHARM, 50)},
+	{CLASS_MONK, MONK_LEVEL_IND, 23, false, resist(IMM_POISON, 100)},
+	{CLASS_MONK, MONK_LEVEL_IND, 50, true, resist(IMM_DRAIN, 100)},
 
-	{CLASS_DRUID, DRUID_LEVEL_IND, 14, false, IMM_CHARM, 0, 0},
-	{CLASS_DRUID, DRUID_LEVEL_IND, 32, false, 0, IMM_POISON, 0},
+	{CLASS_DRUID, DRUID_LEVEL_IND, 14, false, resist(IMM_CHARM, 50)},
+	{CLASS_DRUID, DRUID_LEVEL_IND, 32, false, resist(IMM_POISON, 100)},
 };
 
 /* Aura paladino: PC + align >= 350 (stesso vincolo di prima). */
@@ -214,11 +278,12 @@ static constexpr sh_int kRaceInnateAffectTypes[] = {
 	INNATE_RACE_INFRAVISION,
 };
 
-[[nodiscard]] inline ImmunityBits race_immunity_bits(int race) {
+[[nodiscard]] inline const ResistanceProfile& race_resistance_profile(int race) {
 	if(race < 0 || race >= E_RACES_COUNT) {
-		return {};
+		static constexpr ResistanceProfile kEmpty {};
+		return kEmpty;
 	}
-	return kRaceImmunities[race];
+	return kRaceResists[race];
 }
 
 [[nodiscard]] inline bool race_has_innate_affect(int race, sh_int affect_type,

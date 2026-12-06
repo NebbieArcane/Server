@@ -4195,62 +4195,98 @@ void ApplyRaceChange(char_data* ch) {
 
 namespace {
 
-void apply_immunity_loc(char_data* ch, int loc, int mod) {
+/** Somma per-slot (clamp intermedio largo; il tetto vero e' in SyncImmunities). */
+void resist_add_profile(ResistanceProfile& dst, const ResistanceProfile& src) {
+	for(std::size_t i = 0; i < dst.v.size(); ++i) {
+		const int sum = static_cast<int>(dst.v[i]) + static_cast<int>(src.v[i]);
+		dst.v[i] = static_cast<short>(std::clamp(sum, -200, 200));
+	}
+}
+
+/**
+ * Cap superiore per PG/poly su un bit:
+ * 1) classe con +100 sul bit → +100 (batte tutto)
+ * 2) Poison/Drain/Charm → +100
+ * 3) contributo razziale == +100 → +80
+ * 4) default → +50
+ * Mob: sempre +100 (chiamante).
+ */
+[[nodiscard]] short resist_pc_cap_hi(short race_v, short class_v,
+									 unsigned bit) noexcept {
+	if(class_v >= kResistImmValue) {
+		return kResistCapPcSpecial;
+	}
+	if((bit & kResistPcSpecialBits) != 0u) {
+		return kResistCapPcSpecial;
+	}
+	if(race_v == kResistImmValue) {
+		return kResistCapPcRacialImm;
+	}
+	return kResistCapPcDefault;
+}
+
+void resist_or_loc_bits(unsigned& immune, unsigned& m_immune, unsigned& susc, int loc,
+						int mod) {
 	const auto bits = static_cast<unsigned>(mod);
 	switch(loc) {
 	case APPLY_IMMUNE:
-		ch->immune |= bits;
+		immune |= bits;
 		break;
 	case APPLY_M_IMMUNE:
-		ch->M_immune |= bits;
+		m_immune |= bits;
 		break;
 	case APPLY_SUSC:
-		ch->susc |= bits;
+		susc |= bits;
 		break;
 	default:
 		break;
 	}
 }
 
-void apply_eq_and_affect_immunities(char_data* ch) {
+void collect_eq_and_affect_bits(const char_data* ch, unsigned& immune, unsigned& m_immune,
+								unsigned& susc) {
 	for(obj_data* obj : ch->equipment) {
 		if(obj == nullptr) {
 			continue;
 		}
 		for(const auto& oa : obj->affected) {
-			apply_immunity_loc(ch, oa.location, oa.modifier);
+			resist_or_loc_bits(immune, m_immune, susc, oa.location, oa.modifier);
 		}
 	}
-
 	for(affected_type* af = ch->affected; af != nullptr; af = af->next) {
-		apply_immunity_loc(ch, af->location, af->modifier);
+		resist_or_loc_bits(immune, m_immune, susc, af->location, af->modifier);
 	}
 }
 
-} // namespace
-
-void ApplyRaceImmunities(char_data* ch) {
-	if(ch == nullptr) {
-		return;
+/** Bit OR-ati -> profilo numerico (una sola conversione, come l'OR legacy). */
+[[nodiscard]] ResistanceProfile resist_profile_from_bits(unsigned immune, unsigned m_immune,
+														 unsigned susc) {
+	ResistanceProfile p {};
+	for(std::size_t i = 0; i < p.v.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(m_immune & bit) {
+			p.v[i] = kResistImmValue;
+		}
+		else if(immune & bit) {
+			p.v[i] = kResistResiValue;
+		}
+		else if(susc & bit) {
+			p.v[i] = kResistSuscValue;
+		}
 	}
-	const auto bits = race_immunity_bits(GET_RACE(ch));
-	ch->immune |= bits.immune;
-	ch->M_immune |= bits.M_immune;
-	ch->susc |= bits.susc;
+	return p;
 }
 
-void ApplyClassImmunities(char_data* ch) {
+void apply_class_to_profile(ResistanceProfile& out, char_data* ch) {
 	if(ch == nullptr) {
 		return;
 	}
-
-	/* Stessa precedenza di prima: monk esclude le soglie druido. */
+	/* HasClass/OnlyClass non sono const-correct nel codice legacy. */
 	const unsigned prefer = HasClass(ch, CLASS_MONK) ? CLASS_MONK
 		: (HasClass(ch, CLASS_DRUID) ? CLASS_DRUID : 0u);
 	if(prefer == 0u) {
 		return;
 	}
-
 	for(const auto& row : kClassImmunities) {
 		if(row.class_bits != prefer) {
 			continue;
@@ -4261,15 +4297,44 @@ void ApplyClassImmunities(char_data* ch) {
 		if(row.only_class && !OnlyClass(ch, row.class_bits)) {
 			continue;
 		}
-		ch->immune |= row.immune;
-		ch->M_immune |= row.M_immune;
-		ch->susc |= row.susc;
+		resist_add_profile(out, row.resist);
 	}
 }
 
+/** Ponte resistance[] -> bit legacy per combat / IsImmune / IsResist / IsSusc. */
+void resistance_bridge_to_bits(char_data* ch) {
+	ch->immune = 0;
+	ch->M_immune = 0;
+	ch->susc = 0;
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const short x = ch->resistance[i];
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(x >= kResistImmValue) {
+			ch->M_immune |= bit;
+		}
+		else if(x >= kResistResiValue) {
+			ch->immune |= bit;
+		}
+		else if(x <= kResistSuscValue / 2) {
+			/* <= -50: susc (listino susc -50 e legacy -100). */
+			ch->susc |= bit;
+		}
+	}
+}
+
+} // namespace
+
+void ApplyRaceImmunities(char_data* ch) {
+	/* Rebuild completo: niente ponte parziale che azzera eq/proto. */
+	SyncImmunities(ch);
+}
+
+void ApplyClassImmunities(char_data* ch) {
+	SyncImmunities(ch);
+}
+
 void ApplyInnateImmunities(char_data* ch) {
-	ApplyRaceImmunities(ch);
-	ApplyClassImmunities(ch);
+	SyncImmunities(ch);
 }
 
 void CaptureImmunityBase(char_data* ch) {
@@ -4285,13 +4350,13 @@ void StripRaceImmunityBase(char_data* ch, int /*race*/) {
 	if(ch == nullptr || !IS_NPC(ch) || IS_SET(ch->specials.act, ACT_POLYSELF)) {
 		return;
 	}
-	/* Toglie dalla base ogni bit presente in kRaceImmunities (qualsiasi razza),
+	/* Toglie dalla base ogni bit presente in kRaceResists (qualsiasi razza),
 	 * cosi' @race non lascia residui se base_* era stata catturata male. */
 	for(int r = 0; r < E_RACES_COUNT; ++r) {
-		const auto bits = race_immunity_bits(r);
-		ch->base_immune &= ~bits.immune;
-		ch->base_M_immune &= ~bits.M_immune;
-		ch->base_susc &= ~bits.susc;
+		const unsigned bits = resist_profile_bits(kRaceResists[r]);
+		ch->base_immune &= ~bits;
+		ch->base_M_immune &= ~bits;
+		ch->base_susc &= ~bits;
 	}
 }
 
@@ -4299,8 +4364,22 @@ void OrObjectImmunities(char_data* ch, const obj_data* obj) {
 	if(ch == nullptr || obj == nullptr) {
 		return;
 	}
+	/* Golem/hireling: OR bit su immune* correnti, poi Sync ricostruisce i numeri. */
 	for(const auto& oa : obj->affected) {
-		apply_immunity_loc(ch, oa.location, oa.modifier);
+		const auto bits = static_cast<unsigned>(oa.modifier);
+		switch(oa.location) {
+		case APPLY_IMMUNE:
+			ch->immune |= bits;
+			break;
+		case APPLY_M_IMMUNE:
+			ch->M_immune |= bits;
+			break;
+		case APPLY_SUSC:
+			ch->susc |= bits;
+			break;
+		default:
+			break;
+		}
 	}
 }
 
@@ -4309,24 +4388,58 @@ void SyncImmunities(char_data* ch) {
 		return;
 	}
 
-	ch->immune = 0;
-	ch->M_immune = 0;
-	ch->susc = 0;
+	/*
+	 * Strati (somma + clamp):
+	 * 1) razza numerica
+	 * 2) classe numerica
+	 * 3) bit proto/eq/affect OR-ati una volta, poi convertiti (legacy APPLY_*)
+	 * Cap: mob ±100; PG/poly +50 / +80 se razza +100 / +100 poison-drain-charm;
+	 *      classe +100 sul bit batte il cap. Floor sempre -100.
+	 * Editpool numerico potra' sommare sopra in un passo successivo.
+	 */
+	const ResistanceProfile& race = race_resistance_profile(GET_RACE(ch));
+	ResistanceProfile klass {};
+	apply_class_to_profile(klass, ch);
 
+	unsigned immune = 0;
+	unsigned m_immune = 0;
+	unsigned susc = 0;
 	if(IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF)) {
-		/* base_* = file/proto (+ bonus espliciti tipo hireling/golem), senza
-		 * dipendere dalla razza corrente: la razza si applica sempre qui cosi'
-		 * @race aggiorna le resist senza dover ricatturare la base. */
-		ch->immune = ch->base_immune;
-		ch->M_immune = ch->base_M_immune;
-		ch->susc = ch->base_susc;
-		ApplyInnateImmunities(ch);
+		immune = ch->base_immune;
+		m_immune = ch->base_M_immune;
+		susc = ch->base_susc;
 	}
-	else {
-		ApplyInnateImmunities(ch);
-	}
+	collect_eq_and_affect_bits(ch, immune, m_immune, susc);
+	const ResistanceProfile from_bits = resist_profile_from_bits(immune, m_immune, susc);
 
-	apply_eq_and_affect_immunities(ch);
+	const bool pc_caps = IS_PC(ch);
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		const int sum = static_cast<int>(race.v[i]) + static_cast<int>(klass.v[i]) +
+			static_cast<int>(from_bits.v[i]);
+		const short hi = pc_caps
+			? resist_pc_cap_hi(race.v[i], klass.v[i], bit)
+			: kResistImmValue;
+		ch->resistance[i] = static_cast<short>(
+			std::clamp(sum, static_cast<int>(kResistSuscValue), static_cast<int>(hi)));
+	}
+	resistance_bridge_to_bits(ch);
+}
+
+int GetEffectiveResistance(const char_data* ch, unsigned imm_bit) noexcept {
+	if(ch == nullptr || imm_bit == 0u || (imm_bit & (imm_bit - 1u)) != 0u) {
+		return 0;
+	}
+	std::size_t index = 0;
+	unsigned b = imm_bit;
+	while(b > 1u) {
+		b >>= 1;
+		++index;
+	}
+	if(index >= ch->resistance.size()) {
+		return 0;
+	}
+	return ch->resistance[index];
 }
 
 void SetRacialStuff(struct char_data* mob) {
@@ -4404,10 +4517,11 @@ void SetRacialStuff(struct char_data* mob) {
 		break;
 	}
 
-	/* Immunita' razza/classe: SyncImmunities (via SyncInnateAffects).
+	/* Affect AFF innate + resistenze numeriche (ponte bit per combat).
 	 * NPC base_* = solo file/proto (Capture a create in db, o hireling/golem);
 	 * non catturare qui: a @race ricopierebbe i bit della razza vecchia. */
 	SyncInnateAffects(mob);
+	SyncImmunities(mob);
 
 	/* height and weight      / Hatred Foes! / */
 	if(IS_NPC(mob)) {

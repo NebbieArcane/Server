@@ -9680,6 +9680,7 @@ void reset_char(struct char_data* ch) {
 	ch->immune = 0;
 	ch->M_immune = 0;
 	ch->susc = 0;
+	ch->resistance.fill(0);
 	ch->mult_att = 1.0;
 
 	if(!GET_RACE(ch)) {

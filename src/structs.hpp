@@ -7,6 +7,7 @@
 /***************************  System  include ************************************/
 /***************************  Local    include ************************************/
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -24,6 +25,8 @@ Flyp new define
 #define MAX_XP 2147483647
 /* righe massime della statusbar VT100 (comando statusbar, vt_screen.cpp) */
 constexpr int VT_STATUSBAR_LINES = 4;
+/** Slot resistenza per IMM_* (indice = posizione bit in unsigned immune). */
+constexpr int kMaxResistTypes = 32;
 
 /*
  *  my new stuff
@@ -955,11 +958,15 @@ struct char_data {
 	 * VT100, cosi' barra, editor e paginatore restano quelli del VT100) */
 	bool term_pane;
 	struct last_checked last;        /* For displays                */
-	unsigned immune;                 /* Immunities                  */
-	unsigned M_immune;               /* Meta Immunities             */
-	unsigned susc;                   /* susceptibilities            */
-	/* Baseline per SyncImmunities (NPC: file mob + razza [+ extra create]).
-	 * PC: non usata (rebuild da tabelle innate). Futuro: profili -100..+100. */
+	unsigned immune;                 /* Immunities (ponte da resistance[]) */
+	unsigned M_immune;               /* Meta Immunities (ponte)     */
+	unsigned susc;                   /* susceptibilities (ponte)    */
+	/* Effettive -100..+100 per IMM_* (indice = posizione bit).
+	 * Ricostruite da SyncImmunities: innate + base NPC + eq/affect.
+	 * Senza NSDMI: clear_char fa memset sull'intero char_data. */
+	std::array<short, kMaxResistTypes> resistance;
+	/* Baseline bit per SyncImmunities (NPC: file mob [+ extra create]).
+	 * PC: non usata (rebuild da tabelle innate). */
 	unsigned base_immune;
 	unsigned base_M_immune;
 	unsigned base_susc;

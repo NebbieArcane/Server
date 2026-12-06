@@ -2328,25 +2328,101 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 				k->specials.poofout);
 		}
 
-		if(k->M_immune) {
-			std::string imm = stat_lookup_bits(k->M_immune, immunity_names);
-			imm += "\n\r";
-			stat_send(ch, "$c0005Immune to: $c0014");
-			stat_send(ch, imm);
-		}
+		{
+			/* Nomi sempre cyan; solo il valore colorato per fascia.
+			 * pos: +100 white, +50..+99 lt-green, +1..+49 yellow
+			 * neg: -100 red, -99..-50 lt-red, -49..-1 brown
+			 * Raggruppate: Physical / Magic / Other (righe vuote omesse). */
+			constexpr unsigned long kResistPhysical =
+				IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+			constexpr unsigned long kResistMagic =
+				IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID |
+				IMM_POISON | IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
+			constexpr unsigned long kResistOther =
+				IMM_SLEEP | IMM_CHARM | IMM_HOLD | IMM_NONMAG |
+				IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4;
 
-		if(k->immune) {
-			std::string imm = stat_lookup_bits(k->immune, immunity_names);
-			imm += "\n\r";
-			stat_send(ch, "$c0005Resistant to: $c0014");
-			stat_send(ch, imm);
-		}
+			auto resist_value_color = [](short rv) -> const char* {
+				if(rv >= 100) {
+					return "$c0015"; /* WHITE — immunita' piena */
+				}
+				if(rv >= 50) {
+					return "$c0010"; /* LT_GREEN — resistenza */
+				}
+				if(rv > 0) {
+					return "$c0011"; /* YELLOW — parziale */
+				}
+				if(rv <= -100) {
+					return "$c0001"; /* RED — vulnerabilita' piena */
+				}
+				if(rv <= -50) {
+					return "$c0009"; /* LT_RED — susc forte */
+				}
+				return "$c0003"; /* BROWN — susc lieve */
+			};
 
-		if(k->susc) {
-			std::string imm = stat_lookup_bits(k->susc, immunity_names);
-			imm += "\n\r";
-			stat_send(ch, "$c0005Susceptible to: $c0014");
-			stat_send(ch, imm);
+			auto append_resist_group = [&](unsigned long mask) -> std::string {
+				std::string line;
+				for(int ri = 0; ri < immunity_flag_count(); ++ri) {
+					const unsigned long bit = 1UL << ri;
+					if((mask & bit) == 0) {
+						continue;
+					}
+					const short rv = k->resistance[ri];
+					if(rv == 0) {
+						continue;
+					}
+					if(!line.empty()) {
+						line += "$c0007, ";
+					}
+					line += "$c0014"; /* LT_CYAN — nome */
+					line += immunity_names[ri];
+					line += " ";
+					line += resist_value_color(rv);
+					if(rv > 0) {
+						line += "+";
+					}
+					line += std::to_string(rv);
+				}
+				return line;
+			};
+
+			auto send_resist_row = [&](const char* label, unsigned long mask) {
+				const std::string body = append_resist_group(mask);
+				if(body.empty()) {
+					return false;
+				}
+				stat_send(ch, label);
+				stat_send(ch, body + "$c0007\n\r");
+				return true;
+			};
+			/* | intenzionale: valuta tutte e tre le righe. */
+			const bool any_numeric =
+				send_resist_row("$c0005Resistances (Physical): ", kResistPhysical) |
+				send_resist_row("$c0005Resistances (Magic): ", kResistMagic) |
+				send_resist_row("$c0005Resistances (Other): ", kResistOther);
+
+			if(!any_numeric && (k->M_immune || k->immune || k->susc)) {
+				/* Fallback ponte bit se resistance[] non sincronizzato. */
+				if(k->M_immune) {
+					std::string imm = stat_lookup_bits(k->M_immune, immunity_names);
+					imm += "\n\r";
+					stat_send(ch, "$c0005Immune to: $c0014");
+					stat_send(ch, imm);
+				}
+				if(k->immune) {
+					std::string imm = stat_lookup_bits(k->immune, immunity_names);
+					imm += "\n\r";
+					stat_send(ch, "$c0005Resistant to: $c0014");
+					stat_send(ch, imm);
+				}
+				if(k->susc) {
+					std::string imm = stat_lookup_bits(k->susc, immunity_names);
+					imm += "\n\r";
+					stat_send(ch, "$c0005Susceptible to: $c0014");
+					stat_send(ch, imm);
+				}
+			}
 		}
 
 		if(k->player.user_flags) {
