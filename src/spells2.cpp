@@ -4163,16 +4163,20 @@ void cast_elemental_blade(byte level, struct char_data* ch, const char* arg,
 				refund_base(ch);
 				return;
 			}
-			if(ch->equipment[WIELD]) {
-				send_to_char("Non puoi farlo mentre impugni un'arma.\n\r", ch);
-				refund_base(ch);
-				return;
-			}
-			if(ch->equipment[WEAR_LIGHT] && ch->equipment[HOLD]) {
-				send_to_char("Hai solo due mani.\n\r", ch);
-				refund_base(ch);
-				return;
-			}
+		}
+		/* Stessi check per random e scelta: altrimenti make fallisce dopo
+		 * che il mana base e' gia' stato scalato senza rimborso. */
+		if(ch->equipment[WIELD]) {
+			send_to_char("Non puoi farlo mentre impugni un'arma.\n\r", ch);
+			refund_base(ch);
+			return;
+		}
+		if(ch->equipment[WEAR_LIGHT] && ch->equipment[HOLD]) {
+			send_to_char("Hai solo due mani.\n\r", ch);
+			refund_base(ch);
+			return;
+		}
+		if(chosen >= 0) {
 			/* Scelta: mana x10 (gia' pagato 1x), spellfail +40. */
 			if(IS_PC(ch) && !IS_IMMORTAL(ch)) {
 				const int extra = mana_cost(ch) * 9;
