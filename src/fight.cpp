@@ -3675,31 +3675,33 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 			&& type >= TYPE_HIT) { /*chec to see if berserked and using a weapon */
 		dam = berserkdambonus(ch, dam);       /* More damage if berserked */
 	}
-	/* Qui testa le immunita'... se ha classe Monk NON la chiamo.
-	 * Un monaco a mani nude secondo me deve colpire chiunque.
-	 * Testo anche hold e totale oggetti portati
+	/*
+	 * Eccezioni attaccante per PreProcDam (monk bypass / barb tetto resi).
+	 * Non usare HasClass sugli NPC: torna quasi sempre TRUE ("tutte le classi").
+	 * PC/poly: HasClass. NPC: solo ACT_MONK / ACT_BARBARIAN.
 	 */
 	WEARING_N(ch,dummy,result);
 	const unsigned carried =
 		static_cast<unsigned>(IS_CARRYING_N(ch)) + static_cast<unsigned>(result);
-	if(HasClass(ch,CLASS_MONK) &&
-			!((ch->equipment[WIELD]) &&
-			  (ch->equipment[WIELD]->obj_flags.type_flag == ITEM_WEAPON)
-			 ) &&
-			!((ch->equipment[HOLD]) &&
-			  (ch->equipment[HOLD]->obj_flags.type_flag == ITEM_WEAPON)
-			 ) &&
-			(carried < static_cast<unsigned>(MONK_MAX_RENT) + 5u)
-	  ) {
-		classe=CLASS_MONK;
+	const bool unarmed_monk_load =
+		!((ch->equipment[WIELD]) &&
+		  (ch->equipment[WIELD]->obj_flags.type_flag == ITEM_WEAPON)) &&
+		!((ch->equipment[HOLD]) &&
+		  (ch->equipment[HOLD]->obj_flags.type_flag == ITEM_WEAPON)) &&
+		(carried < static_cast<unsigned>(MONK_MAX_RENT) + 5u);
+	const bool att_is_pc = IS_PC(ch); /* include ACT_POLYSELF */
+	const bool att_monk = att_is_pc
+		? HasClass(ch, CLASS_MONK)
+		: IS_SET(ch->specials.act, ACT_MONK);
+	const bool att_barb = att_is_pc
+		? HasClass(ch, CLASS_BARBARIAN)
+		: IS_SET(ch->specials.act, ACT_BARBARIAN);
+	if(att_monk && unarmed_monk_load) {
+		classe = CLASS_MONK;
 	}
-	if(HasClass(ch,CLASS_BARBARIAN)) {
-		classe=CLASS_BARBARIAN;
+	if(att_barb) {
+		classe = CLASS_BARBARIAN; /* priorita' su monk se entrambi */
 	}
-    /* controllo se il mob che sferra il colpo ha o meno l'act_class monaco o barbaro, in quel caso colpisce sempre l'altro mob contro cui sta combattendo */
-    if(IS_NPC(ch) && IS_NPC(v) && !IS_SET(ch->specials.act, (ACT_MONK)) && !IS_SET(ch->specials.act, (ACT_BARBARIAN))) {
-    	classe = -1;
-    }
 	dam = PreProcDam(v, type, dam, classe);
 
 
@@ -6736,29 +6738,29 @@ int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
 		return(dam);
 		break;
 	}
-	if(classe !=CLASS_MONK) {
-		if(IS_SET(ch->susc, Our_Bit)) {
-			dam <<= 1;
-		}
 
-		if(IS_SET(ch->immune, Our_Bit)) {
-			dam >>= 1;
-		}
-
-		if(classe !=CLASS_BARBARIAN) {
-			if(IS_SET(ch->M_immune, Our_Bit)) {
-				dam = -1;
-			}
-		}
-		else {
-			if(IS_SET(ch->M_immune, Our_Bit)) {
-				dam >>=1;
-			}
-		}
-
+	/*
+	 * Resistenze percentuali su resistance[] (sync gia' fatto).
+	 * Monaco (attaccante, flag passato dal caller): bypass totale, come prima.
+	 * Barbaro: tetto r>50 -> 50 (ex M_immune che dimezzava invece di azzerare).
+	 * Altri: r>=100 -> dam=-1 (immune totale).
+	 */
+	if(classe == CLASS_MONK) {
+		return dam;
 	}
 
-	return(dam);
+	int r = GetEffectiveResistance(ch, Our_Bit);
+	if(classe == CLASS_BARBARIAN && r > 50) {
+		r = 50;
+	}
+	if(classe != CLASS_BARBARIAN && r >= 100) {
+		return -1;
+	}
+	if(r != 0) {
+		dam -= (dam * r) / 100;
+	}
+
+	return dam;
 }
 
 

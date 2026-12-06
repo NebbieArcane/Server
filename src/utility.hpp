@@ -234,8 +234,8 @@ void StripRaceImmunityBase(char_data* ch, int race);
 void OrObjectImmunities(char_data* ch, const obj_data* obj);
 /**
  * Ricostruisce resistance[] (-100..+100) poi il ponte bit immune/M_immune/susc.
- * Merge per-slot stile OR: stesso segno = piu' estremo; 0 perde; segni opposti
- * preferiscono il positivo. L'editpool potra' sommare sopra in seguito.
+ * Somma strati + clamp (cap PG/mob). PreProcDam usa GetEffectiveResistance.
+ * L'editpool potra' sommare sopra in seguito.
  */
 void SyncImmunities(char_data* ch);
 /** Valore effettivo -100..+100 per un bit IMM_* (0 se bit non potenza di 2). */
