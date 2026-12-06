@@ -7015,22 +7015,9 @@ int DamagedByAttack(struct obj_data* i, int dam_type) {
 int WeaponCheck(struct char_data* ch, struct char_data* v, int type, int dam, const char** block_msg) {
 	int Immunity, total, j;
 
-	Immunity = -1;
-	if(IS_SET(v->M_immune, IMM_NONMAG)) {
-		Immunity = 0;
-	}
-	if(IS_SET(v->M_immune, IMM_PLUS1)) {
-		Immunity = 1;
-	}
-	if(IS_SET(v->M_immune, IMM_PLUS2)) {
-		Immunity = 2;
-	}
-	if(IS_SET(v->M_immune, IMM_PLUS3)) {
-		Immunity = 3;
-	}
-	if(IS_SET(v->M_immune, IMM_PLUS4)) {
-		Immunity = 4;
-	}
+	/* Solo immune vera (+100) su nonmag/+1..+4; resist +50 sulle plus non conta.
+	 * Il livello piu' alto basta (es. +3 copre anche +1/+2). */
+	Immunity = GetWeaponImmunityLevel(v);
 
 	if(Immunity < 0) {
 		return(dam);

@@ -56,12 +56,11 @@ namespace Alarmud {
 #define CHANGE_MOB_EXP       15
 #define CHANGE_MOB_DPOS      16
 #define CHANGE_MOB_RESIST    17
-#define CHANGE_MOB_IMMUNE    18
-#define CHANGE_MOB_SUSCEP    19
-#define CHANGE_MOB_SOUND     20
-#define CHANGE_MOB_DSOUND    21
-#define CHANGE_MOB_SPECIAL   22
-#define CHANGE_MOB_SPELLPOWER 23
+#define CHANGE_MOB_RESIST_VAL 18 /* prompt valore numerico (non +1..+4) */
+#define CHANGE_MOB_SOUND     19
+#define CHANGE_MOB_DSOUND    20
+#define CHANGE_MOB_SPECIAL   21
+#define CHANGE_MOB_SPELLPOWER 22
 #define MOB_HIT_RETURN       99
 
 #define ENTER_CHECK        1
@@ -93,8 +92,7 @@ void ChangeMobExp(struct char_data* ch, const char* arg, int type);
 void ChangeMobDpos(struct char_data* ch, const char* arg, int type);
 void ChangeMobRace(struct char_data* ch, const char* arg, int type);
 void ChangeMobResist(struct char_data* ch, const char* arg, int type);
-void ChangeMobImmune(struct char_data* ch, const char* arg, int type);
-void ChangeMobSuscep(struct char_data* ch, const char* arg, int type);
+void ChangeMobResistVal(struct char_data* ch, const char* arg, int type);
 void ChangeMobSound(struct char_data* ch, const char* arg, int type);
 void ChangeMobDsound(struct char_data* ch, const char* arg, int type);
 
@@ -106,10 +104,9 @@ const char* mob_edit_menu = "    1) Name                    2) Short description
 							"   11) Damage number of die   12) Damage roll plus\n\r"
 							"   13) Race                   14) Number of attacks\n\r"
 							"   15) Exp flags/amount       16) Default position\n\r"
-							"   17) Resistances            18) Immunities\n\r"
-							"   19) Susceptibilities       20) Sounds\n\r"
-							"   21) Distant sounds         22) Special\n\r"
-							"   23) Spellpower\n\r\n\r";
+							"   17) Resistances            18) Sounds\n\r"
+							"   19) Distant sounds         20) Special\n\r"
+							"   21) Spellpower\n\r\n\r";
 
 
 void ChangeMobActFlags(struct char_data* ch, const char* arg, int type) {
@@ -290,8 +287,8 @@ void MobEdit(struct char_data* ch, const char* arg) {
 		/* 0 o soli spazi: menu ridisegnato come prima; testo o numero fuori
 		 * menu: menu ridisegnato con l'avviso. */
 		int choice = 0;
-		if(EditorParseIntRange(arg, 0, 23, &choice) == EditorBitMenuParse::Invalid) {
-			UpdateMobMenu(ch, 23);
+		if(EditorParseIntRange(arg, 0, 21, &choice) == EditorBitMenuParse::Invalid) {
+			UpdateMobMenu(ch, 21);
 			return;
 		}
 		switch(choice) {
@@ -367,26 +364,18 @@ void MobEdit(struct char_data* ch, const char* arg) {
 			ChangeMobResist(ch, "", ENTER_CHECK);
 			return;
 		case 18:
-			ch->specials.medit = CHANGE_MOB_IMMUNE;
-			ChangeMobImmune(ch, "", ENTER_CHECK);
-			return;
-		case 19:
-			ch->specials.medit = CHANGE_MOB_SUSCEP;
-			ChangeMobSuscep(ch, "", ENTER_CHECK);
-			return;
-		case 20:
 			ch->specials.medit = CHANGE_MOB_SOUND;
 			ChangeMobSound(ch, "", ENTER_CHECK);
 			return;
-		case 21:
+		case 19:
 			ch->specials.medit = CHANGE_MOB_DSOUND;
 			ChangeMobDsound(ch, "", ENTER_CHECK);
 			return;
-        case 22:
-            ch->specials.medit = CHANGE_MOB_SPECIAL;
-            ChangeMobSpecial(ch, "", ENTER_CHECK);
-            return;
-		case 23:
+		case 20:
+			ch->specials.medit = CHANGE_MOB_SPECIAL;
+			ChangeMobSpecial(ch, "", ENTER_CHECK);
+			return;
+		case 21:
 			ch->specials.medit = CHANGE_MOB_SPELLPOWER;
 			ChangeMobSpellpower(ch, "", ENTER_CHECK);
 			return;
@@ -448,11 +437,8 @@ void MobEdit(struct char_data* ch, const char* arg) {
 	case CHANGE_MOB_RESIST:
 		ChangeMobResist(ch, arg, 0);
 		return;
-	case CHANGE_MOB_IMMUNE:
-		ChangeMobImmune(ch, arg, 0);
-		return;
-	case CHANGE_MOB_SUSCEP:
-		ChangeMobSuscep(ch, arg, 0);
+	case CHANGE_MOB_RESIST_VAL:
+		ChangeMobResistVal(ch, arg, 0);
 		return;
 	case CHANGE_MOB_SOUND:
 		ChangeMobSound(ch, arg, 0);
@@ -1058,8 +1044,10 @@ void ChangeMobRace(struct char_data* ch, const char* arg, int type) {
 		}
 		if(parsed == EditorBitMenuParse::Valid &&
 		   ch->specials.medit == CHANGE_MOB_RACE) {
-			GET_RACE(ch->specials.mobedit) = update;
-			ApplyRaceChange(ch->specials.mobedit);
+			char_data* const mob = ch->specials.mobedit;
+			StripRaceImmunityBase(mob, GET_RACE(mob));
+			GET_RACE(mob) = update;
+			ApplyRaceChange(mob);
 			ch->specials.medit = MOB_MAIN_MENU;
 			UpdateMobMenu(ch);
 			return;
@@ -1083,6 +1071,7 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
 	int update = 0;
 	const int nflags = immunity_flag_count();
 	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
+	char_data* const mob = ch->specials.mobedit;
 
 	if(type != ENTER_CHECK) {
 		parsed = EditorParseBitMenuArg(arg, nflags, &update);
@@ -1092,104 +1081,76 @@ void ChangeMobResist(struct char_data* ch, const char* arg, int type) {
 			return;
 		}
 		if(parsed == EditorBitMenuParse::Valid) {
-			const int i = static_cast<int>(immunity_bit_at(update));
-
-			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
-			ch->specials.mobedit->immune = static_cast<unsigned>(
-				EditorToggleBit(ch->specials.mobedit->immune, static_cast<unsigned long>(i),
-								EditorImmunityLevelMask()));
+			const unsigned bit = immunity_bit_at(update);
+			/* +1..+4: toggle 0 <-> +100, spegne le altre plus (niente prompt). */
+			if((bit & (IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4)) != 0u) {
+				const short cur =
+					mob->base_resistance[static_cast<std::size_t>(update)];
+				const short next = (cur == 0) ? 100 : 0;
+				SetMobBaseResistance(mob, update, next);
+				ChangeMobResist(ch, "", ENTER_CHECK);
+				return;
+			}
+			ch->generic = update; /* indice 0-based */
+			ch->specials.medit = CHANGE_MOB_RESIST_VAL;
+			ChangeMobResistVal(ch, "", ENTER_CHECK);
+			return;
 		}
 	}
 
-	{
-		const EditorBitWord words[] = {
-			{static_cast<unsigned long>(ch->specials.mobedit->immune), immunity_names, -1},
-		};
-		EditorShowBitMenuWords(ch, "Mobile Resistances Flags:", words, 1, nullptr, true);
+	EditorClear(ch);
+	EditorSend(ch, "Mobile resistances (proto, -100..+100). 0 = nessuno.\n\r"
+				   "+100 immune, +50 resist, negativo = susc.\n\r"
+				   "+1..+4: scegli per accendere (+100) o spegnere; un solo livello.\n\r\n\r");
+	for(int i = 0; i < nflags; ++i) {
+		const short v = mob->base_resistance[static_cast<std::size_t>(i)];
+		char line[128];
+		std::snprintf(line, sizeof(line), "  %2d) %-12s %+d\n\r", i + 1,
+					  immunity_names[i], static_cast<int>(v));
+		EditorSend(ch, line);
 	}
-
-	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
 	if(parsed == EditorBitMenuParse::Invalid) {
 		EditorBitMenuInvalid(ch, nflags);
 	}
-
-	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
+	EditorPrompt(ch, "Select type number to edit, <C/R> to return to main menu.\n\r--> ");
 }
 
 
-void ChangeMobImmune(struct char_data* ch, const char* arg, int type) {
-	int update = 0;
+void ChangeMobResistVal(struct char_data* ch, const char* arg, int type) {
+	/* Prompt valore numerico (non usato per +1..+4: toggle in ChangeMobResist). */
+	char_data* const mob = ch->specials.mobedit;
+	const int idx = ch->generic;
 	const int nflags = immunity_flag_count();
-	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
+	const char* const prompt =
+		"\n\r\n\rNew value [-100..+100], 0 clears, <C/R> cancel: ";
+
+	if(idx < 0 || idx >= nflags) {
+		ch->specials.medit = CHANGE_MOB_RESIST;
+		ChangeMobResist(ch, "", ENTER_CHECK);
+		return;
+	}
 
 	if(type != ENTER_CHECK) {
-		parsed = EditorParseBitMenuArg(arg, nflags, &update);
-		if(parsed == EditorBitMenuParse::Empty) {
-			ch->specials.medit = MOB_MAIN_MENU;
-			UpdateMobMenu(ch);
+		if(!*arg || (*arg == '\n')) {
+			ch->specials.medit = CHANGE_MOB_RESIST;
+			ChangeMobResist(ch, "", ENTER_CHECK);
 			return;
 		}
-		if(parsed == EditorBitMenuParse::Valid) {
-			const int i = static_cast<int>(immunity_bit_at(update));
-
-			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
-			ch->specials.mobedit->M_immune = static_cast<unsigned>(
-				EditorToggleBit(ch->specials.mobedit->M_immune, static_cast<unsigned long>(i),
-								EditorImmunityLevelMask()));
-		}
-	}
-
-	{
-		const EditorBitWord words[] = {
-			{static_cast<unsigned long>(ch->specials.mobedit->M_immune), immunity_names, -1},
-		};
-		EditorShowBitMenuWords(ch, "Mobile Immunities Flags:", words, 1, nullptr, true);
-	}
-
-	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
-	if(parsed == EditorBitMenuParse::Invalid) {
-		EditorBitMenuInvalid(ch, nflags);
-	}
-
-	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
-}
-
-
-void ChangeMobSuscep(struct char_data* ch, const char* arg, int type) {
-	int update = 0;
-	const int nflags = immunity_flag_count();
-	EditorBitMenuParse parsed = EditorBitMenuParse::Empty;
-
-	if(type != ENTER_CHECK) {
-		parsed = EditorParseBitMenuArg(arg, nflags, &update);
-		if(parsed == EditorBitMenuParse::Empty) {
-			ch->specials.medit = MOB_MAIN_MENU;
-			UpdateMobMenu(ch);
+		int change = 0;
+		if(!MobReadInt(ch, arg, prompt, -100, 100, &change)) {
 			return;
 		}
-		if(parsed == EditorBitMenuParse::Valid) {
-			const int i = static_cast<int>(immunity_bit_at(update));
-
-			/* +1..+4 si escludono a vicenda: accenderne uno spegne gli altri. */
-			ch->specials.mobedit->susc = static_cast<unsigned>(
-				EditorToggleBit(ch->specials.mobedit->susc, static_cast<unsigned long>(i),
-								EditorImmunityLevelMask()));
-		}
+		SetMobBaseResistance(mob, idx, static_cast<short>(change));
+		ch->specials.medit = CHANGE_MOB_RESIST;
+		ChangeMobResist(ch, "", ENTER_CHECK);
+		return;
 	}
 
-	{
-		const EditorBitWord words[] = {
-			{static_cast<unsigned long>(ch->specials.mobedit->susc), immunity_names, -1},
-		};
-		EditorShowBitMenuWords(ch, "Mobile Susceptibilities Flags:", words, 1, nullptr, true);
-	}
-
-	send_to_char("I livelli +1, +2, +3 e +4 si escludono a vicenda: attivarne uno disattiva gli altri.\n\r", ch);
-	if(parsed == EditorBitMenuParse::Invalid) {
-		EditorBitMenuInvalid(ch, nflags);
-	}
-
-	EditorPrompt(ch, "Select the number to toggle, <C/R> to return to main menu.\n\r--> ");
+	EditorClear(ch);
+	EditorSend(ch, std::string("Resistance: ") + immunity_names[idx] +
+					   "  current proto: " +
+					   std::to_string(mob->base_resistance[static_cast<std::size_t>(idx)]));
+	EditorPrompt(ch, prompt);
 }
 
 

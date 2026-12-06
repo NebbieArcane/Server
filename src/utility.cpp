@@ -1002,16 +1002,7 @@ FILE* OpenZoneFile(struct char_data* c, int zone) {
 }
 
 int WeaponImmune(struct char_data* ch) {
-
-	if(IS_SET(IMM_NONMAG, ch->M_immune) ||
-			IS_SET(IMM_PLUS1, ch->M_immune) ||
-			IS_SET(IMM_PLUS2, ch->M_immune) ||
-			IS_SET(IMM_PLUS3, ch->M_immune) ||
-			IS_SET(IMM_PLUS4, ch->M_immune)) {
-		return(TRUE);
-	}
-	return(FALSE);
-
+	return GetWeaponImmunityLevel(ch) >= 0 ? TRUE : FALSE;
 }
 
 void apply_wait_state(struct char_data* ch, int cycle) {
@@ -4301,6 +4292,10 @@ void apply_class_to_profile(ResistanceProfile& out, char_data* ch) {
 	}
 }
 
+/** Bit soglia armi: +1..+4 (nonmag e' a parte). Resist +50 non ha senso qui. */
+constexpr unsigned kWeaponPlusBits =
+	IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4;
+
 /** Ponte resistance[] -> bit legacy per combat / IsImmune / IsResist / IsSusc. */
 void resistance_bridge_to_bits(char_data* ch) {
 	ch->immune = 0;
@@ -4312,7 +4307,8 @@ void resistance_bridge_to_bits(char_data* ch) {
 		if(x >= kResistImmValue) {
 			ch->M_immune |= bit;
 		}
-		else if(x >= kResistResiValue) {
+		else if(x >= kResistResiValue && (bit & kWeaponPlusBits) == 0u) {
+			/* +50 resist: non per le plus (WeaponCheck vuole solo +100). */
 			ch->immune |= bit;
 		}
 		else if(x <= kResistSuscValue / 2) {
@@ -4322,7 +4318,74 @@ void resistance_bridge_to_bits(char_data* ch) {
 	}
 }
 
+/** Plus: niente valori 1..99; un solo livello immune (il piu' alto). Susc resta. */
+void normalize_weapon_plus_resistance(char_data* ch) {
+	int best_level = -1;
+	std::size_t best_idx = 0;
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & kWeaponPlusBits) == 0u) {
+			continue;
+		}
+		short& v = ch->resistance[i];
+		if(v > 0 && v < kResistImmValue) {
+			v = 0;
+		}
+		if(v >= kResistImmValue) {
+			int level = 0;
+			if(bit == IMM_PLUS1) {
+				level = 1;
+			}
+			else if(bit == IMM_PLUS2) {
+				level = 2;
+			}
+			else if(bit == IMM_PLUS3) {
+				level = 3;
+			}
+			else if(bit == IMM_PLUS4) {
+				level = 4;
+			}
+			if(level >= best_level) {
+				best_level = level;
+				best_idx = i;
+			}
+		}
+	}
+	if(best_level < 0) {
+		return;
+	}
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & kWeaponPlusBits) == 0u || i == best_idx) {
+			continue;
+		}
+		if(ch->resistance[i] > 0) {
+			ch->resistance[i] = 0;
+		}
+	}
+}
+
 } // namespace
+
+/** Quantizza base_resistance -> base_* bit (persistenza file mob legacy). */
+static void base_bits_from_resistance(char_data* ch) {
+	ch->base_immune = 0;
+	ch->base_M_immune = 0;
+	ch->base_susc = 0;
+	for(std::size_t i = 0; i < ch->base_resistance.size(); ++i) {
+		const short x = ch->base_resistance[i];
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(x >= kResistImmValue) {
+			ch->base_M_immune |= bit;
+		}
+		else if(x >= kResistResiValue && (bit & kWeaponPlusBits) == 0u) {
+			ch->base_immune |= bit;
+		}
+		else if(x <= kResistSuscValue / 2) {
+			ch->base_susc |= bit;
+		}
+	}
+}
 
 void ApplyRaceImmunities(char_data* ch) {
 	/* Rebuild completo: niente ponte parziale che azzera eq/proto. */
@@ -4344,6 +4407,23 @@ void CaptureImmunityBase(char_data* ch) {
 	ch->base_immune = ch->immune;
 	ch->base_M_immune = ch->M_immune;
 	ch->base_susc = ch->susc;
+	for(std::size_t i = 0; i < ch->base_resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(ch->base_M_immune & bit) {
+			ch->base_resistance[i] = kResistImmValue;
+		}
+		else if(ch->base_immune & bit) {
+			/* Plus: il vecchio bit "resist" non bloccava le armi → ignora. */
+			ch->base_resistance[i] =
+				((bit & kWeaponPlusBits) != 0u) ? 0 : kResistResiValue;
+		}
+		else if(ch->base_susc & bit) {
+			ch->base_resistance[i] = kResistSuscValue;
+		}
+		else {
+			ch->base_resistance[i] = 0;
+		}
+	}
 }
 
 void StripRaceImmunityBase(char_data* ch, int /*race*/) {
@@ -4357,7 +4437,40 @@ void StripRaceImmunityBase(char_data* ch, int /*race*/) {
 		ch->base_immune &= ~bits;
 		ch->base_M_immune &= ~bits;
 		ch->base_susc &= ~bits;
+		for(std::size_t i = 0; i < ch->base_resistance.size(); ++i) {
+			if((bits & (1u << static_cast<unsigned>(i))) != 0u) {
+				ch->base_resistance[i] = 0;
+			}
+		}
 	}
+}
+
+void SetMobBaseResistance(char_data* ch, int resist_index, short value) {
+	if(ch == nullptr || resist_index < 0 ||
+	   static_cast<std::size_t>(resist_index) >= ch->base_resistance.size()) {
+		return;
+	}
+	value = static_cast<short>(
+		std::clamp(static_cast<int>(value), static_cast<int>(kResistSuscValue),
+				   static_cast<int>(kResistImmValue)));
+	const unsigned bit = immunity_bit_at(resist_index);
+	/* +1..+4: solo 0 / +100 / susc; 1..99 diventa immune (+100). Un livello. */
+	if((bit & kWeaponPlusBits) != 0u) {
+		if(value > 0 && value < kResistImmValue) {
+			value = kResistImmValue;
+		}
+		if(value != 0) {
+			for(int pi = 0; pi < immunity_flag_count(); ++pi) {
+				const unsigned pb = immunity_bit_at(pi);
+				if((pb & kWeaponPlusBits) != 0u) {
+					ch->base_resistance[static_cast<std::size_t>(pi)] = 0;
+				}
+			}
+		}
+	}
+	ch->base_resistance[static_cast<std::size_t>(resist_index)] = value;
+	base_bits_from_resistance(ch);
+	SyncImmunities(ch);
 }
 
 void OrObjectImmunities(char_data* ch, const obj_data* obj) {
@@ -4392,10 +4505,10 @@ void SyncImmunities(char_data* ch) {
 	 * Strati (somma + clamp):
 	 * 1) razza numerica
 	 * 2) classe numerica
-	 * 3) bit proto/eq/affect OR-ati una volta, poi convertiti (legacy APPLY_*)
+	 * 3) NPC: base_resistance (proto/medit); PC: 0
+	 * 4) eq/affect bit OR-ati e convertiti
 	 * Cap: mob ±100; PG/poly +50 / +80 se razza +100 / +100 poison-drain-charm;
 	 *      classe +100 sul bit batte il cap. Floor sempre -100.
-	 * Editpool numerico potra' sommare sopra in un passo successivo.
 	 */
 	const ResistanceProfile& race = race_resistance_profile(GET_RACE(ch));
 	ResistanceProfile klass {};
@@ -4404,25 +4517,23 @@ void SyncImmunities(char_data* ch) {
 	unsigned immune = 0;
 	unsigned m_immune = 0;
 	unsigned susc = 0;
-	if(IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF)) {
-		immune = ch->base_immune;
-		m_immune = ch->base_M_immune;
-		susc = ch->base_susc;
-	}
 	collect_eq_and_affect_bits(ch, immune, m_immune, susc);
-	const ResistanceProfile from_bits = resist_profile_from_bits(immune, m_immune, susc);
+	const ResistanceProfile from_eq = resist_profile_from_bits(immune, m_immune, susc);
 
+	const bool npc_proto = IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF);
 	const bool pc_caps = IS_PC(ch);
 	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
 		const unsigned bit = 1u << static_cast<unsigned>(i);
+		const int proto = npc_proto ? static_cast<int>(ch->base_resistance[i]) : 0;
 		const int sum = static_cast<int>(race.v[i]) + static_cast<int>(klass.v[i]) +
-			static_cast<int>(from_bits.v[i]);
+			proto + static_cast<int>(from_eq.v[i]);
 		const short hi = pc_caps
 			? resist_pc_cap_hi(race.v[i], klass.v[i], bit)
 			: kResistImmValue;
 		ch->resistance[i] = static_cast<short>(
 			std::clamp(sum, static_cast<int>(kResistSuscValue), static_cast<int>(hi)));
 	}
+	normalize_weapon_plus_resistance(ch);
 	resistance_bridge_to_bits(ch);
 }
 
@@ -4440,6 +4551,29 @@ int GetEffectiveResistance(const char_data* ch, unsigned imm_bit) noexcept {
 		return 0;
 	}
 	return ch->resistance[index];
+}
+
+int GetWeaponImmunityLevel(const char_data* ch) noexcept {
+	if(ch == nullptr) {
+		return -1;
+	}
+	int level = -1;
+	if(GetEffectiveResistance(ch, IMM_NONMAG) >= kResistImmValue) {
+		level = 0;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS1) >= kResistImmValue) {
+		level = 1;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS2) >= kResistImmValue) {
+		level = 2;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS3) >= kResistImmValue) {
+		level = 3;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS4) >= kResistImmValue) {
+		level = 4;
+	}
+	return level;
 }
 
 void SetRacialStuff(struct char_data* mob) {

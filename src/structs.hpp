@@ -965,11 +965,13 @@ struct char_data {
 	 * Ricostruite da SyncImmunities: innate + base NPC + eq/affect.
 	 * Senza NSDMI: clear_char fa memset sull'intero char_data. */
 	std::array<short, kMaxResistTypes> resistance;
-	/* Baseline bit per SyncImmunities (NPC: file mob [+ extra create]).
-	 * PC: non usata (rebuild da tabelle innate). */
+	/* Baseline per SyncImmunities (NPC: file mob [+ medit]).
+	 * PC: non usata (rebuild da tabelle innate).
+	 * base_resistance = valori proto -100..+100; base_* bit restano per save legacy. */
 	unsigned base_immune;
 	unsigned base_M_immune;
 	unsigned base_susc;
+	std::array<short, kMaxResistTypes> base_resistance;
 	float mult_att;                  /* the number of attacks      */
 	byte attackers;
 	byte sector;                     /* which part of a large room am i in?  */

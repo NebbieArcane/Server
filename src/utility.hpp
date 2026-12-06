@@ -223,13 +223,15 @@ void SyncInnateAffects(struct char_data* ch);
 void ApplyRaceImmunities(char_data* ch);
 void ApplyClassImmunities(char_data* ch);
 void ApplyInnateImmunities(char_data* ch);
-/** Salva immune/M_immune/susc correnti in base_* (dopo load/create NPC). */
+/** Salva immune/M_immune/susc in base_* e riempie base_resistance (load/create NPC). */
 void CaptureImmunityBase(char_data* ch);
 /**
- * NPC @race: toglie da base_* tutti i bit di immunita' di razza (tabella).
+ * NPC @race: toglie da base_* / base_resistance i bit di immunita' di razza.
  * SyncImmunities riapplica la razza corrente. No-op su PC/poly.
  */
 void StripRaceImmunityBase(char_data* ch, int race);
+/** Medit: imposta base_resistance[index] (-100..+100), aggiorna base_* bit e Sync. */
+void SetMobBaseResistance(char_data* ch, int resist_index, short value);
 /** OR su ch dei soli APPLY_IMMUNE/M_IMMUNE/SUSC di obj (eq non indossato, es. golem). */
 void OrObjectImmunities(char_data* ch, const obj_data* obj);
 /**
@@ -240,6 +242,12 @@ void OrObjectImmunities(char_data* ch, const obj_data* obj);
 void SyncImmunities(char_data* ch);
 /** Valore effettivo -100..+100 per un bit IMM_* (0 se bit non potenza di 2). */
 [[nodiscard]] int GetEffectiveResistance(const char_data* ch, unsigned imm_bit) noexcept;
+/**
+ * Soglia armi magiche da resistance[]: -1 nessuno; 0 = nonmag; 1..4 = +N.
+ * Conta solo immune vera (>=100). Resist (+50) sulle plus non conta.
+ * Il livello piu' alto basta (immune +3 implica blocco fino a +3).
+ */
+[[nodiscard]] int GetWeaponImmunityLevel(const char_data* ch) noexcept;
 /**
  * Soft clamp allineamento per classi che perdevano la classe uscendo dalla fascia:
  * paladino >= 350, ranger >= -350, druido in [-600, 600] (intersezione se multi).
