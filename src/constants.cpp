@@ -2953,6 +2953,7 @@ const char* special_user_flags[] = {
 	"COMBAT_NO_WSPELL",
 	"COMBAT_NO_MISS",
 	"ACCEPT_DISPEL",
+	"SHOW_ATTR_NEW",
 	"\n"
 };
 

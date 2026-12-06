@@ -347,6 +347,7 @@ user flags*/
 	constexpr unsigned long COMBAT_NO_WEAPON_SPELL                       =262144; /*LEGACY nasconde inc. arma: convertito in combat_view al caricamento*/
 	constexpr unsigned long COMBAT_NO_MISS                               =524288; /*LEGACY nasconde mancati: convertito in combat_view al caricamento*/
 	constexpr unsigned long ACCEPT_DISPEL                                =1048576; /*allows other players to dispel magic on you below the PK threshold*/
+	constexpr unsigned long SHOW_ATTR_NEW                                =2097152; /*prince: attribute shows numeric bonuses/resistances (immortals always)*/
 
 //Template for enum to unsigned byte
 

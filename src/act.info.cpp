@@ -5352,12 +5352,22 @@ ACTION_FUNC(do_attribute) {
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 	}
 
+	/* Immortali: sempre numeri. Principi: set show new. */
+	const bool attr_numeric =
+		IS_IMMORTAL(ch) ||
+		(IS_PRINCE(ch) && IS_SET(ch->player.user_flags, SHOW_ATTR_NEW));
+
 	{
 		std::string msg = "$c0005Tu sei$c0014 ";
 		msg += ArmorDesc(ch->points.armor);
+		if(attr_numeric) {
+			msg += "$c0005 ($c0014";
+			msg += std::to_string(static_cast<int>(ch->points.armor));
+			msg += "$c0005)";
+		}
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 	}
-	if(chMaxLevel >= MAESTRO_DEL_CREATO) {
+	if(!attr_numeric && chMaxLevel >= MAESTRO_DEL_CREATO) {
 		std::string msg = "$c0005Armor class: $c0014";
 		msg += std::to_string(static_cast<int>(ch->points.armor));
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
@@ -5366,7 +5376,7 @@ ACTION_FUNC(do_attribute) {
 	int iSpellfail = 0;
 	if(IS_CASTER(ch)) {
 		iSpellfail=ch->specials.spellfail;
-		if(chMaxLevel >= MAESTRO_DEL_CREATO) {
+		if(!attr_numeric && chMaxLevel >= MAESTRO_DEL_CREATO) {
 			std::string msg = "$c0005Spellfail : $c0014 ";
 			msg += std::to_string(iSpellfail);
 			act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
@@ -5382,9 +5392,15 @@ ACTION_FUNC(do_attribute) {
 						 (EqWBits(ch,ITEM_ANTI_PALADIN) && HasClass(ch,CLASS_PALADIN)) ||
 						 (EqWBits(ch,ITEM_ANTI_RANGER) && HasClass(ch,CLASS_RANGER)) ||
 						 (EqWBits(ch,ITEM_ANTI_PSI) && HasClass(ch,CLASS_PSI)))?20:0);
+		const int spellfail_shown = IS_IMMORTAL(ch) ? 0 : iSpellfail;
 		{
 			std::string msg = "$c0005La tua capacita' di lanciare incantesimi e'$c0014 ";
-			msg += SpellfailDesc(IS_IMMORTAL(ch)?0:iSpellfail);
+			msg += SpellfailDesc(spellfail_shown);
+			if(attr_numeric) {
+				msg += "$c0005 ($c0014";
+				msg += std::to_string(spellfail_shown);
+				msg += "$c0005)";
+			}
 			act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 		}
 	}
@@ -5412,20 +5428,97 @@ ACTION_FUNC(do_attribute) {
 		msg += HitRollDesc(GET_HITROLL(ch));
 		msg += "$c0005 e $c0014";
 		msg += DamRollDesc(GET_DAMROLL(ch));
-		msg += "$c0005 rispettivamente.";
+		if(attr_numeric) {
+			const int hr = static_cast<int>(GET_HITROLL(ch));
+			const int dr = static_cast<int>(GET_DAMROLL(ch));
+			msg += "$c0005 ($c0014";
+			if(hr >= 0) {
+				msg += "+";
+			}
+			msg += std::to_string(hr);
+			msg += "$c0005 e $c0014";
+			if(dr >= 0) {
+				msg += "+";
+			}
+			msg += std::to_string(dr);
+			msg += "$c0005) rispettivamente.";
+		}
+		else {
+			msg += "$c0005 rispettivamente.";
+		}
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 	}
 	{
+		const int sp_tot = SpellpowerTotal(ch);
 		std::string msg = "$c0005Il tuo spellpower e' $c0014";
-		msg += SpellpowerDesc(SpellpowerTotal(ch));
-		msg += "$c0005";
+		msg += SpellpowerDesc(sp_tot);
+		if(attr_numeric) {
+			msg += "$c0005 ($c0014";
+			msg += std::to_string(sp_tot);
+			msg += "$c0005)";
+		}
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 	}
 	{
+		const int eq_idx = GetCharBonusIndex(ch);
 		std::string msg = "$c0005Il tuo equipaggiamento e' $c0014";
-		msg += EqDesc(GetCharBonusIndex(ch));
-		msg += "$c0005";
+		msg += EqDesc(eq_idx);
+		if(attr_numeric) {
+			msg += "$c0005 ($c0014";
+			msg += std::to_string(eq_idx);
+			msg += "$c0005)";
+		}
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
+	}
+	if(attr_numeric) {
+		/* Tre righe resistenze (solo tipi != 0), etichette in italiano. */
+		constexpr unsigned long kResistPhysical =
+			IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+		constexpr unsigned long kResistMagic =
+			IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID |
+			IMM_POISON | IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
+		constexpr unsigned long kResistOther =
+			IMM_SLEEP | IMM_CHARM | IMM_HOLD | IMM_NONMAG |
+			IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4;
+
+		auto append_resist_group = [&](unsigned long mask) -> std::string {
+			std::string line;
+			for(int ri = 0; ri < immunity_flag_count(); ++ri) {
+				const unsigned long bit = 1UL << ri;
+				if((mask & bit) == 0) {
+					continue;
+				}
+				const short rv = ch->resistance[static_cast<std::size_t>(ri)];
+				if(rv == 0) {
+					continue;
+				}
+				if(!line.empty()) {
+					line += "$c0007, ";
+				}
+				line += "$c0014";
+				line += immunity_names[ri];
+				line += " $c0015";
+				if(rv > 0) {
+					line += "+";
+				}
+				line += std::to_string(static_cast<int>(rv));
+			}
+			return line;
+		};
+		auto send_resist_it = [&](const char* label, unsigned long mask) {
+			const std::string body = append_resist_group(mask);
+			if(body.empty()) {
+				return;
+			}
+			std::string msg = "$c0005";
+			msg += label;
+			msg += " ";
+			msg += body;
+			act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
+		};
+		send_resist_it("Resistenze (fisiche):", kResistPhysical);
+		send_resist_it("Resistenze (magiche):", kResistMagic);
+		send_resist_it("Resistenze (altro):", kResistOther);
 	}
 	if(chMaxLevel >= MAESTRO_DEL_CREATO) {
 		std::string msg = "$c0005Hit:$c0014+";

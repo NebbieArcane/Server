@@ -3543,6 +3543,10 @@
 			"ACCEPT_DISPEL": {
 				"value": 1048576,
 				"comment": "allows other players to dispel magic on you below the PK threshold"
+			},
+			"SHOW_ATTR_NEW": {
+				"value": 2097152,
+				"comment": "prince: attribute shows numeric bonuses/resistances (immortals always)"
 			}
 		},
 		"e_sys_flags": {

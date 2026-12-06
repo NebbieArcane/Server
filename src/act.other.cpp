@@ -4147,6 +4147,13 @@ void send_set_flags_listing(struct char_data* ch) {
 					 SetFlagOnOffColored(IS_SET(ch->player.user_flags, PWP_MODE)));
 	AppendSetFlagRow(os, "realname", "<nome reale>",
 					 SetTextStateColored(realname, realnameSet));
+	if(IS_PRINCE(ch) || IS_IMMORTAL(ch)) {
+		const bool showNew =
+			IS_IMMORTAL(ch) || IS_SET(ch->player.user_flags, SHOW_ATTR_NEW);
+		/* Come on/off: slash in colonna valori; NEW/OLD colorati nello stato. */
+		AppendSetFlagRow(os, "show", "new/old",
+						 showNew ? "$c0010NEW$c0007" : "$c0007OLD$c0007");
+	}
 	AppendSetFlagRow(os, "warnings", "on/off", SetFlagOnOffColored(warningsOn));
 	AppendSetFlagRow(os, "who", "showclasses/hideclasses",
 					 SetTextStateColored(whoShow ? "showclasses" : "hideclasses",
@@ -4387,6 +4394,43 @@ ACTION_FUNC(do_set_flags) {
 			"Uso: set pwp on/off\n\r",
 			"Adesso i danni verranno affiancati dal valore esatto.\n\r",
 			"Adesso il valore esatto di ciascun attacco non verra' mostrato.\n\r");
+		return;
+	}
+	if(!strcmp(type, "show")) {
+		if(IS_IMMORTAL(ch)) {
+			send_to_char(
+				"Gli immortali vedono sempre attribute in forma numerica.\n\r",
+				ch);
+			return;
+		}
+		if(!IS_PRINCE(ch)) {
+			send_to_char(
+				"Solo i principi possono usare 'set show new/old'.\n\r", ch);
+			return;
+		}
+		if(field[0] == '\0') {
+			send_to_char(
+				"Usa 'set show new/old'\n\r"
+				"new: in attribute i bonus e le resistenze con i valori numerici.\n\r"
+				"old: attribute classico solo descrittivo.\n\r",
+				ch);
+			return;
+		}
+		if(!strcasecmp(field, "new")) {
+			SET_BIT(ch->player.user_flags, SHOW_ATTR_NEW);
+			send_to_char(
+				"Attribute mostrera' i valori numerici (bonus e resistenze).\n\r",
+				ch);
+			return;
+		}
+		if(!strcasecmp(field, "old")) {
+			if(IS_SET(ch->player.user_flags, SHOW_ATTR_NEW)) {
+				REMOVE_BIT(ch->player.user_flags, SHOW_ATTR_NEW);
+			}
+			send_to_char("Attribute torna alla forma classica.\n\r", ch);
+			return;
+		}
+		send_to_char("Uso: set show new/old\n\r", ch);
 		return;
 	}
 	if(!strcmp(type, "warnings")) {
