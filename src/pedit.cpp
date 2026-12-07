@@ -426,6 +426,12 @@ MOBSPECIAL_FUNC(EditMaster) {
 				return (TRUE);
 			}
 
+			if(edit_pool_resist_blocked_on_eq(comandi[iCom].azione)) {
+				act("$N ti dice 'Le resistenze non si editano piu' "
+					"sull'equipaggiamento: sono sul personaggio (editpool).'",
+					FALSE, ch, 0, editman, TO_CHAR);
+				return (TRUE);
+			}
 			if(edit_pool_location_blocked_on_eq(comandi[iCom].azione)) {
 				act("$N ti dice 'hp, mana, move e i relativi regain non si "
 					"editano piu' sull'equipaggiamento: sono sul personaggio "

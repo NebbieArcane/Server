@@ -1219,6 +1219,7 @@ void heal_v15_death_history(DB* db) {
 		"  `stats_before` TEXT NOT NULL,"
 		"  `stats_after` TEXT NULL,"
 		"  `level_hp` TEXT NULL,"
+		"  `resist_before` TEXT NULL,"
 		"  `pg_restored_at` DATETIME NULL,"
 		"  `pg_restored_by` VARCHAR(32) NULL,"
 		"  PRIMARY KEY (`id`),"
@@ -1226,6 +1227,8 @@ void heal_v15_death_history(DB* db) {
 		"  CONSTRAINT `fk_death_history_toon` FOREIGN KEY (`toon_id`) REFERENCES `toon` (`id`)"
 		"  ON DELETE CASCADE ON UPDATE CASCADE"
 		") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+	/* Resistenze editpool prima della morte (refund death pg). */
+	ensure_column(db, "character_death_history", "resist_before", "TEXT NULL");
 }
 
 /* Simboli di clan: il boot migrate lasciava ITEM2_PERSONAL (8) sul template e

@@ -17,6 +17,8 @@
 #include "utility.hpp"
 #include "db.hpp"       /* read_object, real_object, obj_index, REAL */
 #include "handler.hpp"  /* extract_obj */
+#include "edit_pool.hpp"        /* edit_pool_strip_resist */
+#include "object_instance.hpp"  /* object_instance_broker_resist_refund */
 
 #include <algorithm>
 #include <cctype>
@@ -1191,6 +1193,11 @@ void send_wiz_help(char_data* ch) {
 		"  $c0015configure editpool on|off <codice> [pg|eq]$c0007\n\r"
 		"    senza pg/eq accende/spegne la riga (enabled); pg = on_pc (vendita sul PG),\n\r"
 		"    eq = on_obj (vendita su oggetto). Salva e ricarica il listino.\n\r"
+		"  $c0015configure editpool strip_resist sim|apply$c0007\n\r"
+		"    sposta le resistenze editate dagli oggetti dei PG al PG (sim = solo resoconto;\n\r"
+		"    apply rifiutato se un owner e' online).\n\r"
+		"  $c0015configure editpool broker_refund sim|apply$c0007\n\r"
+		"    rimborso pieno XP dei trasferimenti broker di resistenze (una volta per transfer).\n\r"
 		"  $c0015configure editpool reset$c0007\n\r"
 		"Campi PG: hit (alias hp), mana, move, hit_regen, mana_regen, move_regen, "
 		"spellfail,\n\r"
@@ -1541,6 +1548,24 @@ void edit_listino_wiz(struct char_data* ch, const char* arg) {
 			"edit_listino: campi PG e regole riportati ai default e salvati.\n\r",
 			ch);
 		mudlog(LOG_CHECK, "edit_listino: %s reset", GET_NAME(ch));
+		return;
+	}
+	if(first == "strip_resist" || first == "broker_refund") {
+		std::string sub = ascii_lower(rest);
+		while(!sub.empty() && std::isspace(static_cast<unsigned char>(sub.back()))) {
+			sub.pop_back();
+		}
+		if(sub != "sim" && sub != "apply") {
+			send_to_char(("Uso: configure editpool " + first + " sim|apply\n\r").c_str(), ch);
+			return;
+		}
+		const bool apply = sub == "apply";
+		mudlog(LOG_CHECK, "edit_listino: %s %s %s", GET_NAME(ch), first.c_str(), sub.c_str());
+		if(first == "strip_resist") {
+			edit_pool_strip_resist(ch, apply);
+		} else {
+			object_instance_broker_resist_refund(ch, apply);
+		}
 		return;
 	}
 	if(first == "on" || first == "off") {

@@ -1152,6 +1152,30 @@ void resist_edit_mark_persisted(const char* name, int slot, int edit, int over) 
 	it->second.over[static_cast<std::size_t>(slot)] = static_cast<sh_int>(over);
 }
 
+void resist_edit_persisted_store(const char* name,
+								 const std::vector<std::array<int, 3>>& rows) {
+	if(name == nullptr || *name == '\0') {
+		return;
+	}
+	ResistEditSnap snap;
+	for(const auto& r : rows) {
+		const unsigned bit = static_cast<unsigned>(r[0]);
+		if(bit == 0u || (bit & (bit - 1u)) != 0u) {
+			continue;
+		}
+		std::size_t slot = 0;
+		for(unsigned b = bit; b > 1u; b >>= 1) {
+			++slot;
+		}
+		if(slot >= snap.edit.size()) {
+			continue;
+		}
+		snap.edit[slot] = static_cast<sh_int>(r[1]);
+		snap.over[slot] = static_cast<sh_int>(r[2]);
+	}
+	g_resist_edit_persisted[resist_persist_key(name)] = snap;
+}
+
 void body_digest_invalidate_all() {
 	body_digest_cache().clear();
 	marked_migrated_toons().clear();
@@ -8137,7 +8161,7 @@ bool refund_restore_death_pg_mysql(const char* name, unsigned long long history_
 		MYSQL_RES* res = nullptr;
 		if(!mysql_query_select_tx(db,
 								  "SELECT stats_before, stats_after, levels_before, levels_after, "
-								  "level_hp, pg_restored_at IS NOT NULL "
+								  "level_hp, pg_restored_at IS NOT NULL, resist_before "
 								  "FROM character_death_history WHERE id = " +
 									  std::to_string(history_id) + " AND toon_id = " + toon_id,
 								  res) || !res) {
@@ -8162,6 +8186,7 @@ bool refund_restore_death_pg_mysql(const char* name, unsigned long long history_
 		const RefundKv lv_before = refund_kv_decode(row[2]);
 		const RefundKv lv_after = refund_kv_decode(row[3]);
 		const std::vector<LevelHpRow> level_hp = death_level_hp_decode(row[4]);
+		const std::string resist_before = row[6] ? row[6] : "";
 		const bool has_after = !after.empty();
 		mysql_free_result(res);
 		if(before.empty()) {
@@ -8295,6 +8320,60 @@ bool refund_restore_death_pg_mysql(const char* name, unsigned long long history_
 				" ON DUPLICATE KEY UPDATE hp = VALUES(hp), base_hp = VALUES(base_hp)", values);
 		}
 
+		/* Resistenze editpool: per slot si torna almeno al valore di prima
+		 * della morte (max fra attuale e prima), edit e over separati. */
+		std::vector<std::array<int, 3>> resist_now;
+		int resist_restored = 0;
+		{
+			std::map<unsigned, std::pair<int, int>> cur_res;
+			if(mysql_query_select_tx(db,
+									 "SELECT damage_type, edit_value, overedit_value FROM "
+									 "character_resistance WHERE toon_id = " + toon_id +
+										 " AND (edit_value <> 0 OR overedit_value <> 0)",
+									 res) &&
+			   res) {
+				while(MYSQL_ROW rr = mysql_fetch_row(res)) {
+					cur_res[static_cast<unsigned>(sql_to_ll(rr[0], 0))] = {
+						static_cast<int>(sql_to_ll(rr[1], 0)),
+						static_cast<int>(sql_to_ll(rr[2], 0))};
+				}
+				mysql_free_result(res);
+			}
+			std::map<unsigned, std::pair<int, int>> target_res = cur_res;
+			std::istringstream rs(resist_before);
+			std::string item;
+			while(std::getline(rs, item, ';')) {
+				unsigned bit = 0;
+				int e = 0;
+				int o = 0;
+				char c1 = 0;
+				char c2 = 0;
+				std::istringstream is(item);
+				if(!(is >> bit >> c1 >> e >> c2 >> o) || c1 != ':' || c2 != ':' || bit == 0u) {
+					continue;
+				}
+				auto& tgt = target_res[bit];
+				const std::pair<int, int> want {std::max(tgt.first, e), std::max(tgt.second, o)};
+				if(want == tgt) {
+					continue;
+				}
+				tgt = want;
+				std::ostringstream ups;
+				ups << "INSERT INTO character_resistance "
+					   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
+					<< toon_id << ',' << bit << ",0," << want.first << ',' << want.second
+					<< ") ON DUPLICATE KEY UPDATE edit_value=" << want.first
+					<< ", overedit_value=" << want.second;
+				db->execute(ups.str().c_str());
+				++resist_restored;
+			}
+			for(const auto& [bit, eo] : target_res) {
+				if(eo.first != 0 || eo.second != 0) {
+					resist_now.push_back({static_cast<int>(bit), eo.first, eo.second});
+				}
+			}
+		}
+
 		db->execute(("UPDATE character_death_history SET pg_restored_at = NOW(), "
 					 "pg_restored_by = " +
 					 db_sql_literal(by_name ? by_name : "", true) + " WHERE id = " +
@@ -8302,6 +8381,7 @@ bool refund_restore_death_pg_mysql(const char* name, unsigned long long history_
 						.c_str());
 		t.commit();
 		body_digest_invalidate(std::string(name));
+		resist_edit_persisted_store(name, resist_now);
 
 		std::ostringstream msg;
 		const auto exp_now = current.find("exp");
@@ -8311,6 +8391,9 @@ bool refund_restore_death_pg_mysql(const char* name, unsigned long long history_
 			<< (target.count("max_hit") ? target["max_hit"] : 0) << '.';
 		if(!levels_msg.str().empty()) {
 			msg << " Livelli:" << levels_msg.str();
+		}
+		if(resist_restored > 0) {
+			msg << " Resistenze editpool ridate: " << resist_restored << '.';
 		}
 		message_out = msg.str();
 		mudlog(LOG_PLAYERS, "refund_restore_death_pg_mysql: %s pg restored from death history %llu "
@@ -8357,16 +8440,30 @@ void death_history_record_before_mysql(struct char_data* ch, struct char_data* k
 		odb::transaction t(db->begin());
 		t.tracer(logTracer);
 		const std::string level_hp = death_level_hp_text_tx(db, toon_id);
+		std::ostringstream resist_txt;
+		for(std::size_t slot = 0; slot < ch->edit_resistance.size(); ++slot) {
+			const int e = ch->edit_resistance[slot];
+			const int o = ch->overedit_resistance[slot];
+			if(e == 0 && o == 0) {
+				continue;
+			}
+			if(resist_txt.tellp() > 0) {
+				resist_txt << ';';
+			}
+			resist_txt << (1u << slot) << ':' << e << ':' << o;
+		}
 		std::ostringstream ins;
 		ins << "INSERT INTO character_death_history (toon_id, died_at, killer, killed_by_type, "
-			   "room, exp_before, runes_before, levels_before, stats_before, level_hp) VALUES ("
+			   "room, exp_before, runes_before, levels_before, stats_before, level_hp, "
+			   "resist_before) VALUES ("
 			<< toon_id << ", FROM_UNIXTIME(" << died_epoch << "), "
 			<< db_sql_literal(killer_name.c_str(), false) << ", " << killed_by_type << ", "
 			<< static_cast<long>(ch->in_room) << ", " << value_of("exp") << ", "
 			<< value_of("p_rune_dei") << ", "
 			<< db_sql_literal(refund_kv_encode(snap.levels).c_str(), false) << ", "
 			<< db_sql_literal(refund_kv_encode(snap.stats).c_str(), false) << ", "
-			<< db_sql_literal(level_hp.c_str(), true) << ')';
+			<< db_sql_literal(level_hp.c_str(), true) << ", "
+			<< db_sql_literal(resist_txt.str().c_str(), true) << ')';
 		db->execute(ins.str().c_str());
 		t.commit();
 		mudlog(LOG_PLAYERS, "death_history: %s before death exp=%lld runes=%lld killer=%s room=%ld",

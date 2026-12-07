@@ -80,6 +80,7 @@
 #include "logging.hpp"
 #include "constants.hpp"
 #include "utils.hpp"
+#include "edit_pool.hpp"
 
 #include "mob.editor.hpp"
 #include "service_balance.hpp"
@@ -2985,6 +2986,11 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 			return finish_fail(
 				"Questo effetto (arma / slayer / eat-spell) non si puo' trasferire qui: "
 				"rivolgiti a un membro dello staff.");
+		}
+		if(edit_pool_resist_blocked_on_eq(matched_loc)) {
+			return finish_fail(
+				"Le resistenze non si trasferiscono piu' tra oggetti: ora si editano "
+				"sul personaggio (editpool).");
 		}
 		if(!is_broker_transferable_location(matched_loc)) {
 			return finish_fail(

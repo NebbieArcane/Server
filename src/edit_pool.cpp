@@ -6,6 +6,9 @@
 #include "edit_listino.hpp"
 
 #include <algorithm>
+#include <array>
+#include <map>
+#include <unordered_set>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
@@ -15,6 +18,8 @@
 #include <vector>
 
 #include "clan_symbol.hpp"
+#include "comm.hpp"
+#include "modify.hpp"
 #include "procarea.hpp"
 #include "config.hpp"
 #include "constants.hpp"
@@ -1669,6 +1674,461 @@ void edit_pool_boot_migrate() {
 			<< stripped << " affect slots, owners " << by_owner.size() << ", events "
 			<< events;
 		mudlog(LOG_CHECK, "%s", msg.str().c_str());
+	}
+#endif
+}
+
+/* --- Strip resistenze edit dagli oggetti -> PG (character_resistance) ------
+ * Bit APPLY_IMMUNE / APPLY_M_IMMUNE presenti sull'istanza ma non sul
+ * prototipo = edit. APPLY_SUSC escluso. Per PG e tipo un solo valore (max fra
+ * gli oggetti): IMMUNE +50, M_IMMUNE +100 (solo drain/poison/charm, altri 50).
+ * sim: solo resoconto + log. apply: rifiuta se un owner e' online o se una
+ * istanza e' caricata in memoria (il save la riscriverebbe). */
+namespace {
+
+struct ResistStripInst {
+	unsigned long long id = 0;
+	unsigned long long owner_id = 0;
+	std::string owner;
+	unsigned base = 0;
+	unsigned rm_imm = 0;
+	unsigned rm_mimm = 0;
+	bool pool_restored = false;
+	bool prize = false;
+	std::array<obj_affected_type, MAX_OBJ_AFFECT> affs {};
+};
+
+struct ResistStripOwner {
+	std::string name;
+	std::array<int, kMaxResistTypes> credit {};
+	std::vector<unsigned long long> instances;
+	bool online = false;
+};
+
+[[nodiscard]] unsigned or_bits_at(const struct obj_affected_type* affs, int loc) {
+	unsigned out = 0;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		if(affs[i].location == loc) {
+			out |= static_cast<unsigned>(affs[i].modifier);
+		}
+	}
+	return out;
+}
+
+[[nodiscard]] unsigned resist_editable_mask() {
+	unsigned m = 0;
+	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+		if(edit_pool_resist_editable(rt)) {
+			m |= static_cast<unsigned>(rt.bit);
+		}
+	}
+	return m;
+}
+
+[[nodiscard]] std::string resist_bits_label(unsigned bits) {
+	std::string out;
+	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+		if((bits & rt.bit) != 0u) {
+			bits &= ~static_cast<unsigned>(rt.bit);
+			if(!out.empty()) {
+				out += ',';
+			}
+			out += rt.token;
+		}
+	}
+	if(bits != 0u) {
+		out += (out.empty() ? "0x" : ",0x");
+		std::ostringstream hex;
+		hex << std::hex << bits;
+		out += hex.str();
+	}
+	return out.empty() ? "-" : out;
+}
+
+[[nodiscard]] int pool_sum(const std::array<obj_affected_type, MAX_OBJ_AFFECT>& affs, int loc) {
+	int sum = 0;
+	for(const auto& a : affs) {
+		if(a.location == loc) {
+			sum += a.modifier;
+		}
+	}
+	return sum;
+}
+
+void strip_send(struct char_data* ch, const std::string& text) {
+	if(ch == nullptr) {
+		return;
+	}
+	if(ch->desc != nullptr) {
+		page_string(ch->desc, text.c_str(), 1);
+	} else {
+		send_to_char(text.c_str(), ch);
+	}
+}
+
+} // namespace
+
+#if USE_MYSQL
+[[nodiscard]] int procarea_reward_create_count_tx(DB* db, unsigned long long instance_id) {
+	int n = 0;
+	using EvQ = odb::query<object_instance_event>;
+	for(const auto& ev : db->query<object_instance_event>(EvQ::instance_id == instance_id)) {
+		if(ev.kind == "create") {
+			++n;
+		}
+	}
+	return n;
+}
+#endif
+
+void edit_pool_strip_resist(struct char_data* ch, bool apply) {
+#if !USE_MYSQL
+	(void)apply;
+	strip_send(ch, "strip_resist: MySQL non abilitato.\n\r");
+#else
+	DB* db = Sql::getMysql();
+	if(!db) {
+		strip_send(ch, "strip_resist: MySQL non disponibile.\n\r");
+		return;
+	}
+	const char* mode = apply ? "apply" : "sim";
+	const std::string actor = (ch && GET_NAME(ch)) ? GET_NAME(ch) : "system";
+
+	std::unordered_set<std::string> online;
+	for(struct char_data* c = character_list; c != nullptr; c = c->next) {
+		if(IS_PC(c) && GET_NAME(c)) {
+			online.insert(lower_copy(GET_NAME(c)));
+		}
+	}
+	for(struct descriptor_data* d = descriptor_list; d != nullptr; d = d->next) {
+		if(d->original != nullptr && GET_NAME(d->original)) {
+			online.insert(lower_copy(GET_NAME(d->original)));
+		}
+	}
+	std::unordered_set<unsigned long long> loaded;
+	for(struct obj_data* o = object_list; o != nullptr; o = o->next) {
+		if(o->db_instance_id != 0) {
+			loaded.insert(o->db_instance_id);
+		}
+	}
+
+	const unsigned editable = resist_editable_mask();
+	std::vector<ResistStripInst> plans;
+	std::map<unsigned long long, ResistStripOwner> owners;
+	std::vector<std::string> skipped;
+	std::vector<std::string> prizes_skipped;
+	std::vector<std::string> prizes_touched;
+	std::vector<std::string> blockers;
+	int scanned = 0;
+	int bits_removed = 0;
+	int events = 0;
+	int credited = 0;
+
+	try {
+		odb::transaction t(db->begin());
+		using Q = odb::query<object_instance>;
+		using AffQ = odb::query<object_instance_affect>;
+
+		for(const auto& row : db->query<object_instance>(Q::deleted == false)) {
+			++scanned;
+			std::array<obj_affected_type, MAX_OBJ_AFFECT> affs {};
+			for(const auto& af : db->query<object_instance_affect>(
+					AffQ::key.instance_id == row.id)) {
+				if(af.key.affect_slot >= MAX_OBJ_AFFECT) {
+					continue;
+				}
+				affs[af.key.affect_slot].location = af.location;
+				affs[af.key.affect_slot].modifier = af.modifier;
+			}
+			const unsigned inst_imm = or_bits_at(affs.data(), APPLY_IMMUNE);
+			const unsigned inst_mimm = or_bits_at(affs.data(), APPLY_M_IMMUNE);
+			if(inst_imm == 0u && inst_mimm == 0u) {
+				continue;
+			}
+			std::ostringstream who;
+			who << "inst " << row.id << " (base " << row.base_vnum << ", owner "
+				<< (row.owner_name.null() ? std::string("-") : row.owner_name.get()) << ")";
+			if(row.type_flag == ITEM_CLAN_SYMBOL ||
+			   (!row.legacy_edit_vnum.null() &&
+				clan_symbol_is_listed_vnum(row.legacy_edit_vnum.get()))) {
+				continue; /* simboli di clan: affect di sistema, non edit */
+			}
+
+			/* Premi procarea: baseline = snapshot create (bonus rolled inclusi). */
+			const bool prize = procarea_is_reward_vnum(static_cast<int>(row.base_vnum)) ||
+							   (row.extra_flags2 & static_cast<int>(ITEM2_PROCAREA_REWARD)) != 0;
+			obj_affected_type proto_affs[MAX_OBJ_AFFECT];
+			std::memset(proto_affs, 0, sizeof(proto_affs));
+			struct obj_data* proto =
+				prize ? object_instance_materialize_create_baseline(row.id)
+					  : read_object(static_cast<int>(row.base_vnum), VIRTUAL);
+			if(!proto) {
+				if(prize) {
+					prizes_skipped.push_back(who.str() +
+											 ": snapshot di creazione mancante o illeggibile, "
+											 "non toccato");
+				} else {
+					skipped.push_back(who.str() + ": prototipo mancante, non toccato");
+				}
+				continue;
+			}
+			if(prize && procarea_reward_create_count_tx(db, row.id) > 1) {
+				extract_obj(proto);
+				prizes_skipped.push_back(who.str() + ": piu' snapshot create, ambiguo, non toccato");
+				continue;
+			}
+			std::memcpy(proto_affs, proto->affected, sizeof(proto_affs));
+			extract_obj(proto);
+
+			const unsigned add_imm = inst_imm & ~or_bits_at(proto_affs, APPLY_IMMUNE);
+			const unsigned add_mimm = inst_mimm & ~or_bits_at(proto_affs, APPLY_M_IMMUNE);
+			if(add_imm == 0u && add_mimm == 0u) {
+				continue;
+			}
+			const unsigned nonedit = (add_imm | add_mimm) & ~editable;
+			if(nonedit != 0u) {
+				skipped.push_back(who.str() + ": bit non editabili lasciati sull'oggetto: " +
+								  resist_bits_label(nonedit));
+			}
+			ResistStripInst plan;
+			plan.rm_imm = add_imm & editable;
+			plan.rm_mimm = add_mimm & editable;
+			if(plan.rm_imm == 0u && plan.rm_mimm == 0u) {
+				continue;
+			}
+			if(row.owner_toon_id.null() || row.owner_toon_id.get() == 0) {
+				skipped.push_back(who.str() + ": nessun owner, lasciato sull'oggetto: immune=" +
+								  resist_bits_label(plan.rm_imm) +
+								  " m_immune=" + resist_bits_label(plan.rm_mimm));
+				continue;
+			}
+			plan.id = row.id;
+			plan.owner_id = row.owner_toon_id.get();
+			plan.owner = row.owner_name.null() ? std::string("?") : row.owner_name.get();
+			plan.base = row.base_vnum;
+			plan.prize = prize;
+			if(prize) {
+				prizes_touched.push_back(who.str() + ": togliere immune=" +
+										 resist_bits_label(add_imm & editable) +
+										 " m_immune=" + resist_bits_label(add_mimm & editable) +
+										 " (confronto con lo snapshot di creazione)");
+			}
+
+			plan.affs = affs;
+			bool freed = false;
+			for(auto& a : plan.affs) {
+				if(a.location == APPLY_IMMUNE || a.location == APPLY_M_IMMUNE) {
+					const unsigned rm = a.location == APPLY_IMMUNE ? plan.rm_imm : plan.rm_mimm;
+					const unsigned next = static_cast<unsigned>(a.modifier) & ~rm;
+					a.modifier = static_cast<int>(next);
+					if(next == 0u) {
+						a.location = APPLY_NONE;
+						freed = true;
+					}
+				}
+			}
+			if(freed) {
+				/* Slot liberato: pool apply del proto rimasti fuori (es. SF floor). */
+				const int sf_before = pool_sum(plan.affs, APPLY_SPELLFAIL);
+				const int mr_before = pool_sum(plan.affs, APPLY_MANA_REGEN);
+				restore_proto_pool_affects(plan.affs.data(), proto_affs);
+				if(!apply_dust_to_affs(plan.affs.data(), dust_of_row(row))) {
+					mudlog(LOG_SYSERR, "edit_pool_strip_resist: inst %llu no slot for dust reapply",
+						   static_cast<unsigned long long>(row.id));
+				}
+				plan.pool_restored = sf_before != pool_sum(plan.affs, APPLY_SPELLFAIL) ||
+									 mr_before != pool_sum(plan.affs, APPLY_MANA_REGEN);
+			}
+
+			ResistStripOwner& ow = owners[plan.owner_id];
+			ow.name = plan.owner;
+			ow.instances.push_back(plan.id);
+			if(online.count(lower_copy(plan.owner)) != 0) {
+				ow.online = true;
+			}
+			if(loaded.count(plan.id) != 0) {
+				blockers.push_back(who.str() + " e' caricata in memoria");
+			}
+			for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+				const int slot = edit_pool_resist_slot(static_cast<unsigned>(rt.bit));
+				if(slot < 0) {
+					continue;
+				}
+				int v = 0;
+				if((plan.rm_imm & rt.bit) != 0u) {
+					v = std::max(v, 50);
+				}
+				if((plan.rm_mimm & rt.bit) != 0u) {
+					v = std::max(v, 100);
+				}
+				v = std::min(v, edit_pool_resist_pc_cap(static_cast<unsigned>(rt.bit)));
+				auto& c = ow.credit[static_cast<std::size_t>(slot)];
+				c = std::max(c, v);
+			}
+			bits_removed += __builtin_popcount(plan.rm_imm) + __builtin_popcount(plan.rm_mimm);
+			mudlog(LOG_CHECK,
+				   "edit_pool_strip_resist %s: inst=%llu owner=%s base=%u rm_immune=%s "
+				   "rm_mimmune=%s pool_restored=%d",
+				   mode, static_cast<unsigned long long>(plan.id), plan.owner.c_str(), plan.base,
+				   resist_bits_label(plan.rm_imm).c_str(),
+				   resist_bits_label(plan.rm_mimm).c_str(), plan.pool_restored ? 1 : 0);
+			plans.push_back(std::move(plan));
+		}
+
+		for(const auto& kv : owners) {
+			if(kv.second.online) {
+				blockers.push_back(kv.second.name + " e' online");
+			}
+		}
+
+		/* Valori attuali e nuovi per owner. */
+		std::ostringstream rep;
+		rep << "$c0014strip_resist " << mode << "$c0007: scansionate " << scanned
+			<< " istanze, " << plans.size() << " da togliere (" << bits_removed
+			<< " bit), " << owners.size() << " PG.\n\r";
+		std::map<unsigned long long, std::vector<std::array<int, 3>>> writes;
+		for(const auto& [tid, ow] : owners) {
+			std::array<int, kMaxResistTypes> cur_edit {};
+			using RQ = odb::query<character_resistance>;
+			for(const auto& r : db->query<character_resistance>(RQ::key.toon_id == tid)) {
+				const int slot = edit_pool_resist_slot(r.key.damage_type);
+				if(slot >= 0) {
+					cur_edit[static_cast<std::size_t>(slot)] = r.edit_value;
+				}
+			}
+			rep << "  $c0015" << ow.name << "$c0007" << (ow.online ? " $c0009(online)$c0007" : "")
+				<< ":";
+			std::ostringstream logline;
+			for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+				const int slot = edit_pool_resist_slot(static_cast<unsigned>(rt.bit));
+				if(slot < 0) {
+					continue;
+				}
+				const auto idx = static_cast<std::size_t>(slot);
+				if(ow.credit[idx] <= 0) {
+					continue;
+				}
+				const int cap = edit_pool_resist_pc_cap(static_cast<unsigned>(rt.bit));
+				const int now = cur_edit[idx];
+				const int next = std::min(std::max(now, ow.credit[idx]), cap);
+				rep << ' ' << rt.field << ' ' << now << "->" << next;
+				logline << ' ' << rt.field << '=' << now << "->" << next;
+				if(next != now) {
+					writes[tid].push_back({static_cast<int>(rt.bit), next, 0});
+				}
+			}
+			rep << "\n\r    oggetti:";
+			for(const unsigned long long id : ow.instances) {
+				rep << ' ' << id;
+			}
+			rep << "\n\r";
+			mudlog(LOG_CHECK, "edit_pool_strip_resist %s: owner=%s toon_id=%llu objects=%zu%s",
+				   mode, ow.name.c_str(), tid, ow.instances.size(), logline.str().c_str());
+		}
+		if(!prizes_touched.empty() || !prizes_skipped.empty()) {
+			rep << "$c0011Premi procarea$c0007 (confronto con lo snapshot di creazione): "
+				<< prizes_touched.size() << " da togliere, " << prizes_skipped.size()
+				<< " saltati.\n\r";
+			for(const auto& pz : prizes_touched) {
+				rep << "  " << pz << "\n\r";
+			}
+			for(const auto& pz : prizes_skipped) {
+				rep << "  $c0009" << pz << "$c0007\n\r";
+				mudlog(LOG_CHECK, "edit_pool_strip_resist %s: prize skip %s", mode, pz.c_str());
+			}
+		}
+		if(!skipped.empty()) {
+			rep << "$c0011Saltati$c0007 (" << skipped.size() << "):\n\r";
+			for(const auto& sk : skipped) {
+				rep << "  " << sk << "\n\r";
+				mudlog(LOG_CHECK, "edit_pool_strip_resist %s: skip %s", mode, sk.c_str());
+			}
+		}
+		if(!apply) {
+			t.commit();
+			if(!blockers.empty()) {
+				rep << "$c0009Attenzione$c0007: apply ora verrebbe rifiutato (" << blockers.size()
+					<< "): ";
+				for(std::size_t i = 0; i < blockers.size() && i < 10; ++i) {
+					rep << (i ? "; " : "") << blockers[i];
+				}
+				rep << "\n\r";
+			}
+			rep << "Per applicare: configure editpool strip_resist apply\n\r";
+			strip_send(ch, rep.str());
+			return;
+		}
+		if(!blockers.empty()) {
+			std::ostringstream no;
+			no << "$c0009strip_resist apply rifiutato$c0007: questi PG devono uscire dal gioco "
+				  "(o gli oggetti non essere in memoria):\n\r";
+			for(const auto& b : blockers) {
+				no << "  " << b << "\n\r";
+			}
+			mudlog(LOG_CHECK, "edit_pool_strip_resist apply by %s refused: %zu blocker(s)",
+				   actor.c_str(), blockers.size());
+			strip_send(ch, no.str());
+			return; /* rollback: nulla scritto */
+		}
+
+		for(const ResistStripInst& plan : plans) {
+			db->erase_query<object_instance_affect>(AffQ::key.instance_id == plan.id);
+			for(unsigned char slot = 0; slot < MAX_OBJ_AFFECT; ++slot) {
+				const obj_affected_type& a = plan.affs[slot];
+				if(a.location == APPLY_NONE && a.modifier == 0) {
+					continue;
+				}
+				object_instance_affect af;
+				af.key.instance_id = plan.id;
+				af.key.affect_slot = slot;
+				af.location = a.location;
+				af.modifier = a.modifier;
+				db->persist(af);
+			}
+			const ResistStripOwner& ow = owners[plan.owner_id];
+			std::ostringstream detail;
+			detail << "owner=" << plan.owner << " base=" << plan.base
+				   << " removed_immune=" << resist_bits_label(plan.rm_imm)
+				   << " removed_m_immune=" << resist_bits_label(plan.rm_mimm)
+				   << " pool_restored=" << (plan.pool_restored ? 1 : 0)
+				   << " baseline=" << (plan.prize ? "create_snapshot" : "proto") << " credit:";
+			for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+				const int slot = edit_pool_resist_slot(static_cast<unsigned>(rt.bit));
+				if(slot >= 0 && ow.credit[static_cast<std::size_t>(slot)] > 0 &&
+				   ((plan.rm_imm | plan.rm_mimm) & rt.bit) != 0u) {
+					detail << ' ' << rt.field << '=' << ow.credit[static_cast<std::size_t>(slot)];
+				}
+			}
+			detail << " by=" << actor;
+			std::ostringstream note;
+			note << "resist edit -> PG " << plan.owner;
+			object_instance_append_event_tx(db, plan.id, "resist_strip", note.str().c_str(),
+											detail.str().c_str(), "edit_pool_strip_resist", ch);
+			++events;
+		}
+		for(const auto& [tid, rows] : writes) {
+			for(const auto& r : rows) {
+				std::ostringstream ups;
+				ups << "INSERT INTO character_resistance "
+					   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
+					<< tid << ',' << r[0] << ",0," << r[1] << ",0) ON DUPLICATE KEY UPDATE "
+					<< "edit_value=" << r[1];
+				db->execute(ups.str().c_str());
+				++credited;
+			}
+		}
+		t.commit();
+		mudlog(LOG_CHECK,
+			   "edit_pool_strip_resist apply by %s: instances=%zu bits=%d owners=%zu "
+			   "resist_rows=%d events=%d",
+			   actor.c_str(), plans.size(), bits_removed, owners.size(), credited, events);
+		rep << "$c0010Applicato$c0007: " << plans.size() << " oggetti, " << credited
+			<< " resistenze scritte sui PG, " << events << " eventi resist_strip.\n\r";
+		strip_send(ch, rep.str());
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "edit_pool_strip_resist %s: %s", mode, e.what());
+		strip_send(ch, "strip_resist: errore DB, nulla applicato (vedi log).\n\r");
 	}
 #endif
 }

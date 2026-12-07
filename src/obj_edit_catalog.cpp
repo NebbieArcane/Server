@@ -981,6 +981,10 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 		err = "campo pool: edit sul personaggio, non sull'oggetto";
 		return false;
 	}
+	if(edit_pool_resist_blocked_on_eq(location) && !clear_slot) {
+		err = "resistenze: edit sul personaggio (editpool <pg> res_<tipo>), non sull'oggetto";
+		return false;
+	}
 	if(edit_system_blocked_on_object(location, target_modifier) && !native_pool_clear &&
 	   !paid_pool_malus_recovery) {
 		err = "campo configurato sul personaggio";

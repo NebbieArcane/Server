@@ -193,6 +193,8 @@ public:
   std::string stats_before;
   odb::nullable<std::string> stats_after;
   odb::nullable<std::string> level_hp;
+  /** Resistenze editpool prima della morte: "bit:edit:over;..." (accesso SQL). */
+  odb::nullable<std::string> resist_before;
   odb::nullable<boost::posix_time::ptime> pg_restored_at;
   odb::nullable<std::string> pg_restored_by;
 };
@@ -965,6 +967,7 @@ public:
 #pragma db member(character_death_history::stats_before) type("TEXT") not_null
 #pragma db member(character_death_history::stats_after) type("TEXT") null
 #pragma db member(character_death_history::level_hp) type("TEXT") null
+#pragma db member(character_death_history::resist_before) type("TEXT") null
 #pragma db member(character_death_history::pg_restored_at) type("DATETIME")    \
     null
 #pragma db member(character_death_history::pg_restored_by) type("varchar(32)") \

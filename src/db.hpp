@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <string>
 #include <optional>
+#include <array>
 #include <vector>
 /***************************  Local    include ************************************/
 #include "hash.hpp"
@@ -462,6 +463,10 @@ void body_digest_invalidate_all();
 /** Commit editpool di una resistenza gia' scritta su character_resistance:
  *  aggiorna lo snapshot del save incrementale (niente riscrittura al save). */
 void resist_edit_mark_persisted(const char* name, int slot, int edit, int over);
+/** Scrittura offline di character_resistance (refund): sostituisce lo snapshot
+ *  del save incrementale con lo stato DB. rows = {bit IMM_*, edit, over}, solo != 0. */
+void resist_edit_persisted_store(const char* name,
+								 const std::vector<std::array<int, 3>>& rows);
 /* void save_char(struct char_data *ch, sh_int load_room); */
 int compare(struct player_index_element* arg1, struct player_index_element
 			*arg2);

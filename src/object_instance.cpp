@@ -4082,6 +4082,223 @@ unsigned object_instance_broker_reconcile(const char* actor_name, bool notify_pl
 	return closed;
 }
 
+namespace {
+
+struct BrokerResistRefund {
+	unsigned long long done_ev = 0;
+	unsigned long long applied_ev = 0;
+	unsigned long long inst = 0;
+	std::string xfer_id;
+	std::string actor;
+	long payment = 0;
+	long location = 0;
+};
+
+void broker_refund_send(char_data* ch, const std::string& text) {
+	if(ch == nullptr) {
+		return;
+	}
+	if(ch->desc != nullptr) {
+		page_string(ch->desc, text.c_str(), 1);
+	} else {
+		send_to_char(text.c_str(), ch);
+	}
+}
+
+[[nodiscard]] std::string broker_refund_detail(const BrokerResistRefund& r, const char* by) {
+	std::ostringstream d;
+	d << "xfer_id=" << r.xfer_id << " toon=" << r.actor << " xp=" << r.payment
+	  << " location=" << r.location << " done_ev=" << r.done_ev
+	  << " applied_ev=" << r.applied_ev << " by=" << (by ? by : "system");
+	return d.str();
+}
+
+} // namespace
+
+void object_instance_broker_resist_refund(char_data* ch, bool apply) {
+	const char* mode = apply ? "apply" : "sim";
+	const char* by = (ch && GET_NAME(ch)) ? GET_NAME(ch) : "system";
+	DB* db = Sql::getMysql();
+	if(!db) {
+		broker_refund_send(ch, "broker_refund: MySQL non disponibile.\n\r");
+		return;
+	}
+	std::vector<BrokerResistRefund> todo;
+	int already = 0;
+	try {
+		with_odb_tx(db, [&]() {
+			using EvQ = odb::query<object_instance_event>;
+			std::unordered_set<std::string> refunded;
+			for(const auto& ev : db->query<object_instance_event>(EvQ::kind == "broker_refund")) {
+				if(!ev.note.null()) {
+					refunded.insert(ev.note.get());
+				}
+			}
+			std::unordered_map<std::string, unsigned long long> applied;
+			for(const auto& ev :
+				db->query<object_instance_event>(EvQ::kind == "broker_xfer_applied")) {
+				if(!ev.note.null()) {
+					applied[ev.note.get()] = ev.id;
+				}
+			}
+			std::unordered_set<std::string> seen;
+			for(const auto& ev :
+				db->query<object_instance_event>(EvQ::kind == "broker_xfer_done")) {
+				if(ev.note.null() || ev.note.get().empty() || ev.detail.null()) {
+					continue;
+				}
+				const std::string& detail = ev.detail.get();
+				BrokerResistRefund r;
+				if(!parse_detail_long(detail, "location", r.location) ||
+				   (r.location != APPLY_IMMUNE && r.location != APPLY_M_IMMUNE)) {
+					continue; /* solo resistenze (26/28); susc 27 escluso */
+				}
+				r.xfer_id = ev.note.get();
+				if(!seen.insert(r.xfer_id).second) {
+					continue;
+				}
+				if(refunded.count(r.xfer_id) != 0) {
+					++already;
+					continue;
+				}
+				(void)parse_detail_long(detail, "payment_xp", r.payment);
+				(void)parse_detail_token(detail, "actor", r.actor);
+				r.done_ev = ev.id;
+				r.inst = ev.instance_id;
+				const auto ap = applied.find(r.xfer_id);
+				r.applied_ev = ap != applied.end() ? ap->second : 0;
+				todo.push_back(std::move(r));
+			}
+			return true;
+		});
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "broker_resist_refund scan: %s", e.what());
+		broker_refund_send(ch, "broker_refund: errore DB in lettura (vedi log).\n\r");
+		return;
+	}
+
+	std::map<std::string, std::pair<int, long long>> per_actor;
+	long long total = 0;
+	std::ostringstream rep;
+	rep << "$c0014broker_refund " << mode << "$c0007: " << todo.size()
+		<< " trasferimenti di resistenze da rimborsare, " << already
+		<< " gia' rimborsati.\n\r";
+	for(const auto& r : todo) {
+		auto& pa = per_actor[r.actor.empty() ? std::string("?") : r.actor];
+		++pa.first;
+		pa.second += r.payment;
+		total += r.payment;
+		mudlog(LOG_CHECK, "broker_resist_refund %s: xfer=%s actor=%s xp=%ld location=%ld inst=%llu",
+			   mode, r.xfer_id.c_str(), r.actor.c_str(), r.payment, r.location, r.inst);
+	}
+	for(const auto& [name, pa] : per_actor) {
+		rep << "  $c0015" << name << "$c0007: " << pa.first << " trasferimenti, "
+			<< pa.second << " xp\n\r";
+	}
+	rep << "Totale: " << total << " xp.\n\r";
+	if(!apply) {
+		rep << "Per applicare: configure editpool broker_refund apply\n\r";
+		broker_refund_send(ch, rep.str());
+		return;
+	}
+
+	int done = 0;
+	int failed = 0;
+	for(const auto& r : todo) {
+		if(r.actor.empty() || r.payment <= 0) {
+			++failed;
+			mudlog(LOG_SYSERR, "broker_resist_refund: skip xfer=%s (actor/payment missing)",
+				   r.xfer_id.c_str());
+			continue;
+		}
+		const std::string detail = broker_refund_detail(r, by);
+		char_data* online = nullptr;
+		for(char_data* c = character_list; c; c = c->next) {
+			if(!IS_NPC(c) && GET_NAME(c) && str_cmp(GET_NAME(c), r.actor.c_str()) == 0) {
+				online = c;
+				break;
+			}
+		}
+		for(descriptor_data* d = descriptor_list; d && online == nullptr; d = d->next) {
+			/* polato: il PG vero e' desc->original */
+			if(d->original && GET_NAME(d->original) &&
+			   str_cmp(GET_NAME(d->original), r.actor.c_str()) == 0) {
+				online = d->original;
+			}
+		}
+		if(online != nullptr) {
+			/* Online: XP in memoria + save, poi evento; se l'evento fallisce si torna indietro. */
+			const long long cur = static_cast<long long>(GET_EXP(online));
+			GET_EXP(online) = static_cast<int>(
+				std::min(cur + static_cast<long long>(r.payment), static_cast<long long>(MAX_XP)));
+			if(!broker_persist_online_xp(online, r.actor)) {
+				GET_EXP(online) = static_cast<int>(cur);
+				++failed;
+				continue;
+			}
+			bool ok = false;
+			try {
+				ok = with_odb_tx(db, [&]() {
+					append_instance_event_tx(db, r.inst, ch, "broker_refund", r.xfer_id.c_str(),
+											 detail.c_str(), "broker_refund");
+					return true;
+				});
+			}
+			catch(const odb::exception& e) {
+				mudlog(LOG_SYSERR, "broker_resist_refund event %s: %s", r.xfer_id.c_str(), e.what());
+			}
+			if(!ok) {
+				GET_EXP(online) = static_cast<int>(cur);
+				(void)broker_persist_online_xp(online, r.actor);
+				++failed;
+				continue;
+			}
+			std::ostringstream msg;
+			msg << "$c0011[rimborso]$c0007 Ti sono stati rimborsati " << r.payment
+				<< " XP di un trasferimento di resistenze fatto dal gioielliere.\n\r";
+			send_to_char(msg.str().c_str(), online);
+		} else {
+			try {
+				odb::transaction t(db->begin());
+				t.tracer(logTracer);
+				const unsigned long long tid = lookup_toon_id_tx(db, r.actor);
+				if(tid == 0) {
+					mudlog(LOG_SYSERR, "broker_resist_refund: no toon for %s", r.actor.c_str());
+					++failed;
+					continue;
+				}
+				character_stats stats {};
+				db->load<character_stats>(tid, stats);
+				const long long next =
+					std::min(static_cast<long long>(stats.exp) + static_cast<long long>(r.payment),
+							 static_cast<long long>(MAX_XP));
+				stats.exp = static_cast<int>(next);
+				db->update(stats);
+				append_instance_event_tx(db, r.inst, ch, "broker_refund", r.xfer_id.c_str(),
+										 detail.c_str(), "broker_refund");
+				t.commit();
+				body_digest_invalidate(r.actor);
+			}
+			catch(const odb::exception& e) {
+				mudlog(LOG_SYSERR, "broker_resist_refund offline %s xfer=%s: %s", r.actor.c_str(),
+					   r.xfer_id.c_str(), e.what());
+				++failed;
+				continue;
+			}
+		}
+		++done;
+		mudlog(LOG_PLAYERS, "broker_resist_refund: refunded %ld xp to %s (%s) xfer=%s by %s",
+			   r.payment, r.actor.c_str(), online ? "online" : "offline", r.xfer_id.c_str(), by);
+	}
+	rep << "$c0010Applicato$c0007: " << done << " rimborsi scritti";
+	if(failed > 0) {
+		rep << ", $c0009" << failed << " falliti$c0007 (vedi log; rilancia apply per riprovare)";
+	}
+	rep << ".\n\r";
+	broker_refund_send(ch, rep.str());
+}
+
 long object_instance_sum_broker_delta(unsigned long long instance_id, int location) {
 	if(instance_id == 0 || location == APPLY_NONE || location == APPLY_SKIP) {
 		return 0;

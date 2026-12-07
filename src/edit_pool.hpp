@@ -216,6 +216,18 @@ void edit_pool_migrate_char(struct char_data* ch);
  */
 void edit_pool_boot_migrate();
 
+/**
+ * Strip edit resistenze (APPLY_IMMUNE/M_IMMUNE oltre il prototipo, no SUSC)
+ * dagli oggetti dei PG verso character_resistance. apply=false: simulazione.
+ * apply=true rifiuta se un owner e' online o un'istanza e' in memoria.
+ */
+void edit_pool_strip_resist(struct char_data* ch, bool apply);
+
+/** Resistenze non si editano piu' sugli oggetti (vanno sul PG via editpool). */
+[[nodiscard]] inline constexpr bool edit_pool_resist_blocked_on_eq(int location) {
+	return location == APPLY_IMMUNE || location == APPLY_M_IMMUNE;
+}
+
 /** Snapshot tag: "hit=20/0 ... vr=0/0 sf=0/0" (edit/over). */
 std::string edit_pool_format_snapshot(const struct char_edit_pool_data& pool,
 									  sh_int edit_sf = 0, sh_int over_sf = 0);

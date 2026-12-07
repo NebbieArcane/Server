@@ -34,6 +34,7 @@
       <column name="stats_before" type="TEXT" null="false"/>
       <column name="stats_after" type="TEXT" null="true"/>
       <column name="level_hp" type="TEXT" null="true"/>
+      <column name="resist_before" type="TEXT" null="true"/>
       <column name="pg_restored_at" type="DATETIME" null="true"/>
       <column name="pg_restored_by" type="varchar(32)" null="true"/>
       <primary-key auto="true">

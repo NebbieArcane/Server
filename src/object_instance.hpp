@@ -251,6 +251,13 @@ bool object_instance_broker_transfer_mark_done(unsigned long long inst_b,
 unsigned object_instance_broker_reconcile(const char* actor_name = nullptr,
 										  bool notify_player = true);
 
+/**
+ * Rimborso pieno dei trasferimenti broker di resistenze (location 26/28, no
+ * susc) all'actor che ha pagato payment_xp. apply=false: simulazione.
+ * Idempotente: un evento broker_refund (note=xfer_id) per transfer.
+ */
+void object_instance_broker_resist_refund(char_data* ch, bool apply);
+
 /** Riepilogo per conferma delete (false se id assente o gia' deleted). */
 bool object_instance_send_summary(char_data* ch, unsigned long long instance_id);
 
@@ -379,6 +386,7 @@ inline bool object_instance_broker_transfer_mark_done(unsigned long long, const 
 inline unsigned object_instance_broker_reconcile(const char* = nullptr, bool = true) {
 	return 0;
 }
+inline void object_instance_broker_resist_refund(char_data*, bool) {}
 inline bool object_instance_send_summary(char_data*, unsigned long long) {
 	return false;
 }
