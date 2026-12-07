@@ -1144,12 +1144,17 @@ int edit_pool_resist_slot(unsigned bit) {
 }
 
 bool edit_pool_resist_on_sale(const EditPoolResistType& rt) {
-	return edit_listino_is_pc_code(std::string(rt.code).c_str());
+	return edit_pool_resist_editable(rt) && edit_listino_is_pc_code(std::string(rt.code).c_str());
 }
 
-int edit_pool_field_cap(EditPoolField field) noexcept {
+int edit_pool_field_cap(EditPoolField field) {
 	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
-		return edit_listino_cap_pc(std::string(rt->code).c_str());
+		/* Il listino puo' solo abbassare il cap del motore (50, 100 drain/poison/charm). */
+		if(!edit_pool_resist_editable(*rt)) {
+			return 0;
+		}
+		const int listino_cap = edit_listino_cap_pc(std::string(rt->code).c_str());
+		return std::clamp(listino_cap, 0, edit_pool_resist_pc_cap(rt->bit));
 	}
 	switch(field) {
 	case EditPoolField::Hp:
@@ -1187,7 +1192,16 @@ bool edit_pool_add_delta(struct char_data* ch, EditPoolField field, int delta) {
 		return false;
 	}
 	if(delta > 0) {
-		credit_one(refs.edit, refs.over, delta, edit_pool_field_cap(field));
+		if(edit_pool_resist_type(field) != nullptr) {
+			/* Resistenze: niente over, l'eccedenza oltre il cap si perde. */
+			const int cap = edit_pool_field_cap(field);
+			const int cur = static_cast<int>(*refs.edit);
+			if(cur < cap) {
+				*refs.edit = static_cast<sh_int>(std::min(cap, cur + delta));
+			}
+		} else {
+			credit_one(refs.edit, refs.over, delta, edit_pool_field_cap(field));
+		}
 	}
 	else if(delta < 0) {
 		debit_one(refs.edit, refs.over, -delta);
@@ -1284,6 +1298,7 @@ bool edit_pool_persist_resistance(struct char_data* ch, unsigned bit) {
 		db->execute(ups.str().c_str());
 		db->execute(del.str().c_str());
 		t.commit();
+		resist_edit_mark_persisted(GET_NAME(ch), slot, edit, over);
 		return true;
 	}
 	catch(const odb::exception& e) {

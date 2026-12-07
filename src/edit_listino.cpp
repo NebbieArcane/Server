@@ -654,7 +654,9 @@ void mark_known_codes_supported_db() {
 		return;
 	}
 	try {
+		odb::transaction t(db->begin());
 		const unsigned long long n = db->execute(sql.str().c_str());
+		t.commit();
 		if(n > 0) {
 			mudlog(LOG_CHECK,
 				   "edit_listino: mud_supported=1 su %llu righe gia' in DB "
@@ -1186,6 +1188,9 @@ void send_wiz_help(char_data* ch) {
 		"  $c0015configure editpool$c0007\n\r"
 		"  $c0015configure editpool set <chiave> <valore>$c0007\n\r"
 		"  $c0015configure editpool reload$c0007\n\r"
+		"  $c0015configure editpool on|off <codice> [pg|eq]$c0007\n\r"
+		"    senza pg/eq accende/spegne la riga (enabled); pg = on_pc (vendita sul PG),\n\r"
+		"    eq = on_obj (vendita su oggetto). Salva e ricarica il listino.\n\r"
 		"  $c0015configure editpool reset$c0007\n\r"
 		"Campi PG: hit (alias hp), mana, move, hit_regen, mana_regen, move_regen, "
 		"spellfail,\n\r"
@@ -1536,6 +1541,70 @@ void edit_listino_wiz(struct char_data* ch, const char* arg) {
 			"edit_listino: campi PG e regole riportati ai default e salvati.\n\r",
 			ch);
 		mudlog(LOG_CHECK, "edit_listino: %s reset", GET_NAME(ch));
+		return;
+	}
+	if(first == "on" || first == "off") {
+		/* on|off <codice> [pg|eq]: enabled, on_pc o on_obj. Agisce anche
+		 * sulle righe on_pc=0 (a differenza di set <campo>_enabled). */
+		std::string_view tail = rest;
+		auto next_tok = [&tail]() {
+			while(!tail.empty() && std::isspace(static_cast<unsigned char>(tail.front()))) {
+				tail.remove_prefix(1);
+			}
+			std::size_t i = 0;
+			while(i < tail.size() && !std::isspace(static_cast<unsigned char>(tail[i]))) {
+				++i;
+			}
+			std::string tok = ascii_lower(tail.substr(0, i));
+			tail = tail.substr(i);
+			return tok;
+		};
+		const std::string code = next_tok();
+		const std::string target = next_tok();
+		if(code.empty() || !next_tok().empty() ||
+		   (!target.empty() && target != "pg" && target != "eq")) {
+			send_to_char("Uso: configure editpool on|off <codice> [pg|eq]\n\r", ch);
+			return;
+		}
+		auto* e = const_cast<EditListinoEntry*>(find_code(code.c_str()));
+		if(e == nullptr) {
+			send_to_char("Riga listino non trovata.\n\r", ch);
+			return;
+		}
+		const int v = first == "on" ? 1 : 0;
+		std::string what;
+		if(target == "pg") {
+			e->on_pc = v;
+			what = "on_pc";
+		} else if(target == "eq") {
+			e->on_obj = v;
+			what = "on_obj";
+		} else {
+			e->enabled = v;
+			what = "enabled";
+		}
+#if USE_MYSQL
+		if(!persist_entry(*e)) {
+			send_to_char("Aggiornato in memoria, ma salvataggio MySQL fallito.\n\r", ch);
+			mudlog(LOG_SYSERR, "edit_listino: %s %s %s %s persist failed", GET_NAME(ch),
+				   first.c_str(), e->code.c_str(), what.c_str());
+			return;
+		}
+#endif
+		const std::string saved_code = e->code;
+		edit_listino_reload();
+		const EditListinoEntry* r = find_code(saved_code.c_str());
+		std::ostringstream os;
+		os << "edit_listino: " << saved_code << ' ' << what << '=' << v
+		   << " salvato e listino ricaricato.";
+		if(r != nullptr) {
+			os << " Ora: enabled=" << r->enabled << " on_pc=" << r->on_pc
+			   << " on_obj=" << r->on_obj << '.';
+		}
+		os << "\n\r";
+		send_to_char(os.str().c_str(), ch);
+		mudlog(LOG_CHECK, "edit_listino: %s %s %s %s=%d (reloaded)", GET_NAME(ch),
+			   first.c_str(), saved_code.c_str(), what.c_str(), v);
 		return;
 	}
 	if(first != "set") {

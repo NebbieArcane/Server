@@ -327,6 +327,19 @@ void remember_resist_edit(const char* name, std::size_t maxlen, const ResistEdit
 	return it == g_resist_edit_by_name.end() ? ResistEditSnap{} : it->second;
 }
 
+/* Ultimo stato edit/over di character_resistance noto al MUD (letto al load o
+ * scritto dal save/commit), per nome PG minuscolo. Assente se la lettura al
+ * load e' fallita: il save allora non tocca le resistenze. */
+std::unordered_map<std::string, ResistEditSnap> g_resist_edit_persisted;
+
+[[nodiscard]] std::string resist_persist_key(std::string_view name) {
+	std::string key(name);
+	for(char& c : key) {
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	}
+	return key;
+}
+
 constexpr std::size_t kBodyBatch = 200;
 
 struct BodyDeltaCount {
@@ -1125,6 +1138,18 @@ BodyDigests db_write_character_snapshot_cached_tx(DB* db, const std::string& too
 
 void body_digest_invalidate(const std::string& name) {
 	body_digest_cache().erase(body_digest_key(name));
+}
+
+void resist_edit_mark_persisted(const char* name, int slot, int edit, int over) {
+	if(name == nullptr || *name == '\0' || slot < 0 || slot >= kMaxResistTypes) {
+		return;
+	}
+	const auto it = g_resist_edit_persisted.find(resist_persist_key(name));
+	if(it == g_resist_edit_persisted.end()) {
+		return; /* load fallito: resta senza snapshot, il save continua a non scrivere */
+	}
+	it->second.edit[static_cast<std::size_t>(slot)] = static_cast<sh_int>(edit);
+	it->second.over[static_cast<std::size_t>(slot)] = static_cast<sh_int>(over);
 }
 
 void body_digest_invalidate_all() {
@@ -2334,6 +2359,60 @@ bool save_character_rent_incremental(struct char_data* ch, const struct obj_file
 
 #if USE_MYSQL
 namespace {
+/* Resistenze editpool nel save normale (stessa transazione del body): scrive
+ * solo gli slot cambiati rispetto a g_resist_edit_persisted. Non tocca la
+ * colonna value (legacy/portale); riga cancellata solo se value, edit e over
+ * sono tutti 0. pc e' gia' il PG reale (save_char_resolve_pc: se polato
+ * e' desc->original). Ritorna lo snapshot da ricordare DOPO il commit;
+ * nullopt se il load delle resistenze era fallito (niente scrittura). */
+[[nodiscard]] std::optional<ResistEditSnap>
+sync_resistance_incremental(DB* db, const std::string& toon_id, const struct char_data* pc) {
+	const auto it = g_resist_edit_persisted.find(resist_persist_key(GET_NAME(pc)));
+	if(it == g_resist_edit_persisted.end()) {
+		return std::nullopt;
+	}
+	const ResistEditSnap& last = it->second;
+	ResistEditSnap now;
+	now.edit = pc->edit_resistance;
+	now.over = pc->overedit_resistance;
+	int upserted = 0;
+	int cleared = 0;
+	for(std::size_t slot = 0; slot < now.edit.size(); ++slot) {
+		if(now.edit[slot] == last.edit[slot] && now.over[slot] == last.over[slot]) {
+			continue;
+		}
+		const unsigned bit = 1u << slot;
+		const int edit = now.edit[slot];
+		const int over = now.over[slot];
+		if(edit == 0 && over == 0) {
+			std::ostringstream upd;
+			upd << "UPDATE character_resistance SET edit_value=0, overedit_value=0 "
+				   "WHERE toon_id=" << toon_id << " AND damage_type=" << bit;
+			db->execute(upd.str().c_str());
+			std::ostringstream del;
+			del << "DELETE FROM character_resistance WHERE toon_id=" << toon_id
+				<< " AND damage_type=" << bit
+				<< " AND value=0 AND edit_value=0 AND overedit_value=0";
+			db->execute(del.str().c_str());
+			++cleared;
+		} else {
+			std::ostringstream ups;
+			ups << "INSERT INTO character_resistance "
+				   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
+				<< toon_id << ',' << bit << ",0," << edit << ',' << over
+				<< ") ON DUPLICATE KEY UPDATE edit_value=" << edit
+				<< ", overedit_value=" << over;
+			db->execute(ups.str().c_str());
+			++upserted;
+		}
+	}
+	if(upserted != 0 || cleared != 0) {
+		mudlog(LOG_SAVE, "sync_resistance_incremental: %s toon_id %s ups=%d cleared=%d",
+			   GET_NAME(pc), toon_id.c_str(), upserted, cleared);
+	}
+	return now;
+}
+
 /* pg: riga toon gia' letta dal chiamante (save_char), o vuoto per leggerla qui. */
 bool save_character_to_db_impl(struct char_data* ch, const struct char_file_u* st,
 							   const struct obj_file_u* rent, unsigned save_flags,
@@ -2382,6 +2461,7 @@ bool save_character_to_db_impl(struct char_data* ch, const struct char_file_u* s
 		t.tracer(logTracer);
 		const std::string toon_id = std::to_string(pg->id);
 		std::optional<BodyDigests> committed_digests;
+		std::optional<ResistEditSnap> committed_resist;
 		auto& marked_toons = marked_migrated_toons();
 		bool marked_now = false;
 
@@ -2390,6 +2470,7 @@ bool save_character_to_db_impl(struct char_data* ch, const struct char_file_u* s
 			const auto cached = cache.find(digest_key);
 			committed_digests = db_write_character_snapshot_cached_tx(
 				db, toon_id, *st, cached != cache.end() ? &cached->second : nullptr);
+			committed_resist = sync_resistance_incremental(db, toon_id, pc);
 			/* gia' marcato da questo processo: niente UPDATE toon a ogni save */
 			if(marked_toons.count(pg->id) == 0) {
 				toon_mark_migrated_tx(db, pg->id, CHARACTER_MIGRATION_SCHEMA_VERSION);
@@ -2415,6 +2496,9 @@ bool save_character_to_db_impl(struct char_data* ch, const struct char_file_u* s
 		}
 		if(committed_digests) {
 			body_digest_cache()[digest_key] = *committed_digests;
+		}
+		if(committed_resist) {
+			g_resist_edit_persisted[resist_persist_key(GET_NAME(pc))] = *committed_resist;
 		}
 		if(want_body) {
 			pc->body_save_pending_since = 0; /* body salvato: niente piu' in sospeso */
@@ -6150,6 +6234,8 @@ int load_char(const char* name, struct char_file_u* char_element) {
 		remember_spellfail(char_element->name, sizeof(char_element->name), 0, 0);
 		remember_resist_edit(char_element->name, sizeof(char_element->name),
 							 ResistEditSnap{});
+		g_resist_edit_persisted.erase(resist_persist_key(std::string_view(
+			char_element->name, strnlen(char_element->name, sizeof(char_element->name)))));
 		return TRUE;
 	}
 	else {
@@ -6335,8 +6421,12 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 			}
 			mysql_free_result(res);
 			res = nullptr;
+			g_resist_edit_persisted[resist_persist_key(pg->name)] = rs;
 		}
 		else {
+			/* Lettura fallita: nessuno snapshot "DB", cosi' il save non
+			 * scambia lo zero in memoria per una cancellazione. */
+			g_resist_edit_persisted.erase(resist_persist_key(pg->name));
 			mudlog(LOG_SYSERR, "load_char_mysql: character_resistance edit read failed for %s",
 				   pg->name.c_str());
 		}

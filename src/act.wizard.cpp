@@ -8967,7 +8967,8 @@ void send_editpool_usage(struct char_data* ch) {
 	   << "  editpool ok                          (solo se edit gratis, liv>=53)\n\r"
 	   << "  editpool no\n\r"
 	   << "Campi: hp mana move hpregen manaregen moveregen spellfail\n\r"
-	   << "       res_<tipo> (o solo <tipo>): resistenza -100..+100\n\r"
+	   << "       res_<tipo> (o solo <tipo>): resistenza, cap 50 (100 drain/poison/charm),"
+	      " niente over\n\r"
 	   << "Cap listino: hp " << edit_listino_cap_pc("hit")
 	   << ", mana " << edit_listino_cap_pc("mana")
 	   << ", move " << edit_listino_cap_pc("move")
@@ -8984,7 +8985,8 @@ void send_editpool_usage(struct char_data* ch) {
 		}
 		any_res = true;
 		os << ' ' << rt.token << ' '
-		   << edit_listino_cap_pc(std::string(rt.code).c_str());
+		   << std::clamp(edit_listino_cap_pc(std::string(rt.code).c_str()), 0,
+						 edit_pool_resist_pc_cap(rt.bit));
 	}
 	if(!any_res) {
 		os << " nessuna (righe resist_* spente nel listino)";
@@ -9026,35 +9028,45 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 		GET_MOVE(vict) % move_limit(vict);
 	send_to_char(fmt.str().c_str(), ch);
 
-	/* Resistenze: tutte quelle in vendita o gia' comprate. */
+	/* Resistenze: sempre tutti i tipi, raggruppati come nello score
+	 * (fisiche / magiche / altro). Niente over: sempre 0/0. */
+	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+	constexpr unsigned long kResistMagic =
+		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_POISON |
+		IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
 	std::ostringstream res;
-	for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
-		const EditPoolResistType& rt = kEditPoolResistTypes[i];
-		const EditPoolField f = edit_pool_resist_field(i);
-		const int edit = edit_pool_active_ref(*vict, f);
-		const int over = edit_pool_over_ref(*vict, f);
-		const bool on_sale = edit_pool_resist_on_sale(rt);
-		if(!on_sale && edit == 0 && over == 0) {
-			continue;
+	res << "$c0005Resistenze editpool:\n\r";
+	const auto send_group = [&](const char* label, unsigned long mask, bool other) {
+		res << "$c0005 " << label << ":\n\r";
+		for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
+			const EditPoolResistType& rt = kEditPoolResistTypes[i];
+			if(!edit_pool_resist_editable(rt)) {
+				continue; /* plus1..4 binari, sleep/nonmag: non editabili */
+			}
+			const bool in_mask = (rt.bit & mask) != 0u;
+			if(other ? (rt.bit & (kResistPhysical | kResistMagic)) != 0u : !in_mask) {
+				continue;
+			}
+			const EditPoolField f = edit_pool_resist_field(i);
+			const int edit = edit_pool_active_ref(*vict, f);
+			const int over = edit_pool_over_ref(*vict, f);
+			boost::format row(
+				"  %-12s[$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005"
+				" effettiva $c0014%d$c0005");
+			row % rt.field % edit % edit_pool_field_cap(f) % over % 0 %
+				GetEffectiveResistance(vict, rt.bit);
+			res << row.str();
+			if(!edit_pool_resist_on_sale(rt)) {
+				res << " $c0009(non in vendita)$c0005";
+			}
+			res << "\n\r";
 		}
-		const std::string pad(rt.field.size() < 13 ? 13 - rt.field.size() : 1, ' ');
-		res << "  " << rt.field << pad << "[$c0014" << edit << "$c0005/$c0015"
-			<< edit_pool_field_cap(f) << "$c0005]";
-		if(over != 0) {
-			res << " $c0011over " << over << "$c0005";
-		}
-		res << " effettiva $c0014" << GetEffectiveResistance(vict, rt.bit)
-			<< "$c0005";
-		if(!on_sale) {
-			res << " $c0009(non in vendita)$c0005";
-		}
-		res << "\n\r";
-	}
-	if(!res.str().empty()) {
-		send_to_char(("$c0005Resistenze editpool:\n\r" + res.str() +
-					  "$c0007").c_str(),
-					 ch);
-	}
+	};
+	send_group("Fisiche", kResistPhysical, false);
+	send_group("Magiche", kResistMagic, false);
+	send_group("Altro", 0UL, true);
+	res << "$c0007";
+	send_to_char(res.str().c_str(), ch);
 }
 
 /**
@@ -9575,6 +9587,12 @@ ACTION_FUNC(do_editpool) {
 		return;
 	}
 	if(const EditPoolResistType* rt = edit_pool_resist_type(*field)) {
+		if(!edit_pool_resist_editable(*rt)) {
+			boost::format ne("La resistenza %s non e' editabile sul personaggio.\n\r");
+			ne % rt->token;
+			send_to_char(ne.str().c_str(), ch);
+			return;
+		}
 		/* Listino spento: il costo sarebbe 0, quindi niente vendita. */
 		if(!edit_pool_resist_on_sale(*rt)) {
 			boost::format off(
@@ -9604,6 +9622,15 @@ ACTION_FUNC(do_editpool) {
 	}
 	if(requested == 0) {
 		send_to_char("Il valore deve essere diverso da 0.\n\r", ch);
+		return;
+	}
+	if(const EditPoolResistType* rt = edit_pool_resist_type(*field);
+	   rt != nullptr && on_over && requested > 0) {
+		boost::format no_over(
+			"Le resistenze non hanno over (over 0/0). Usa: editpool <nome> %s <n> "
+			"(cap %d).\n\r");
+		no_over % rt->field % edit_pool_field_cap(*field);
+		send_to_char(no_over.str().c_str(), ch);
 		return;
 	}
 

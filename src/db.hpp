@@ -459,6 +459,9 @@ void save_linkdead_players();
 void body_digest_invalidate(const std::string& name);
 /** Dimentica i digest body di tutti (scritture di cui non si conosce il PG). */
 void body_digest_invalidate_all();
+/** Commit editpool di una resistenza gia' scritta su character_resistance:
+ *  aggiorna lo snapshot del save incrementale (niente riscrittura al save). */
+void resist_edit_mark_persisted(const char* name, int slot, int edit, int over);
 /* void save_char(struct char_data *ch, sh_int load_room); */
 int compare(struct player_index_element* arg1, struct player_index_element
 			*arg2);

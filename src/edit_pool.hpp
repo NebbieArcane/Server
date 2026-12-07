@@ -137,6 +137,21 @@ inline constexpr std::array<EditPoolResistType, 21> kEditPoolResistTypes {{
 
 inline constexpr int kEditPoolResistFieldBase = 100;
 
+/** Cap edit resistenza sul PG: 100 per drain/poison/charm, 50 per gli altri.
+ *  Le resistenze non hanno over (cap over 0). */
+[[nodiscard]] inline constexpr int edit_pool_resist_pc_cap(unsigned bit) {
+	return (bit & (IMM_DRAIN | IMM_POISON | IMM_CHARM)) != 0u ? 100 : 50;
+}
+
+/** Tipi non editabili sul PG: plus1..4 sono binari (0 o 100), sleep e nonmag
+ *  non sono in vendita. Esclusi da editpool (show, acquisto, cap 0). */
+inline constexpr unsigned long kEditPoolResistNotEditable =
+	IMM_SLEEP | IMM_NONMAG | IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4;
+
+[[nodiscard]] inline constexpr bool edit_pool_resist_editable(const EditPoolResistType& rt) {
+	return (rt.bit & kEditPoolResistNotEditable) == 0u;
+}
+
 /** Campo editpool del tipo kEditPoolResistTypes[type_idx]. */
 [[nodiscard]] EditPoolField edit_pool_resist_field(std::size_t type_idx);
 
@@ -149,7 +164,7 @@ inline constexpr int kEditPoolResistFieldBase = 100;
 /** true se il tipo e' in vendita sul PG (riga listino on_pc + enabled). */
 [[nodiscard]] bool edit_pool_resist_on_sale(const EditPoolResistType& rt);
 
-[[nodiscard]] int edit_pool_field_cap(EditPoolField field) noexcept;
+[[nodiscard]] int edit_pool_field_cap(EditPoolField field);
 
 /**
  * Costo listino edit pool (xp, rune) per units unita' di field, come
