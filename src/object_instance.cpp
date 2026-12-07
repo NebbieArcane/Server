@@ -2920,10 +2920,6 @@ constexpr int kListinoPerPieceArmor = -40;
 constexpr int kListinoPerPieceStat = 3;
 constexpr int kListinoMaxHitroll = kListinoPerPieceHr * kListinoMaxPieces;
 
-constexpr unsigned long kListinoResiBits =
-	IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_BLUNT | IMM_PIERCE |
-	IMM_SLASH | IMM_ACID | IMM_POISON | IMM_DRAIN | IMM_HOLD;
-constexpr unsigned long kListinoImmuneBits = IMM_DRAIN | IMM_CHARM | IMM_POISON;
 constexpr unsigned long kListinoSpellBits =
 	AFF_TELEPATHY | AFF_GLOBE_DARKNESS | AFF_WATERBREATH | AFF_TRUE_SIGHT |
 	AFF_INVISIBLE | AFF_SENSE_LIFE | AFF_SCRYING | AFF_PROTECT_FROM_EVIL |
@@ -3060,8 +3056,6 @@ struct EditTotalsData {
 	std::map<short, long long> numeric_totals;
 	std::map<short, unsigned long> bit_added;
 	std::map<short, unsigned long> bit_removed;
-	unsigned long resi_present{0}; /* OR attuale APPLY_IMMUNE sui pezzi */
-	unsigned long imm_present{0};  /* OR attuale APPLY_M_IMMUNE sui pezzi */
 	unsigned long spell_present{0}; /* OR attuale APPLY_SPELL sui pezzi */
 	unsigned long aff2_present{0}; /* OR attuale APPLY_AFF2 sui pezzi */
 	std::vector<std::string> piece_warn;
@@ -3260,8 +3254,6 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 			if(!load_instance_affects(h, inst.id, edited)) {
 				continue;
 			}
-			data.resi_present |= affect_bits(edited, APPLY_IMMUNE);
-			data.imm_present |= affect_bits(edited, APPLY_M_IMMUNE);
 			data.spell_present |= affect_bits(edited, APPLY_SPELL);
 			data.aff2_present |= affect_bits(edited, APPLY_AFF2);
 			const bool use_create =
@@ -3397,28 +3389,10 @@ void append_listino_spells(std::ostringstream& out, unsigned long spl,
 	}
 }
 
-void append_resi_imm_spell_lines(std::ostringstream& out, const EditTotalsData& data) {
-	const unsigned long resi_edit = map_bits(data.bit_added, APPLY_IMMUNE);
-	const unsigned long imm_edit = map_bits(data.bit_added, APPLY_M_IMMUNE);
+void append_spell_edit_lines(std::ostringstream& out, const EditTotalsData& data) {
 	const unsigned long spl_edit = map_bits(data.bit_added, APPLY_SPELL);
 	const unsigned long sp2_edit = map_bits(data.bit_added, APPLY_AFF2);
-	out << "$c0014Resi totali:$c0007 ";
-	append_bit_names_filtered(out, data.resi_present, immunity_names, kListinoResiBits,
-							  "$c0010");
-	out << " | $c0014mancano:$c0007 ";
-	append_bit_names_filtered(out, kListinoResiBits & ~data.resi_present, immunity_names,
-							  kListinoResiBits, "$c0009");
-	out << "$c0007\n\r$c0014Resi da edit:$c0007 ";
-	append_bit_names_filtered(out, resi_edit, immunity_names, kListinoResiBits, "$c0010");
-	out << "$c0007\n\r$c0014Imm totali:$c0007 ";
-	append_bit_names_filtered(out, data.imm_present, immunity_names, kListinoImmuneBits,
-							  "$c0010");
-	out << " | $c0014mancano:$c0007 ";
-	append_bit_names_filtered(out, kListinoImmuneBits & ~data.imm_present, immunity_names,
-							  kListinoImmuneBits, "$c0009");
-	out << "$c0007\n\r$c0014Imm da edit:$c0007 ";
-	append_bit_names_filtered(out, imm_edit, immunity_names, kListinoImmuneBits, "$c0010");
-	out << "$c0007\n\r$c0014Spell totali:$c0007 ";
+	out << "$c0014Spell totali:$c0007 ";
 	append_listino_spells(out, data.spell_present, data.aff2_present, "$c0010");
 	out << " | $c0014mancano:$c0007 ";
 	append_listino_spells(out, kListinoSpellBits & ~data.spell_present,
@@ -3428,36 +3402,76 @@ void append_resi_imm_spell_lines(std::ostringstream& out, const EditTotalsData& 
 	out << "$c0007\n\r";
 }
 
-/** Riga resistenze comprate sul PG (editpool); niente se sono tutte a 0. */
-void append_resist_edit_line(std::ostringstream& out, const EditTotalsData& data,
-							 std::string_view title) {
-	std::ostringstream line;
-	bool any = false;
-	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
-		const int slot = edit_pool_resist_slot(rt.bit);
-		if(slot < 0) {
+/** Resistenze editpool: Fisiche / Magiche / Altro (solo tipi != 0). */
+void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& data,
+							   std::string_view title, std::string_view group_indent) {
+	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+	constexpr unsigned long kResistMagic =
+		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_POISON |
+		IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
+
+	struct Group {
+		const char* label;
+		unsigned long mask;
+		bool other;
+	};
+	const Group groups[] = {
+		{"Fisiche", kResistPhysical, false},
+		{"Magiche", kResistMagic, false},
+		{"Altro", 0UL, true},
+	};
+
+	std::ostringstream body;
+	bool any_group = false;
+	for(const Group& g : groups) {
+		std::ostringstream line;
+		bool any = false;
+		for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+			if(!edit_pool_resist_editable(rt)) {
+				continue;
+			}
+			const bool in_phys_magic =
+				(rt.bit & (kResistPhysical | kResistMagic)) != 0u;
+			if(g.other) {
+				if(in_phys_magic) {
+					continue;
+				}
+			}
+			else if((rt.bit & g.mask) == 0u) {
+				continue;
+			}
+			const int slot = edit_pool_resist_slot(rt.bit);
+			if(slot < 0) {
+				continue;
+			}
+			const auto idx = static_cast<std::size_t>(slot);
+			const int edit = data.edit_resist[idx];
+			const int over = data.overedit_resist[idx];
+			if(edit == 0 && over == 0) {
+				continue;
+			}
+			if(any) {
+				line << "  ";
+			}
+			any = true;
+			const int cap = edit_listino_cap_pc(std::string(rt.code).c_str());
+			line << "$c0014" << rt.label << "$c0007 " << ratio_color(edit, cap) << edit
+				 << '/' << cap << "$c0007";
+			if(over != 0) {
+				line << " $c0009over+" << over << "$c0007";
+			}
+		}
+		if(!any) {
 			continue;
 		}
-		const auto idx = static_cast<std::size_t>(slot);
-		const int edit = data.edit_resist[idx];
-		const int over = data.overedit_resist[idx];
-		if(edit == 0 && over == 0) {
-			continue;
-		}
-		if(any) {
-			line << "  ";
-		}
-		any = true;
-		const int cap = edit_listino_cap_pc(std::string(rt.code).c_str());
-		line << "$c0014" << rt.label << "$c0007 " << ratio_color(edit, cap) << edit
-			 << '/' << cap << "$c0007";
-		if(over != 0) {
-			line << " $c0009over+" << over << "$c0007";
-		}
+		any_group = true;
+		body << group_indent << "$c0014" << g.label << ":$c0007 " << line.str()
+			 << "$c0007\n\r";
 	}
-	if(any) {
-		out << title << line.str() << "$c0007\n\r";
+	if(!any_group) {
+		return;
 	}
+	out << title << "\n\r" << body.str();
 }
 
 std::string format_edit_totals_staff(const EditTotalsData& data) {
@@ -3513,16 +3527,17 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 		ov("SF", data.overedit_spellfail);
 		out << "$c0007\n\r";
 	}
-	append_resist_edit_line(out, data, "$c0014Resi PG:$c0007 ");
+	append_resist_edit_groups(out, data, "$c0014Resistenze PG:$c0007", "  ");
 
 	out << "$c0014Cap:$c0007 ";
 	append_ratio(out, "DAM+SP", tot_dam_sp, kListinoMaxDamSp);
 	out << " $c0008(d" << tot_dam << "+sp" << tot_sp << ")$c0007 ";
 	append_ratio(out, "HR", tot_hr, kListinoMaxHitroll);
-	out << " $c0014SF$c0007 " << tot_sf << " $c0014AC$c0007 " << tot_ac << "$c0007\n\r";
+	out << " $c0014AC$c0007 " << tot_ac << "$c0007\n\r";
+	(void)tot_sf;
 
 	append_stats_line(out, data);
-	append_resi_imm_spell_lines(out, data);
+	append_spell_edit_lines(out, data);
 
 	(void)data.bit_removed;
 	if(!data.piece_warn.empty()) {
@@ -3601,7 +3616,7 @@ std::string format_edit_totals_player(const EditTotalsData& data) {
 			<< "$c0007";
 	}
 	out << "\n\r";
-	append_resist_edit_line(out, data, "  $c0015Resistenze:$c0007 ");
+	append_resist_edit_groups(out, data, "  $c0015Resistenze:$c0007", "    ");
 	out << "\n\r";
 
 	out << "$c0015Hai editato sull'equipaggiamento:$c0007\n\r";
@@ -3620,7 +3635,7 @@ std::string format_edit_totals_player(const EditTotalsData& data) {
 		<< tot_hr << '/' << kListinoMaxHitroll << "$c0007\n\r\n\r";
 
 	append_stats_line(out, data);
-	append_resi_imm_spell_lines(out, data);
+	append_spell_edit_lines(out, data);
 	return out.str();
 }
 
