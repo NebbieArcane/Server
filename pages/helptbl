@@ -1718,7 +1718,7 @@ Opzioni (per tutti i giocatori):
 		Mostra il valore esatto dei danni dei tuoi colpi.
   $c0013realname$c0007	<nome>
 		Nome reale per WHOIS (puo' contenere spazi). Senza valore lo cancella.
-  $c0013show$c0007		new old
+  $c0013show$c0007		new/old
 		Solo principi: in ATTRIBUTE mostra anche i valori numerici
 		(bonus e resistenze). Gli immortali hanno sempre la forma new.
   $c0013warnings$c0007	on/off

@@ -3677,10 +3677,11 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 	}
 	/*
 	 * Eccezioni attaccante per PreProcDam (monk bypass / barb tetto resi).
-	 * Non usare HasClass sugli NPC: torna quasi sempre TRUE ("tutte le classi").
-	 * PC/poly: HasClass. NPC: solo ACT_MONK / ACT_BARBARIAN.
+	 * Solo danno fisico (IsPhysicalCombatDamage): spell/breath/magia usano
+	 * resistenze normali. Non usare HasClass sugli NPC: torna quasi sempre
+	 * TRUE ("tutte le classi"). PC/poly: HasClass. NPC: ACT_MONK / ACT_BARBARIAN.
 	 */
-	WEARING_N(ch,dummy,result);
+	WEARING_N(ch, dummy, result);
 	const unsigned carried =
 		static_cast<unsigned>(IS_CARRYING_N(ch)) + static_cast<unsigned>(result);
 	const bool unarmed_monk_load =
@@ -3690,17 +3691,17 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 		  (ch->equipment[HOLD]->obj_flags.type_flag == ITEM_WEAPON)) &&
 		(carried < static_cast<unsigned>(MONK_MAX_RENT) + 5u);
 	const bool att_is_pc = IS_PC(ch); /* include ACT_POLYSELF */
-	const bool att_monk = att_is_pc
-		? HasClass(ch, CLASS_MONK)
-		: IS_SET(ch->specials.act, ACT_MONK);
-	const bool att_barb = att_is_pc
-		? HasClass(ch, CLASS_BARBARIAN)
-		: IS_SET(ch->specials.act, ACT_BARBARIAN);
-	if(att_monk && unarmed_monk_load) {
-		classe = CLASS_MONK;
-	}
-	if(att_barb) {
-		classe = CLASS_BARBARIAN; /* priorita' su monk se entrambi */
+	const bool att_monk = att_is_pc ? HasClass(ch, CLASS_MONK)
+									: IS_SET(ch->specials.act, ACT_MONK);
+	const bool att_barb = att_is_pc ? HasClass(ch, CLASS_BARBARIAN)
+									: IS_SET(ch->specials.act, ACT_BARBARIAN);
+	if(IsPhysicalCombatDamage(type)) {
+		if(att_monk && unarmed_monk_load) {
+			classe = CLASS_MONK;
+		}
+		if(att_barb) {
+			classe = CLASS_BARBARIAN; /* priorita' su monk se entrambi */
+		}
 	}
 	dam = PreProcDam(v, type, dam, classe);
 

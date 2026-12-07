@@ -40,41 +40,37 @@
 #include "maximums.hpp"
 namespace Alarmud {
 
+CombatDamageKind ClassifyCombatDamage(int attack_type) noexcept {
+	if(attack_type >= FIRST_BREATH_WEAPON && attack_type <= LAST_BREATH_WEAPON) {
+		return CombatDamageKind::SpellOrBreath;
+	}
+	if(attack_type >= TYPE_HIT && attack_type <= TYPE_RANGE_WEAPON) {
+		return CombatDamageKind::Physical;
+	}
+	if(attack_type > 0 && attack_type < TYPE_HIT) {
+		/* Spell id: magia vs skill fisiche (kick/bash/… via IsMagicSpell). */
+		return IsMagicSpell(attack_type) ? CombatDamageKind::SpellOrBreath
+										 : CombatDamageKind::Physical;
+	}
+	return CombatDamageKind::Other;
+}
+
 namespace {
 
 [[nodiscard]] bool is_shield_spell(int spell_type) {
 	return spell_type == SPELL_MANASHIELD || spell_type == SPELL_MIND_OVER_MATTER;
 }
 
-enum class AbsDmgKind {
-	SpellBreath,
-	Melee,
-	Other
-};
-
-[[nodiscard]] AbsDmgKind classify_absorption_damage(int attack_type) {
-	if(attack_type >= FIRST_BREATH_WEAPON && attack_type <= LAST_BREATH_WEAPON) {
-		return AbsDmgKind::SpellBreath;
-	}
-	if(attack_type >= TYPE_HIT && attack_type <= TYPE_RANGE_WEAPON) {
-		return AbsDmgKind::Melee;
-	}
-	if(attack_type > 0 && attack_type < TYPE_HIT) {
-		/* Spell list numbers: magic spells vs physical skills (kick/bash-like). */
-		return IsMagicSpell(attack_type) ? AbsDmgKind::SpellBreath : AbsDmgKind::Melee;
-	}
-	return AbsDmgKind::Other;
-}
-
 /** Percent of incoming dam that may be absorbed (efficace = dam * pct / 100). */
-[[nodiscard]] int absorption_efficiency_pct(int shield_spell, AbsDmgKind kind) {
+[[nodiscard]] int absorption_efficiency_pct(int shield_spell,
+											CombatDamageKind kind) {
 	const bool mind = (shield_spell == SPELL_MIND_OVER_MATTER);
 	switch(kind) {
-	case AbsDmgKind::SpellBreath:
+	case CombatDamageKind::SpellOrBreath:
 		return mind ? 80 : 100;
-	case AbsDmgKind::Melee:
+	case CombatDamageKind::Physical:
 		return mind ? 100 : 80;
-	case AbsDmgKind::Other:
+	case CombatDamageKind::Other:
 	default:
 		return 80;
 	}
@@ -207,7 +203,7 @@ int AbsorbAbsorptionShieldDamage(struct char_data* victim, int dam, int attack_t
 	}
 
 	const int spell_type = af->type;
-	const AbsDmgKind kind = classify_absorption_damage(attack_type);
+	const CombatDamageKind kind = ClassifyCombatDamage(attack_type);
 	const int pct = absorption_efficiency_pct(spell_type, kind);
 	const int efficace = (dam * pct) / 100;
 	const int absorbed = std::min(efficace, af->modifier);
