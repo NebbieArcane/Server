@@ -267,6 +267,10 @@
         <column name="conf_key"/>
       </primary-key>
     </add-table>
+    <alter-table name="character_resistance">
+      <add-column name="edit_value" type="SMALLINT" null="false" default="0"/>
+      <add-column name="overedit_value" type="SMALLINT" null="false" default="0"/>
+    </alter-table>
     <alter-table name="character_stats">
       <add-column name="edit_spellfail" type="SMALLINT" null="false" default="0"/>
       <add-column name="overedit_spellfail" type="SMALLINT" null="false" default="0"/>

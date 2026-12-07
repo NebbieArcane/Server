@@ -1188,14 +1188,15 @@ void send_wiz_help(char_data* ch) {
 		"  $c0015configure editpool reload$c0007\n\r"
 		"  $c0015configure editpool reset$c0007\n\r"
 		"Campi PG: hit (alias hp), mana, move, hit_regen, mana_regen, move_regen, "
-		"spellfail.\n\r"
+		"spellfail,\n\r"
+		"  resist_<tipo> (editpool <nome> res_<tipo> <n>, scala -100..+100).\n\r"
 		"Chiavi riga: max_<campo>, <campo>_xp, <campo>_rune_num, <campo>_rune_den,\n\r"
 		"  max_over_<campo>, over_<campo>_xp, over_<campo>_gold, over_<campo>_rune,\n\r"
 		"  over_<campo>_step, over_<campo>_inc_pct.\n\r"
 		"Step listino normale (colonna step, default 1): AC oggetto a slot di -10,\n\r"
 		"  cap -40 a pezzo, 10M xp / 15 rune a slot.\n\r"
-		"Scala resistenze -100..+100 (righe resist_<elem>, disabilitate):\n\r"
-		"  APPLY_IMMUNE=+50, APPLY_M_IMMUNE=+100, APPLY_SUSC=-50\n\r"
+		"Scala resistenze -100..+100 (righe resist_<elem>, sul PG via editpool):\n\r"
+		"  APPLY_IMMUNE=+50, APPLY_M_IMMUNE=+100, APPLY_SUSC=-100\n\r"
 		"  (resist_equiv / resist_code; i bit in gioco non cambiano).\n\r"
 		"Regole: artifact_mult_num/den, class_mult_1|2|3_num/den, malus_mult_num/den,\n\r"
 		"  xp_split_by_classes, rune_rounding, over_progression,\n\r"
@@ -1279,11 +1280,11 @@ void dump_listino(char_data* ch) {
 			   << "  (ignorata: no apply, no prezzo)\n\r";
 		}
 	}
-	os << "$c0014=== scala resistenze numeriche (disabilitata) ===$c0007\n\r"
+	os << "$c0014=== scala resistenze numeriche (PG via editpool) ===$c0007\n\r"
 	   << "Equivalenza bit: APPLY_IMMUNE = +50, APPLY_M_IMMUNE = +100, "
-		  "APPLY_SUSC = -50\n\r"
-	   << "(colonne resist_equiv / resist_code; on_obj=on_pc=0 finche' non "
-		  "c'e' il motore)\n\r";
+		  "APPLY_SUSC = -100\n\r"
+	   << "(colonne resist_equiv / resist_code; on_pc=1 = in vendita con "
+		  "editpool res_<tipo>)\n\r";
 	for(const auto& e : g_rows) {
 		if(e.category != "resist_num") {
 			continue;

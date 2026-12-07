@@ -6,8 +6,12 @@
 #define SRC_EDIT_POOL_HPP_
 
 #include "structs.hpp"
+#include "autoenums.hpp"
 
+#include <array>
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace Alarmud {
@@ -92,7 +96,58 @@ enum class EditPoolField {
 	ManaRegen,
 	MoveRegen,
 	Spellfail
+	/* Resistenze: valori kEditPoolResistFieldBase + indice in
+	 * kEditPoolResistTypes (vedi edit_pool_resist_field). Non hanno un
+	 * enumeratore: gli switch esistenti li ignorano. */
 };
+
+/** Tipo di resistenza comprabile con editpool (una riga listino resist_*). */
+struct EditPoolResistType {
+	unsigned bit;            /* IMM_* */
+	std::string_view token;  /* campo editpool: <token>, res_<token>, resist_<token> */
+	std::string_view field;  /* nome nei messaggi/log (res_<token>) */
+	std::string_view code;   /* codice listino (resist_<token>) */
+	std::string_view label;  /* nome italiano (edits) */
+};
+
+/** Tutti i tipi IMM_*: in vendita solo quelli con riga listino on_pc+enabled. */
+inline constexpr std::array<EditPoolResistType, 21> kEditPoolResistTypes {{
+	{IMM_FIRE, "fire", "res_fire", "resist_fire", "fuoco"},
+	{IMM_COLD, "cold", "res_cold", "resist_cold", "freddo"},
+	{IMM_ELEC, "elec", "res_elec", "resist_elec", "elettricita'"},
+	{IMM_ENERGY, "energy", "res_energy", "resist_energy", "energia"},
+	{IMM_BLUNT, "blunt", "res_blunt", "resist_blunt", "contundente"},
+	{IMM_PIERCE, "pierce", "res_pierce", "resist_pierce", "perforante"},
+	{IMM_SLASH, "slash", "res_slash", "resist_slash", "taglio"},
+	{IMM_ACID, "acid", "res_acid", "resist_acid", "acido"},
+	{IMM_POISON, "poison", "res_poison", "resist_poison", "veleno"},
+	{IMM_DRAIN, "drain", "res_drain", "resist_drain", "drain"},
+	{IMM_SLEEP, "sleep", "res_sleep", "resist_sleep", "sonno"},
+	{IMM_CHARM, "charm", "res_charm", "resist_charm", "charm"},
+	{IMM_HOLD, "hold", "res_hold", "resist_hold", "paralisi"},
+	{IMM_NONMAG, "nonmag", "res_nonmag", "resist_nonmag", "armi non magiche"},
+	{IMM_PLUS1, "plus1", "res_plus1", "resist_plus1", "armi +1"},
+	{IMM_PLUS2, "plus2", "res_plus2", "resist_plus2", "armi +2"},
+	{IMM_PLUS3, "plus3", "res_plus3", "resist_plus3", "armi +3"},
+	{IMM_PLUS4, "plus4", "res_plus4", "resist_plus4", "armi +4"},
+	{IMM_RADIANT, "radiant", "res_radiant", "resist_radiant", "radiante"},
+	{IMM_PSYCHIC, "psychic", "res_psychic", "resist_psychic", "psichico"},
+	{IMM_THUNDER, "thunder", "res_thunder", "resist_thunder", "tuono"},
+}};
+
+inline constexpr int kEditPoolResistFieldBase = 100;
+
+/** Campo editpool del tipo kEditPoolResistTypes[type_idx]. */
+[[nodiscard]] EditPoolField edit_pool_resist_field(std::size_t type_idx);
+
+/** Tipo resistenza del campo, nullptr se il campo non e' una resistenza. */
+[[nodiscard]] const EditPoolResistType* edit_pool_resist_type(EditPoolField field);
+
+/** Slot in resistance[]/edit_resistance[] per un bit IMM_*, -1 se non valido. */
+[[nodiscard]] int edit_pool_resist_slot(unsigned bit);
+
+/** true se il tipo e' in vendita sul PG (riga listino on_pc + enabled). */
+[[nodiscard]] bool edit_pool_resist_on_sale(const EditPoolResistType& rt);
 
 [[nodiscard]] int edit_pool_field_cap(EditPoolField field) noexcept;
 
@@ -120,6 +175,13 @@ bool edit_pool_add_delta(struct char_data* ch, EditPoolField field, int delta);
 
 /** Persiste edit_pool su character_stats (MySQL). Online o offline via toon. */
 bool edit_pool_persist_char(struct char_data* ch);
+
+/**
+ * Persiste una sola resistenza editpool (edit_value/overedit_value) su
+ * character_resistance. Non tocca la colonna value (legacy/portale).
+ * Riga cancellata se value, edit e over sono tutti a 0.
+ */
+bool edit_pool_persist_resistance(struct char_data* ch, unsigned bit);
 
 /**
  * Dopo modifica pool: affect_total + clamp hit/mana/move correnti ai nuovi max.

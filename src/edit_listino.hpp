@@ -49,7 +49,7 @@ struct EditListinoDefault {
 	int over_inc_pct;
 	int apply_loc;
 	unsigned long apply_bit;
-	int resist_equiv;       /* +50 resi, +100 immu, -50 susc; 0 altrimenti */
+	int resist_equiv;       /* +50 resi, +100 immu, -100 susc; 0 altrimenti */
 	const char* resist_code; /* riga numerica resist_<elem>, o "" */
 	int buy_step;           /* acquisto pool: unita' per slot (hp/mana/move 10, regen 5) */
 	int enabled;            /* 1 = vendibile; serve anche on_obj/on_pc */

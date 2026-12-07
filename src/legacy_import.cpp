@@ -592,10 +592,16 @@ bool legacy_upsert_character_resistance(odb::database* db, unsigned long long to
 			return true;
 		};
 		if(value == 0) {
+			/* Le colonne edit_value/overedit_value (editpool) restano: si
+			 * cancella la riga solo se e' tutta a zero. */
+			std::ostringstream upd;
+			upd << "UPDATE character_resistance SET value = 0 WHERE toon_id = "
+				<< toon_id << " AND damage_type = " << damage_type;
 			std::ostringstream del;
 			del << "DELETE FROM character_resistance WHERE toon_id = " << toon_id
-				<< " AND damage_type = " << damage_type;
-			return exec(del.str());
+				<< " AND damage_type = " << damage_type
+				<< " AND value = 0 AND edit_value = 0 AND overedit_value = 0";
+			return exec(upd.str()) && exec(del.str());
 		}
 		std::ostringstream sql;
 		sql << "INSERT INTO character_resistance (toon_id, damage_type, value) VALUES ("

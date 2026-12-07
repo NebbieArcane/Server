@@ -1061,6 +1061,14 @@ struct PoolFieldRefs {
 	if(!ch) {
 		return r;
 	}
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		const int slot = edit_pool_resist_slot(rt->bit);
+		if(slot >= 0) {
+			r.edit = &ch->edit_resistance[static_cast<std::size_t>(slot)];
+			r.over = &ch->overedit_resistance[static_cast<std::size_t>(slot)];
+		}
+		return r;
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		r.edit = &ch->edit_pool.edit_hp;
@@ -1110,7 +1118,39 @@ void debit_one(sh_int* edit, sh_int* over, int amount) {
 
 } // namespace
 
+EditPoolField edit_pool_resist_field(std::size_t type_idx) {
+	return static_cast<EditPoolField>(kEditPoolResistFieldBase +
+									  static_cast<int>(type_idx));
+}
+
+const EditPoolResistType* edit_pool_resist_type(EditPoolField field) {
+	const int idx = static_cast<int>(field) - kEditPoolResistFieldBase;
+	if(idx < 0 || idx >= static_cast<int>(kEditPoolResistTypes.size())) {
+		return nullptr;
+	}
+	return &kEditPoolResistTypes[static_cast<std::size_t>(idx)];
+}
+
+int edit_pool_resist_slot(unsigned bit) {
+	if(bit == 0u || (bit & (bit - 1u)) != 0u) {
+		return -1;
+	}
+	int slot = 0;
+	while(bit > 1u) {
+		bit >>= 1;
+		++slot;
+	}
+	return slot < kMaxResistTypes ? slot : -1;
+}
+
+bool edit_pool_resist_on_sale(const EditPoolResistType& rt) {
+	return edit_listino_is_pc_code(std::string(rt.code).c_str());
+}
+
 int edit_pool_field_cap(EditPoolField field) noexcept {
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		return edit_listino_cap_pc(std::string(rt->code).c_str());
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		return edit_listino_cap_pc("hit");
@@ -1200,6 +1240,55 @@ bool edit_pool_persist_char(struct char_data* ch) {
 	catch(const odb::exception& e) {
 		mudlog(LOG_SYSERR, "edit_pool_persist: %s failed: %s", GET_NAME(ch),
 			   e.what());
+		return false;
+	}
+#endif
+}
+
+bool edit_pool_persist_resistance(struct char_data* ch, unsigned bit) {
+	if(!ch || IS_NPC(ch) || !GET_NAME(ch)) {
+		return false;
+	}
+	const int slot = edit_pool_resist_slot(bit);
+	if(slot < 0) {
+		return false;
+	}
+#if !USE_MYSQL
+	return false;
+#else
+	DB* db = Sql::getMysql();
+	if(!db) {
+		return false;
+	}
+	const unsigned long long tid = resolve_toon_id_ci(db, GET_NAME(ch));
+	if(!tid) {
+		mudlog(LOG_SYSERR, "edit_pool_persist_resistance: toon missing for %s",
+			   GET_NAME(ch));
+		return false;
+	}
+	const auto idx = static_cast<std::size_t>(slot);
+	const int edit = ch->edit_resistance[idx];
+	const int over = ch->overedit_resistance[idx];
+	std::ostringstream ups;
+	ups << "INSERT INTO character_resistance "
+		   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
+		<< tid << ',' << bit << ",0," << edit << ',' << over
+		<< ") ON DUPLICATE KEY UPDATE edit_value=" << edit
+		<< ", overedit_value=" << over;
+	std::ostringstream del;
+	del << "DELETE FROM character_resistance WHERE toon_id=" << tid
+		<< " AND damage_type=" << bit
+		<< " AND value=0 AND edit_value=0 AND overedit_value=0";
+	try {
+		odb::transaction t(db->begin());
+		db->execute(ups.str().c_str());
+		db->execute(del.str().c_str());
+		t.commit();
+		return true;
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "edit_pool_persist_resistance: %s bit %u failed: %s",
+			   GET_NAME(ch), bit, e.what());
 		return false;
 	}
 #endif

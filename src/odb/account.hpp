@@ -623,7 +623,9 @@ struct character_resistance_key {
 class character_resistance {
 public:
   character_resistance_key key;
-  short value;
+  short value;          /* legacy import / portale (non letto dal MUD) */
+  short edit_value;     /* editpool PG */
+  short overedit_value; /* editpool PG, over */
 };
 
 #ifdef ODB_COMPILER
@@ -1309,6 +1311,8 @@ public:
 #pragma db member(character_resistance_key::toon_id) not_null
 #pragma db member(character_resistance_key::damage_type) not_null
 #pragma db member(character_resistance::value) not_null default(0)
+#pragma db member(character_resistance::edit_value) not_null default(0)
+#pragma db member(character_resistance::overedit_value) not_null default(0)
 
 #pragma db object(character_skills) session(false)
 #pragma db member(character_skills::key) id column("") /* colonne senza prefisso key_: raw SQL */

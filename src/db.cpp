@@ -301,6 +301,32 @@ void remember_spellfail(const char* name, std::size_t maxlen, sh_int edit, sh_in
 	return it == g_spellfail_by_name.end() ? SpellfailSnap{} : it->second;
 }
 
+/* Resistenze editpool: come lo spellfail, non sono nel .dat. Transito
+ * load/save per nome PG; persistenza su character_resistance (edit_pool). */
+struct ResistEditSnap {
+	std::array<sh_int, kMaxResistTypes> edit {};
+	std::array<sh_int, kMaxResistTypes> over {};
+};
+
+std::unordered_map<std::string, ResistEditSnap> g_resist_edit_by_name;
+
+void remember_resist_edit(const char* name, std::size_t maxlen, const ResistEditSnap& snap) {
+	const auto key = spellfail_key_from_name(name, maxlen);
+	if(key.empty()) {
+		return;
+	}
+	g_resist_edit_by_name[key] = snap;
+}
+
+[[nodiscard]] ResistEditSnap lookup_resist_edit(const char* name, std::size_t maxlen) {
+	const auto key = spellfail_key_from_name(name, maxlen);
+	if(key.empty()) {
+		return {};
+	}
+	const auto it = g_resist_edit_by_name.find(key);
+	return it == g_resist_edit_by_name.end() ? ResistEditSnap{} : it->second;
+}
+
 constexpr std::size_t kBodyBatch = 200;
 
 struct BodyDeltaCount {
@@ -6120,8 +6146,10 @@ int load_char(const char* name, struct char_file_u* char_element) {
 		 **  Kludge for ressurection
 		 */
 		char_element->talks[2] = FALSE; /* they are not dead */
-		/* Spellfail non e' nel .dat. */
+		/* Spellfail e resistenze editpool non sono nel .dat. */
 		remember_spellfail(char_element->name, sizeof(char_element->name), 0, 0);
+		remember_resist_edit(char_element->name, sizeof(char_element->name),
+							 ResistEditSnap{});
 		return TRUE;
 	}
 	else {
@@ -6279,6 +6307,41 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 	std::snprintf(st.name, sizeof(st.name), "%s", pg->name.c_str());
 	remember_spellfail(st.name, sizeof(st.name), loaded_edit_spellfail,
 					   loaded_overedit_spellfail);
+	{
+		/* Resistenze editpool: solo edit_value/overedit_value, la colonna
+		 * value (import legacy / portale) non entra nel MUD. */
+		ResistEditSnap rs;
+		const std::string res_sql =
+			"SELECT damage_type, edit_value, overedit_value FROM character_resistance "
+			"WHERE toon_id = " + toon_id +
+			" AND (edit_value <> 0 OR overedit_value <> 0)";
+		if(mysql_query_select(db, res_sql, res) && res) {
+			while((row = mysql_fetch_row(res)) != nullptr) {
+				const auto bit = static_cast<unsigned>(sql_to_ll(row[0]));
+				if(bit == 0u || (bit & (bit - 1u)) != 0u) {
+					continue;
+				}
+				std::size_t slot = 0;
+				for(unsigned b = bit; b > 1u; b >>= 1) {
+					++slot;
+				}
+				if(slot >= rs.edit.size()) {
+					continue;
+				}
+				rs.edit[slot] = static_cast<sh_int>(std::clamp<long long>(
+					sql_to_ll(row[1]), -100, 100));
+				rs.over[slot] = static_cast<sh_int>(std::clamp<long long>(
+					sql_to_ll(row[2]), -100, 100));
+			}
+			mysql_free_result(res);
+			res = nullptr;
+		}
+		else {
+			mudlog(LOG_SYSERR, "load_char_mysql: character_resistance edit read failed for %s",
+				   pg->name.c_str());
+		}
+		remember_resist_edit(st.name, sizeof(st.name), rs);
+	}
 	std::snprintf(st.title, sizeof(st.title), "%s", pg->title.c_str());
 	/* st.pwd resta vuoto: la password vive solo in toon.password */
 
@@ -8485,6 +8548,9 @@ void store_to_char(struct char_file_u* st, struct char_data* ch) {
 		const SpellfailSnap sf = lookup_spellfail(st->name, sizeof(st->name));
 		ch->edit_spellfail = sf.edit;
 		ch->overedit_spellfail = sf.over;
+		const ResistEditSnap rs = lookup_resist_edit(st->name, sizeof(st->name));
+		ch->edit_resistance = rs.edit;
+		ch->overedit_resistance = rs.over;
 	}
 	/* Snapshot SUBITO: affect_remove/affect_to_char chiamano affect_total →
 	 * alter_* e clampano al max nudo prima di arrivare a fine funzione. */
@@ -8817,6 +8883,12 @@ void char_to_store(struct char_data* ch, struct char_file_u* st) {
 	strcpy(st->name, GET_NAME(ch));
 	remember_spellfail(st->name, sizeof(st->name), ch->edit_spellfail,
 					   ch->overedit_spellfail);
+	{
+		ResistEditSnap rs;
+		rs.edit = ch->edit_resistance;
+		rs.over = ch->overedit_resistance;
+		remember_resist_edit(st->name, sizeof(st->name), rs);
+	}
 
 	for(i = 0; i <= 4; i++) {
 		st->apply_saving_throw[i] = ch->specials.apply_saving_throw[i];

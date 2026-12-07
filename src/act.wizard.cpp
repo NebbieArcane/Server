@@ -8812,10 +8812,20 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 	   is_abbrev(s, "sf")) {
 		return EditPoolField::Spellfail;
 	}
+	/* Resistenze: nome esatto (niente abbreviazioni, troppe collisioni). */
+	for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
+		const EditPoolResistType& rt = kEditPoolResistTypes[i];
+		if(lower == rt.token || lower == rt.field || lower == rt.code) {
+			return edit_pool_resist_field(i);
+		}
+	}
 	return std::nullopt;
 }
 
 [[nodiscard]] const char* edit_pool_field_name(EditPoolField field) noexcept {
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		return rt->field.data(); /* literal: terminato da NUL */
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		return "hp";
@@ -8836,6 +8846,10 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 }
 
 [[nodiscard]] sh_int& edit_pool_active_ref(struct char_data& ch, EditPoolField field) {
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		const int slot = edit_pool_resist_slot(rt->bit);
+		return ch.edit_resistance[static_cast<std::size_t>(std::max(0, slot))];
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		return ch.edit_pool.edit_hp;
@@ -8856,6 +8870,10 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 }
 
 [[nodiscard]] sh_int& edit_pool_over_ref(struct char_data& ch, EditPoolField field) {
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		const int slot = edit_pool_resist_slot(rt->bit);
+		return ch.overedit_resistance[static_cast<std::size_t>(std::max(0, slot))];
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		return ch.edit_pool.overedit_hp;
@@ -8876,6 +8894,9 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 }
 
 [[nodiscard]] const char* editpool_listino_code(EditPoolField field) noexcept {
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		return rt->code.data(); /* literal: terminato da NUL */
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		return "hit";
@@ -8946,6 +8967,7 @@ void send_editpool_usage(struct char_data* ch) {
 	   << "  editpool ok                          (solo se edit gratis, liv>=53)\n\r"
 	   << "  editpool no\n\r"
 	   << "Campi: hp mana move hpregen manaregen moveregen spellfail\n\r"
+	   << "       res_<tipo> (o solo <tipo>): resistenza -100..+100\n\r"
 	   << "Cap listino: hp " << edit_listino_cap_pc("hit")
 	   << ", mana " << edit_listino_cap_pc("mana")
 	   << ", move " << edit_listino_cap_pc("move")
@@ -8954,6 +8976,20 @@ void send_editpool_usage(struct char_data* ch) {
 	   << ", moveregen " << edit_listino_cap_pc("move_regen")
 	   << ", spellfail " << edit_listino_cap_pc("spellfail")
 	   << " (over " << edit_listino_over_cap("spellfail") << ").\n\r";
+	os << "Resistenze in vendita:";
+	bool any_res = false;
+	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+		if(!edit_pool_resist_on_sale(rt)) {
+			continue;
+		}
+		any_res = true;
+		os << ' ' << rt.token << ' '
+		   << edit_listino_cap_pc(std::string(rt.code).c_str());
+	}
+	if(!any_res) {
+		os << " nessuna (righe resist_* spente nel listino)";
+	}
+	os << ".\n\r";
 	send_to_char(os.str().c_str(), ch);
 }
 
@@ -8989,6 +9025,36 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 		GET_MANA(vict) % mana_limit(vict) %
 		GET_MOVE(vict) % move_limit(vict);
 	send_to_char(fmt.str().c_str(), ch);
+
+	/* Resistenze: tutte quelle in vendita o gia' comprate. */
+	std::ostringstream res;
+	for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
+		const EditPoolResistType& rt = kEditPoolResistTypes[i];
+		const EditPoolField f = edit_pool_resist_field(i);
+		const int edit = edit_pool_active_ref(*vict, f);
+		const int over = edit_pool_over_ref(*vict, f);
+		const bool on_sale = edit_pool_resist_on_sale(rt);
+		if(!on_sale && edit == 0 && over == 0) {
+			continue;
+		}
+		const std::string pad(rt.field.size() < 13 ? 13 - rt.field.size() : 1, ' ');
+		res << "  " << rt.field << pad << "[$c0014" << edit << "$c0005/$c0015"
+			<< edit_pool_field_cap(f) << "$c0005]";
+		if(over != 0) {
+			res << " $c0011over " << over << "$c0005";
+		}
+		res << " effettiva $c0014" << GetEffectiveResistance(vict, rt.bit)
+			<< "$c0005";
+		if(!on_sale) {
+			res << " $c0009(non in vendita)$c0005";
+		}
+		res << "\n\r";
+	}
+	if(!res.str().empty()) {
+		send_to_char(("$c0005Resistenze editpool:\n\r" + res.str() +
+					  "$c0007").c_str(),
+					 ch);
+	}
 }
 
 /**
@@ -9271,7 +9337,11 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 	}
 
 	edit_pool_apply_to_char(vict);
-	const bool ok = edit_pool_persist_char(vict);
+	bool ok = edit_pool_persist_char(vict);
+	const EditPoolResistType* res_type = edit_pool_resist_type(p.field);
+	if(res_type != nullptr) {
+		ok = edit_pool_persist_resistance(vict, res_type->bit) && ok;
+	}
 	save_char(vict, AUTO_RENT, 0);
 
 	boost::format done(
@@ -9339,8 +9409,18 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 			log << " persist=FAIL";
 		}
 		mudlog(LOG_PLAYERS, "%s", log.str().c_str());
-		const std::string detail =
+		std::string detail =
 			edit_pool_format_before_after(before, before_sf, before_over_sf, *vict);
+		if(res_type != nullptr) {
+			const int now_active = edit_pool_active_ref(*vict, p.field);
+			const int now_over = edit_pool_over_ref(*vict, p.field);
+			const int was_active = p.on_over ? now_active : now_active - p.applied;
+			const int was_over = p.on_over ? now_over - p.applied : now_over;
+			std::ostringstream rd;
+			rd << "; " << res_type->field << " " << was_active << '/' << was_over
+			   << " -> " << now_active << '/' << now_over << " (edit/over)";
+			detail += rd.str();
+		}
 		edit_pool_log_char(vict, wiz, nullptr, "editpool", log.str().c_str(),
 						   detail.c_str());
 	}
@@ -9490,9 +9570,20 @@ ACTION_FUNC(do_editpool) {
 	const auto field = parse_edit_pool_field(field_tok);
 	if(!field) {
 		send_to_char("Campo sconosciuto. Usa: hp mana move hpregen manaregen "
-					 "moveregen spellfail\n\r",
+					 "moveregen spellfail res_<tipo>\n\r",
 					 ch);
 		return;
+	}
+	if(const EditPoolResistType* rt = edit_pool_resist_type(*field)) {
+		/* Listino spento: il costo sarebbe 0, quindi niente vendita. */
+		if(!edit_pool_resist_on_sale(*rt)) {
+			boost::format off(
+				"La resistenza %s non e' in vendita sul personaggio "
+				"(riga listino %s spenta o senza on_pc).\n\r");
+			off % rt->token % rt->code;
+			send_to_char(off.str().c_str(), ch);
+			return;
+		}
 	}
 
 	char val_buf[MAX_INPUT_LENGTH];
@@ -9700,6 +9791,11 @@ ACTION_FUNC(do_editpool) {
 		 << ", scartati " << pend.overflow << ")\n\r"
 		 << "  classi=$c0014" << n_cls << "$c0007 mult=$c0014" << std::fixed
 		 << std::setprecision(1) << mult << "x$c0007\n\r";
+	if(const EditPoolResistType* rt = edit_pool_resist_type(*field)) {
+		prev << "  resistenza effettiva ora $c0014"
+			 << GetEffectiveResistance(vict, rt->bit)
+			 << "$c0007 (razza+classe+eq+edit, poi tetto PG)\n\r";
+	}
 	if(on_over) {
 		prev << "  over a slot: (base+(n-1)*base*inc/100) x artifact x class_mult;\n\r"
 			 << "  rune=ceil(over_rune x artifact) a slot (no class); "

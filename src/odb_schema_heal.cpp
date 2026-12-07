@@ -1246,6 +1246,31 @@ void heal_v15_clan_symbol_strip_personal(DB* db) {
 	}
 }
 
+/* Resistenze comprate con editpool sul PG: colonne separate da value
+ * (che contiene l'import legacy degli affect e gli acquisti del portale).
+ * Piu' riallineo della scala susc nel listino. */
+void heal_v15_character_resistance_edit(DB* db) {
+	ensure_column(db, "character_resistance", "edit_value",
+				  "SMALLINT NOT NULL DEFAULT 0");
+	ensure_column(db, "character_resistance", "overedit_value",
+				  "SMALLINT NOT NULL DEFAULT 0");
+	/* Scala decisa: susc = -100 (era -50 nel primo seed). Solo righe ancora
+	 * al vecchio valore: idempotente, non tocca modifiche fatte a mano. */
+	try {
+		const unsigned long long rows = db->execute(
+			"UPDATE `edit_listino` SET `resist_equiv`=-100, "
+			"`updated_at`=CURRENT_TIMESTAMP "
+			"WHERE `category`='susc_bit' AND `resist_equiv`=-50");
+		if(rows > 0) {
+			mudlog(LOG_CHECK, "schema heal: edit_listino susc resist_equiv -50 -> -100 on %llu row(s)",
+				   rows);
+		}
+	}
+	catch(const std::exception& e) {
+		mudlog(LOG_CHECK, "schema heal: edit_listino susc -100 step skipped (%s)", e.what());
+	}
+}
+
 void heal_v15(DB* db) {
 	/* v15: vault (raw SQL), colonne key_* -> senza prefisso, achievements.paid_level,
 	 * character_core.load_room INT, character_level_hp, inventory overflow,
@@ -1265,6 +1290,7 @@ void heal_v15(DB* db) {
 	heal_v15_service_balance(db);
 	heal_v15_death_history(db);
 	heal_v15_clan_symbol_strip_personal(db);
+	heal_v15_character_resistance_edit(db);
 }
 
 using HealStepFn = void (*)(DB*);

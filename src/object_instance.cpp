@@ -3051,6 +3051,9 @@ struct EditTotalsData {
 	char_edit_pool_data pool {};
 	short edit_spellfail{0};
 	short overedit_spellfail{0};
+	/* Resistenze editpool (indice = posizione bit IMM_*). */
+	std::array<short, kMaxResistTypes> edit_resist {};
+	std::array<short, kMaxResistTypes> overedit_resist {};
 	bool have_pool{false};
 	unsigned n_instances{0};
 	unsigned n_clan_symbols{0}; /* simbolo clan tenuto (non conta nel cap pezzi) */
@@ -3138,6 +3141,10 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 			data.pool = online->edit_pool;
 			data.edit_spellfail = online->edit_spellfail;
 			data.overedit_spellfail = online->overedit_spellfail;
+			for(std::size_t i = 0; i < data.edit_resist.size(); ++i) {
+				data.edit_resist[i] = online->edit_resistance[i];
+				data.overedit_resist[i] = online->overedit_resistance[i];
+			}
 			data.have_pool = true;
 		}
 		else if(data.toon_id != 0) {
@@ -3170,6 +3177,32 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 						data.edit_spellfail = as_short(row[12]);
 						data.overedit_spellfail = as_short(row[13]);
 						data.have_pool = true;
+					}
+					mysql_free_result(res);
+				}
+			}
+		}
+
+		if(!find_online_pc_ci(data.canon.c_str()) && data.toon_id != 0) {
+			std::ostringstream rsql;
+			rsql << "SELECT damage_type, edit_value, overedit_value "
+					"FROM character_resistance WHERE toon_id="
+				 << data.toon_id
+				 << " AND (edit_value <> 0 OR overedit_value <> 0)";
+			if(mysql_query(h, rsql.str().c_str()) == 0) {
+				if(MYSQL_RES* res = mysql_store_result(h)) {
+					while(MYSQL_ROW row = mysql_fetch_row(res)) {
+						const unsigned bit =
+							row[0] ? static_cast<unsigned>(strtoul(row[0], nullptr, 10)) : 0u;
+						const int slot = edit_pool_resist_slot(bit);
+						if(slot < 0) {
+							continue;
+						}
+						const auto idx = static_cast<std::size_t>(slot);
+						data.edit_resist[idx] =
+							row[1] ? static_cast<short>(atoi(row[1])) : 0;
+						data.overedit_resist[idx] =
+							row[2] ? static_cast<short>(atoi(row[2])) : 0;
 					}
 					mysql_free_result(res);
 				}
@@ -3395,6 +3428,38 @@ void append_resi_imm_spell_lines(std::ostringstream& out, const EditTotalsData& 
 	out << "$c0007\n\r";
 }
 
+/** Riga resistenze comprate sul PG (editpool); niente se sono tutte a 0. */
+void append_resist_edit_line(std::ostringstream& out, const EditTotalsData& data,
+							 std::string_view title) {
+	std::ostringstream line;
+	bool any = false;
+	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+		const int slot = edit_pool_resist_slot(rt.bit);
+		if(slot < 0) {
+			continue;
+		}
+		const auto idx = static_cast<std::size_t>(slot);
+		const int edit = data.edit_resist[idx];
+		const int over = data.overedit_resist[idx];
+		if(edit == 0 && over == 0) {
+			continue;
+		}
+		if(any) {
+			line << "  ";
+		}
+		any = true;
+		const int cap = edit_listino_cap_pc(std::string(rt.code).c_str());
+		line << "$c0014" << rt.label << "$c0007 " << ratio_color(edit, cap) << edit
+			 << '/' << cap << "$c0007";
+		if(over != 0) {
+			line << " $c0009over+" << over << "$c0007";
+		}
+	}
+	if(any) {
+		out << title << line.str() << "$c0007\n\r";
+	}
+}
+
 std::string format_edit_totals_staff(const EditTotalsData& data) {
 	long long tot_hr = 0;
 	long long tot_dam = 0;
@@ -3448,6 +3513,7 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 		ov("SF", data.overedit_spellfail);
 		out << "$c0007\n\r";
 	}
+	append_resist_edit_line(out, data, "$c0014Resi PG:$c0007 ");
 
 	out << "$c0014Cap:$c0007 ";
 	append_ratio(out, "DAM+SP", tot_dam_sp, kListinoMaxDamSp);
@@ -3534,7 +3600,9 @@ std::string format_edit_totals_player(const EditTotalsData& data) {
 			<< edit_listino_over_cap("spellfail")
 			<< "$c0007";
 	}
-	out << "\n\r\n\r";
+	out << "\n\r";
+	append_resist_edit_line(out, data, "  $c0015Resistenze:$c0007 ");
+	out << "\n\r";
 
 	out << "$c0015Hai editato sull'equipaggiamento:$c0007\n\r";
 	out << "  $c0014Pezzi$c0007   " << ratio_color(data.n_instances, kListinoMaxPieces)

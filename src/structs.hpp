@@ -1004,6 +1004,11 @@ struct char_data {
 	/* Runtime + character_stats (MySQL). NON in char_file_u / .dat. */
 	sh_int edit_spellfail;
 	sh_int overedit_spellfail;
+	/* Resistenze comprate con editpool (indice = posizione bit IMM_*).
+	 * Runtime + character_resistance.edit_value/overedit_value (MySQL).
+	 * Sommate in SyncImmunities prima del cap PG. */
+	std::array<sh_int, kMaxResistTypes> edit_resistance;
+	std::array<sh_int, kMaxResistTypes> overedit_resistance;
 	struct char_eq_regen_data eq_regen;   /* APPLY_*_REGEN runtime (eq/affect) */
 	struct char_special_data specials;    /* Special plaing constant */
 	struct char_data* next_listener;       /* Prossimo che fa eavesdrop */

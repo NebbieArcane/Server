@@ -4312,7 +4312,7 @@ void resistance_bridge_to_bits(char_data* ch) {
 			ch->immune |= bit;
 		}
 		else if(x <= kResistSuscValue / 2) {
-			/* <= -50: susc (listino susc -50 e legacy -100). */
+			/* <= -50: susc (bit susc = -100; soglia a meta' per i valori misti). */
 			ch->susc |= bit;
 		}
 	}
@@ -4507,6 +4507,7 @@ void SyncImmunities(char_data* ch) {
 	 * 2) classe numerica
 	 * 3) NPC: base_resistance (proto/medit); PC: 0
 	 * 4) eq/affect bit OR-ati e convertiti
+	 * 5) PG: resistenze comprate con editpool (edit + overedit)
 	 * Cap: mob ±100; PG/poly +50 / +80 se razza +100 / +100 poison-drain-charm;
 	 *      classe +100 sul bit batte il cap. Floor sempre -100.
 	 */
@@ -4522,11 +4523,17 @@ void SyncImmunities(char_data* ch) {
 
 	const bool npc_proto = IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF);
 	const bool pc_caps = IS_PC(ch);
+	/* Poly: il corpo e' un mob, gli edit restano sul PG originale. */
+	const bool pc_edits = !IS_NPC(ch);
 	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
 		const unsigned bit = 1u << static_cast<unsigned>(i);
 		const int proto = npc_proto ? static_cast<int>(ch->base_resistance[i]) : 0;
+		const int edits = pc_edits
+			? static_cast<int>(ch->edit_resistance[i]) +
+				static_cast<int>(ch->overedit_resistance[i])
+			: 0;
 		const int sum = static_cast<int>(race.v[i]) + static_cast<int>(klass.v[i]) +
-			proto + static_cast<int>(from_eq.v[i]);
+			proto + static_cast<int>(from_eq.v[i]) + edits;
 		const short hi = pc_caps
 			? resist_pc_cap_hi(race.v[i], klass.v[i], bit)
 			: kResistImmValue;
