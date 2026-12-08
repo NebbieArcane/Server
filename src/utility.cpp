@@ -39,6 +39,7 @@
 #include "utils.hpp"
 /***************************  Local    include ************************************/
 #include "utility.hpp"
+#include "edit_pool.hpp"
 #include "dispel_balance.hpp"
 #include "act.info.hpp"
 #include "act.move.hpp"
@@ -4525,6 +4526,16 @@ void SyncImmunities(char_data* ch) {
 	const bool pc_caps = IS_PC(ch);
 	/* Poly: il corpo e' un mob, gli edit restano sul PG originale. */
 	const bool pc_edits = !IS_NPC(ch);
+	if(pc_edits) {
+		for(std::size_t i = 0; i < ch->edit_resistance.size(); ++i) {
+			const unsigned bit = 1u << static_cast<unsigned>(i);
+			int e = static_cast<int>(ch->edit_resistance[i]);
+			int o = static_cast<int>(ch->overedit_resistance[i]);
+			edit_pool_normalize_resist_edit_over(e, o, bit);
+			ch->edit_resistance[i] = static_cast<sh_int>(e);
+			ch->overedit_resistance[i] = static_cast<sh_int>(o);
+		}
+	}
 	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
 		const unsigned bit = 1u << static_cast<unsigned>(i);
 		const int proto = npc_proto ? static_cast<int>(ch->base_resistance[i]) : 0;

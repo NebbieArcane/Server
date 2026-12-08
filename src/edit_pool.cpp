@@ -1180,6 +1180,30 @@ int edit_pool_field_cap(EditPoolField field) {
 	return 0;
 }
 
+void edit_pool_normalize_resist_edit_over(int& edit, int& over, unsigned bit) {
+	const EditPoolResistType* rt = nullptr;
+	for(const EditPoolResistType& t : kEditPoolResistTypes) {
+		if(t.bit == bit) {
+			rt = &t;
+			break;
+		}
+	}
+	if(rt == nullptr) {
+		return;
+	}
+	const int listino = std::max(0, edit_listino_cap_pc(std::string(rt->code).c_str()));
+	const int ocap = std::max(0, edit_listino_over_cap(std::string(rt->code).c_str()));
+	const int hard = edit_pool_resist_pc_cap(bit);
+	if(listino > 0 && ocap > 0 && edit > listino) {
+		const int excess = edit - listino;
+		edit = listino;
+		over = std::min(over + excess, ocap);
+	}
+	const int edit_cap = listino > 0 ? listino : hard;
+	edit = std::clamp(edit, 0, edit_cap);
+	over = std::clamp(over, 0, ocap > 0 ? ocap : 0);
+}
+
 bool edit_pool_set_absolute(struct char_data* ch, EditPoolField field, int value) {
 	const auto refs = pool_field_refs(ch, field);
 	if(!refs.edit) {
@@ -1986,14 +2010,17 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 		rep << "$c0014strip_resist " << mode << "$c0007: scansionate " << scanned
 			<< " istanze, " << plans.size() << " da togliere (" << bits_removed
 			<< " bit), " << owners.size() << " PG.\n\r";
+		/* writes: {damage_type, edit_value, overedit_value} */
 		std::map<unsigned long long, std::vector<std::array<int, 3>>> writes;
 		for(const auto& [tid, ow] : owners) {
 			std::array<int, kMaxResistTypes> cur_edit {};
+			std::array<int, kMaxResistTypes> cur_over {};
 			using RQ = odb::query<character_resistance>;
 			for(const auto& r : db->query<character_resistance>(RQ::key.toon_id == tid)) {
 				const int slot = edit_pool_resist_slot(r.key.damage_type);
 				if(slot >= 0) {
 					cur_edit[static_cast<std::size_t>(slot)] = r.edit_value;
+					cur_over[static_cast<std::size_t>(slot)] = r.overedit_value;
 				}
 			}
 			rep << "  $c0015" << ow.name << "$c0007" << (ow.online ? " $c0009(online)$c0007" : "")
@@ -2008,13 +2035,27 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 				if(ow.credit[idx] <= 0) {
 					continue;
 				}
-				const int cap = edit_pool_resist_pc_cap(static_cast<unsigned>(rt.bit));
-				const int now = cur_edit[idx];
-				const int next = std::min(std::max(now, ow.credit[idx]), cap);
-				rep << ' ' << rt.field << ' ' << now << "->" << next;
-				logline << ' ' << rt.field << '=' << now << "->" << next;
-				if(next != now) {
-					writes[tid].push_back({static_cast<int>(rt.bit), next, 0});
+				int now_edit = cur_edit[idx];
+				int now_over = cur_over[idx];
+				edit_pool_normalize_resist_edit_over(now_edit, now_over, rt.bit);
+				const int listino = std::max(0, edit_listino_cap_pc(std::string(rt.code).c_str()));
+				const int ocap = std::max(0, edit_listino_over_cap(std::string(rt.code).c_str()));
+				const int credit = ow.credit[idx];
+				int want_edit = std::min(credit, listino > 0 ? listino : credit);
+				int want_over = 0;
+				if(ocap > 0 && credit > want_edit) {
+					want_over = std::min(credit - want_edit, ocap);
+				}
+				int next_edit = std::max(now_edit, want_edit);
+				int next_over = std::max(now_over, want_over);
+				edit_pool_normalize_resist_edit_over(next_edit, next_over, rt.bit);
+				rep << ' ' << rt.field << ' ' << now_edit << '+' << now_over << "->"
+					<< next_edit << '+' << next_over;
+				logline << ' ' << rt.field << '=' << now_edit << '+' << now_over << "->"
+						<< next_edit << '+' << next_over;
+				if(next_edit != now_edit || next_over != now_over) {
+					writes[tid].push_back(
+						{static_cast<int>(rt.bit), next_edit, next_over});
 				}
 			}
 			rep << "\n\r    oggetti:";
@@ -2111,8 +2152,9 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 				std::ostringstream ups;
 				ups << "INSERT INTO character_resistance "
 					   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-					<< tid << ',' << r[0] << ",0," << r[1] << ",0) ON DUPLICATE KEY UPDATE "
-					<< "edit_value=" << r[1];
+					<< tid << ',' << r[0] << ",0," << r[1] << ',' << r[2]
+					<< ") ON DUPLICATE KEY UPDATE edit_value=" << r[1]
+					<< ", overedit_value=" << r[2];
 				db->execute(ups.str().c_str());
 				++credited;
 			}

@@ -115,13 +115,13 @@ inline constexpr std::array<EditPoolResistType, 21> kEditPoolResistTypes {{
 	{IMM_FIRE, "fire", "res_fire", "resist_fire", "fuoco"},
 	{IMM_COLD, "cold", "res_cold", "resist_cold", "freddo"},
 	{IMM_ELEC, "elec", "res_elec", "resist_elec", "elettricita'"},
-	{IMM_ENERGY, "energy", "res_energy", "resist_energy", "energia"},
+	{IMM_ENERGY, "energy", "res_energy", "resist_energy", "forza"},
 	{IMM_BLUNT, "blunt", "res_blunt", "resist_blunt", "contundente"},
 	{IMM_PIERCE, "pierce", "res_pierce", "resist_pierce", "perforante"},
 	{IMM_SLASH, "slash", "res_slash", "resist_slash", "taglio"},
 	{IMM_ACID, "acid", "res_acid", "resist_acid", "acido"},
 	{IMM_POISON, "poison", "res_poison", "resist_poison", "veleno"},
-	{IMM_DRAIN, "drain", "res_drain", "resist_drain", "drain"},
+	{IMM_DRAIN, "drain", "res_drain", "resist_drain", "necrotico"},
 	{IMM_SLEEP, "sleep", "res_sleep", "resist_sleep", "sonno"},
 	{IMM_CHARM, "charm", "res_charm", "resist_charm", "charm"},
 	{IMM_HOLD, "hold", "res_hold", "resist_hold", "paralisi"},
@@ -152,6 +152,12 @@ inline constexpr unsigned long kEditPoolResistNotEditable =
 [[nodiscard]] inline constexpr bool edit_pool_resist_editable(const EditPoolResistType& rt) {
 	return (rt.bit & kEditPoolResistNotEditable) == 0u;
 }
+
+/**
+ * Se edit supera cap_pc e c'e' over_cap, sposta l'eccesso in over
+ * (es. strip che ha scritto 100 in edit → 50+50). Idempotente.
+ */
+void edit_pool_normalize_resist_edit_over(int& edit, int& over, unsigned bit);
 
 /** Campo editpool del tipo kEditPoolResistTypes[type_idx]. */
 [[nodiscard]] EditPoolField edit_pool_resist_field(std::size_t type_idx);

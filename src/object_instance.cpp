@@ -3402,13 +3402,16 @@ void append_spell_edit_lines(std::ostringstream& out, const EditTotalsData& data
 	out << "$c0007\n\r";
 }
 
-/** Resistenze editpool: Fisiche / Magiche / Altro (solo tipi != 0). */
+/** Resistenze editpool: tutte le editabili (anche 0); Magiche su 2 righe. */
 void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& data,
 							   std::string_view title, std::string_view group_indent) {
 	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
-	constexpr unsigned long kResistMagic =
-		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_POISON |
-		IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
+	constexpr unsigned long kResistMagicDmg =
+		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_RADIANT |
+		IMM_PSYCHIC | IMM_THUNDER;
+	constexpr unsigned long kResistMagicStatus = IMM_POISON | IMM_DRAIN;
+	constexpr unsigned long kResistGrouped =
+		kResistPhysical | kResistMagicDmg | kResistMagicStatus;
 
 	struct Group {
 		const char* label;
@@ -3417,7 +3420,8 @@ void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& da
 	};
 	const Group groups[] = {
 		{"Fisiche", kResistPhysical, false},
-		{"Magiche", kResistMagic, false},
+		{"Magiche", kResistMagicDmg, false},
+		{"Status", kResistMagicStatus, false},
 		{"Altro", 0UL, true},
 	};
 
@@ -3430,10 +3434,8 @@ void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& da
 			if(!edit_pool_resist_editable(rt)) {
 				continue;
 			}
-			const bool in_phys_magic =
-				(rt.bit & (kResistPhysical | kResistMagic)) != 0u;
 			if(g.other) {
-				if(in_phys_magic) {
+				if((rt.bit & kResistGrouped) != 0u) {
 					continue;
 				}
 			}
@@ -3445,20 +3447,21 @@ void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& da
 				continue;
 			}
 			const auto idx = static_cast<std::size_t>(slot);
-			const int edit = data.edit_resist[idx];
-			const int over = data.overedit_resist[idx];
-			if(edit == 0 && over == 0) {
-				continue;
-			}
+			int edit = data.edit_resist[idx];
+			int over = data.overedit_resist[idx];
+			edit_pool_normalize_resist_edit_over(edit, over, rt.bit);
 			if(any) {
 				line << "  ";
 			}
 			any = true;
 			const int cap = edit_listino_cap_pc(std::string(rt.code).c_str());
+			const int ocap = edit_listino_over_cap(std::string(rt.code).c_str());
 			line << "$c0014" << rt.label << "$c0007 " << ratio_color(edit, cap) << edit
 				 << '/' << cap << "$c0007";
-			if(over != 0) {
-				line << " $c0009over+" << over << "$c0007";
+			if(ocap > 0) {
+				/* Over listino: (over/over_cap), stesso schema del pezzo edit. */
+				line << " " << ratio_color(over, ocap) << '(' << over << '/' << ocap
+					 << ")$c0007";
 			}
 		}
 		if(!any) {

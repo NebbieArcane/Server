@@ -9032,12 +9032,14 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 		GET_MOVE(vict) % move_limit(vict);
 	send_to_char(fmt.str().c_str(), ch);
 
-	/* Resistenze: sempre tutti i tipi, raggruppati come nello score
-	 * (fisiche / magiche / altro). Niente over: sempre 0/0. */
+	/* Resistenze: tutte le editabili; Magiche su 2 gruppi (danni / status). */
 	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
-	constexpr unsigned long kResistMagic =
-		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_POISON |
-		IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
+	constexpr unsigned long kResistMagicDmg =
+		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_RADIANT |
+		IMM_PSYCHIC | IMM_THUNDER;
+	constexpr unsigned long kResistMagicStatus = IMM_POISON | IMM_DRAIN;
+	constexpr unsigned long kResistGrouped =
+		kResistPhysical | kResistMagicDmg | kResistMagicStatus;
 	std::ostringstream res;
 	res << "$c0005Resistenze editpool:\n\r";
 	const auto send_group = [&](const char* label, unsigned long mask, bool other) {
@@ -9048,7 +9050,7 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 				continue; /* plus1..4 binari, sleep/nonmag: non editabili */
 			}
 			const bool in_mask = (rt.bit & mask) != 0u;
-			if(other ? (rt.bit & (kResistPhysical | kResistMagic)) != 0u : !in_mask) {
+			if(other ? (rt.bit & kResistGrouped) != 0u : !in_mask) {
 				continue;
 			}
 			const EditPoolField f = edit_pool_resist_field(i);
@@ -9068,7 +9070,8 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 		}
 	};
 	send_group("Fisiche", kResistPhysical, false);
-	send_group("Magiche", kResistMagic, false);
+	send_group("Magiche", kResistMagicDmg, false);
+	send_group("Status", kResistMagicStatus, false);
 	send_group("Altro", 0UL, true);
 	res << "$c0007";
 	send_to_char(res.str().c_str(), ch);
