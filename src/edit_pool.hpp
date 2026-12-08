@@ -137,8 +137,9 @@ inline constexpr std::array<EditPoolResistType, 21> kEditPoolResistTypes {{
 
 inline constexpr int kEditPoolResistFieldBase = 100;
 
-/** Cap edit resistenza sul PG: 100 per drain/poison/charm, 50 per gli altri.
- *  Le resistenze non hanno over (cap over 0). */
+/** Cap hard su edit_* (motore / strip): 50, o 100 drain/poison/charm.
+ *  Listino tipico: cap_pc=50; drain/poison/charm usano anche over_cap=50
+ *  (effettivo fino a 100 = edit + over). */
 [[nodiscard]] inline constexpr int edit_pool_resist_pc_cap(unsigned bit) {
 	return (bit & (IMM_DRAIN | IMM_POISON | IMM_CHARM)) != 0u ? 100 : 50;
 }

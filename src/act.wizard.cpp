@@ -8967,8 +8967,8 @@ void send_editpool_usage(struct char_data* ch) {
 	   << "  editpool ok                          (solo se edit gratis, liv>=53)\n\r"
 	   << "  editpool no\n\r"
 	   << "Campi: hp mana move hpregen manaregen moveregen spellfail\n\r"
-	   << "       res_<tipo> (o solo <tipo>): resistenza, cap 50 (100 drain/poison/charm),"
-	      " niente over\n\r"
+	   << "       res_<tipo> (o solo <tipo>): resistenza, cap listino tipico 50;\n\r"
+	   << "       drain/poison/charm: over fino a 50 (effettivo 100 = edit+over)\n\r"
 	   << "Cap listino: hp " << edit_listino_cap_pc("hit")
 	   << ", mana " << edit_listino_cap_pc("mana")
 	   << ", move " << edit_listino_cap_pc("move")
@@ -8984,9 +8984,13 @@ void send_editpool_usage(struct char_data* ch) {
 			continue;
 		}
 		any_res = true;
-		os << ' ' << rt.token << ' '
-		   << std::clamp(edit_listino_cap_pc(std::string(rt.code).c_str()), 0,
-						 edit_pool_resist_pc_cap(rt.bit));
+		const int cap = std::clamp(edit_listino_cap_pc(std::string(rt.code).c_str()), 0,
+								   edit_pool_resist_pc_cap(rt.bit));
+		const int oc = edit_listino_over_cap(std::string(rt.code).c_str());
+		os << ' ' << rt.token << ' ' << cap;
+		if(oc > 0) {
+			os << "(over " << oc << ')';
+		}
 	}
 	if(!any_res) {
 		os << " nessuna (righe resist_* spente nel listino)";
@@ -9050,10 +9054,11 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 			const EditPoolField f = edit_pool_resist_field(i);
 			const int edit = edit_pool_active_ref(*vict, f);
 			const int over = edit_pool_over_ref(*vict, f);
+			const int oc = edit_listino_over_cap(std::string(rt.code).c_str());
 			boost::format row(
 				"  %-12s[$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005"
 				" effettiva $c0014%d$c0005");
-			row % rt.field % edit % edit_pool_field_cap(f) % over % 0 %
+			row % rt.field % edit % edit_pool_field_cap(f) % over % oc %
 				GetEffectiveResistance(vict, rt.bit);
 			res << row.str();
 			if(!edit_pool_resist_on_sale(rt)) {
@@ -9624,17 +9629,7 @@ ACTION_FUNC(do_editpool) {
 		send_to_char("Il valore deve essere diverso da 0.\n\r", ch);
 		return;
 	}
-	if(const EditPoolResistType* rt = edit_pool_resist_type(*field);
-	   rt != nullptr && on_over && requested > 0) {
-		boost::format no_over(
-			"Le resistenze non hanno over (over 0/0). Usa: editpool <nome> %s <n> "
-			"(cap %d).\n\r");
-		no_over % rt->field % edit_pool_field_cap(*field);
-		send_to_char(no_over.str().c_str(), ch);
-		return;
-	}
-
-	/* --- over +N: acquisto solo se over_cap > 0 (spellfail); altrimenti avviso. */
+	/* --- over +N: acquisto solo se over_cap > 0 (spellfail, drain/poison/charm, …). */
 	const char* listino_code = editpool_listino_code(*field);
 	const int over_cap = edit_listino_over_cap(listino_code);
 	if(on_over && requested > 0 && over_cap <= 0) {

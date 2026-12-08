@@ -449,8 +449,9 @@ bool persist_pc_defaults_and_rules() {
 		t.tracer(logTracer);
 		const boost::posix_time::ptime now =
 			boost::posix_time::second_clock::universal_time();
+		/* Tutto il seed (anche on_obj / enabled=0): reset = produzione da 0. */
 		for(const auto& e : g_rows) {
-			if(!e.on_pc) {
+			if(!e.mud_supported) {
 				continue;
 			}
 			using Q = odb::query<edit_listino>;
@@ -1211,7 +1212,7 @@ void send_wiz_help(char_data* ch) {
 		"  over_<campo>_step, over_<campo>_inc_pct.\n\r"
 		"Step listino normale (colonna step, default 1): AC oggetto a slot di -10,\n\r"
 		"  cap -40 a pezzo, 10M xp / 15 rune a slot.\n\r"
-		"Scala resistenze -100..+100 (righe resist_<elem>, sul PG via editpool):\n\r"
+		"Scala resistenze: listino 0-50; drain/poison/charm anche over 0-50 (immu):\n\r"
 		"  APPLY_IMMUNE=+50, APPLY_M_IMMUNE=+100, APPLY_SUSC=-100\n\r"
 		"  (resist_equiv / resist_code; i bit in gioco non cambiano).\n\r"
 		"Regole: artifact_mult_num/den, class_mult_1|2|3_num/den, malus_mult_num/den,\n\r"
@@ -1309,7 +1310,13 @@ void dump_listino(char_data* ch) {
 		   << "  xp=" << format_thousands(e.xp)
 		   << "  rune=" << e.rune_num << "/" << e.rune_den
 		   << "  step=" << (e.step > 0 ? e.step : 1)
-		   << "  cap=-" << e.cap_obj << "..+" << e.cap_obj << "\n\r";
+		   << "  cap_pc=" << e.cap_pc;
+		if(e.over_cap > 0) {
+			os << "  over=" << e.over_cap
+			   << " (xp=" << format_thousands(e.over_xp)
+			   << " rune=" << e.over_rune << "/pt)";
+		}
+		os << "\n\r";
 	}
 	send_to_char(os.str().c_str(), ch);
 }

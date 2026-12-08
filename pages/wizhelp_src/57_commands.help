@@ -198,8 +198,8 @@ righe $c0015on_pc=1$c0007 e sulle regole globali.
 $c0014Cap$c0007: max_<campo> (alias: hp/hit, mana, move, hp_regen, mana_regen,
 move_regen, spellfail; anche codice listino pieno es. $c0015max_resist_fire$c0007).
 Default pool: 100 / 150 / 100 / 50 / 50 / 50 / 100.
-Resistenze: cap listino tipico 50 (100 drain/poison/charm); il motore clampa
-uguale; non hanno over.
+Resistenze: cap listino tipico 50. Drain/poison/charm: anche $c0015over_cap$c0007
+50 (fascia immu, prezzi $c0015over_*$c0007); effettivo = edit + over (max 100).
 
 $c0014Prezzo per unita'$c0007: <campo>_xp, <campo>_rune_num, <campo>_rune_den.
 Rune = unita' * num / den (base, senza artifact).
@@ -210,16 +210,17 @@ L'$c0015AC$c0007 (oggetto) si vende a slot di $c001510$c0007 (modifiche di
 I pezzi gia' con valori non multipli restano valutati; le nuove modifiche
 devono rispettare step e cap.
 
-$c0014Scala resistenze$c0007 (-100..+100, step 1): righe $c0015resist_<tipo>$c0007
-vendute sul PG via $c0015editpool$c0007 ($c0015on_pc$c0007). Su oggetto
-($c0015on_obj$c0007 / bit IMMUNE e M_IMMUNE) sono spente: usare
-$c0015configure editpool off immune_*|mimmune_* eq$c0007.
+$c0014Scala resistenze$c0007 (-100..+100, step 1): seed con $c0015resist_<tipo>$c0007
+acquistabili gia' $c0015enabled+on_pc$c0007 (editpool). Drain/poison/charm
+hanno anche over. Bit $c0015immune_*$c0007 / $c0015mimmune_*$c0007 sul EQ
+spenti nel seed ($c0015on_obj=0$c0007).
 Equivalenza legacy con i bit (le meccaniche runtime sono numeriche):
   $c0015APPLY_IMMUNE$c0007  = +50
   $c0015APPLY_M_IMMUNE$c0007 = +100
   $c0015APPLY_SUSC$c0007     = -100
 Colonne $c0015resist_equiv$c0007 / $c0015resist_code$c0007 legano bit e riga
-numerica. Prezzo a punto lineare sul tratto 0-50 / 50-100.
+numerica. Listino 0-50 = prezzo resi; over 0-50 (drain/poison/charm) =
+prezzo immu a punto ($c0015over_xp$c0007 / $c0015over_rune$c0007, inc 0).
 
 $c0014on|off$c0007: senza pg/eq accende/spegne $c0015enabled$c0007; $c0015pg$c0007 =
 $c0015on_pc$c0007; $c0015eq$c0007 = $c0015on_obj$c0007. Salva e ricarica.
@@ -811,8 +812,9 @@ Gestisce il $c0015listino edit$c0007 sul personaggio (hp/mana/move, regen,
 spellfail e resistenze per tipo), non sull'equipaggiamento. I cap attuali
 li stampa il comando (da $c0015configure editpool$c0007 / $c0015edit_listino$c0007).
 L'overedit $c0015spellfail$c0007 da' bonus reale (slot da 5, cap 50, max totale
--150). Le resistenze non hanno over (cap 50, o 100 per drain/poison/charm).
-Sugli altri campi l'over resta solo contabile.
+-150). Drain/poison/charm: listino cap 50 + over cap 50 (prezzo immu a punto);
+effettivo = edit + over. Altre resistenze: solo listino (over_cap 0).
+Sugli altri campi pool l'over resta solo contabile.
 
 Flusso: anteprima -> conferma pagamento -> applica. Paga il PG editato
 (listino ufficiale + artifact; XP=(x mult)/n_classi, rune=ceil(x mult)).
@@ -833,7 +835,7 @@ Campi: hp (hit), mana, move, hpregen, manaregen, moveregen, spellfail,
   res_<tipo> (anche <tipo> o resist_<tipo>; tipi in vendita nel listino).
 
 $c0015editpool <nome>$c0007 (senza campo): pool + resistenze editabili a
-gruppi Fisiche/Magiche/Altro (over 0/0, eventuale "(non in vendita)").
+gruppi Fisiche/Magiche/Altro (over da listino, eventuale "(non in vendita)").
 In $c0015edits$c0007 / $c0015show edits$c0007 le resistenze PG compaiono
 solo se != 0, stessi gruppi.
 
@@ -848,7 +850,9 @@ $c0015Over$c0007:
   +n su spellfail: acquisto a slot (multipli di over_step, default 5).
     Costo: (base+(n-1)*base*inc/100) x artifact x class_mult; rune
     ceil(over_rune x artifact) a slot. Xp ripartito, oro/rune no.
-  +n su resistenze / altri campi (over_cap=0): avviso, nessuna modifica.
+  +n su drain/poison/charm (over_cap=50, step 1, inc 0): prezzo immu a punto
+    x artifact x class_mult; rune ceil(over_rune x artifact) a punto.
+  +n se over_cap=0: avviso, nessuna modifica.
   -n: toglie over (a slot se step>1), rimborso.
 
 $c0015Pagamento$c0007 (dopo anteprima):
@@ -873,6 +877,10 @@ $c0013Esempi$c0007:
   editpool Montero res_fire 10
   editpool ok xp
   editpool Montero fire -5
+  editpool ok rune
+  editpool Montero drain 50
+  editpool ok xp
+  editpool Montero over drain 50
   editpool ok rune
 
 $c0013Vedi anche$c0007: STAT, OEDIT, PEDIT, SHOW, ODUST, CONFIGURE EDITPOOL

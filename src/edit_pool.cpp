@@ -1154,7 +1154,7 @@ bool edit_pool_resist_on_sale(const EditPoolResistType& rt) {
 
 int edit_pool_field_cap(EditPoolField field) {
 	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
-		/* Il listino puo' solo abbassare il cap del motore (50, 100 drain/poison/charm). */
+		/* Il listino puo' solo abbassare il cap hard edit_* (50 / 100 strip). */
 		if(!edit_pool_resist_editable(*rt)) {
 			return 0;
 		}
