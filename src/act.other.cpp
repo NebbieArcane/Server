@@ -64,7 +64,6 @@
 #include "snew.hpp"
 #include "spec_procs.hpp"
 #include "spell_parser.hpp"
-#include "spell_parser.hpp"
 #include "magicutils.hpp"
 #include "utility.hpp"
 namespace Alarmud {
@@ -1782,6 +1781,8 @@ ACTION_FUNC(do_practice) {
 
 	buffer[0] = '\0';
 
+	const bool labels_it = wants_italian_labels(ch);
+
 	if(cmd != CMD_PRACTICE) {
 		return;
 	}
@@ -1807,10 +1808,10 @@ ACTION_FUNC(do_practice) {
 			return;
 		}
 		send_to_char("Conosci le seguenti abilita':\n\r", ch);
-		for(i = 0; *spells[ i ] != '\n' && i < MAX_SPL_LIST; i++)
+		for(i = 0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++)
 			if(CheckPrac(CLASS_WARRIOR,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned &&  // SALVO uso la nuova funz
 					IS_SET(ch->skills[ i + 1 ].flags, SKILL_KNOWN)) {
-				sprintf(buf,"%-30s %s",spells[i], how_good(ch->skills[i+1].learned));
+				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
 				if(IsSpecialized(ch->skills[i+1].special)) {
 					strcat(buf," (special)");
 				}
@@ -1837,7 +1838,7 @@ ACTION_FUNC(do_practice) {
 		for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++)
 			if(CheckPrac(CLASS_THIEF,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned  // SALVO uso la nuova funz
 					&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-				sprintf(buf,"%-30s %s",spells[i],
+				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(),
 						how_good(ch->skills[i+1].learned));
 				if(IsSpecialized(ch->skills[i+1].special)) {
 					strcat(buf," (special)");
@@ -1865,9 +1866,9 @@ ACTION_FUNC(do_practice) {
 				if(spell_info[i+1].spell_pointer &&
 						spell_info[i+1].min_level_magic == max &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-30.30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_magic,
-							spells[i],how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[ i + 1 ].special)) {
 						strcat(buf," (special)");
 					}
@@ -1908,9 +1909,9 @@ ACTION_FUNC(do_practice) {
 						spell_info[i+1].min_level_sorcerer == max &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN) &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN_SORCERER)) {
-					sprintf(buf,"[%2d] %-30.30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_sorcerer,
-							spells[i],how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[i+1].special)) {
 						strcat(buf," (special)");
 					}
@@ -1947,9 +1948,9 @@ ACTION_FUNC(do_practice) {
 				if(spell_info[i+1].spell_pointer &&
 						(spell_info[i+1].min_level_cleric==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-30.30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_cleric,
-							spells[i],how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[i+1].special)) {
 						strcat(buf," (special)");
 					}
@@ -1985,9 +1986,9 @@ ACTION_FUNC(do_practice) {
 				if(spell_info[i+1].spell_pointer &&
 						(spell_info[i+1].min_level_druid==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-30.30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_druid,
-							spells[i],how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[i+1].special)) {
 						strcat(buf," (special)");
 					}
@@ -2019,7 +2020,7 @@ ACTION_FUNC(do_practice) {
 		for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 			if(CheckPrac(CLASS_MONK,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned  // SALVO uso la nuova funz
 					&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-				sprintf(buf,"%-30s %-13s",spells[i],
+				sprintf(buf,"%-60s %-13s",spell_practice_label(i, labels_it).c_str(),
 						how_good(ch->skills[i+1].learned));
 				if(IsSpecialized(ch->skills[i+1].special)) {
 					strcat(buf," (special)");
@@ -2047,7 +2048,7 @@ ACTION_FUNC(do_practice) {
 		for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 			if(CheckPrac(CLASS_BARBARIAN,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned  // SALVO uso la nuova funz
 					&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-				sprintf(buf,"%-30s %s",spells[i],how_good(ch->skills[i+1].learned));
+				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
 				if(IsSpecialized(ch->skills[i+1].special)) {
 					strcat(buf," (special)");
 				}
@@ -2076,9 +2077,9 @@ ACTION_FUNC(do_practice) {
 			for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 				if(ch->skills[i+1].learned && (spell_info[i+1].min_level_ranger==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-30.30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_ranger,
-							spells[i],how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[i+1].special)) {
 						strcat(buf," (special)");
 					}
@@ -2111,9 +2112,9 @@ ACTION_FUNC(do_practice) {
 			for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 				if(ch->skills[i+1].learned && (spell_info[i+1].min_level_psi==max) &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-30.30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_psi,
-							spells[i], how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[i+1].special)) {
 						strcat(buf," (special)");
 					}
@@ -2146,9 +2147,9 @@ ACTION_FUNC(do_practice) {
 			for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 				if(ch->skills[i+1].learned && (spell_info[i+1].min_level_paladin==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-30s %-13s",
+					sprintf(buf,"[%2d] %-60s %-13s",
 							spell_info[i+1].min_level_paladin,
-							spells[i], how_good(ch->skills[i+1].learned));
+							spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
 					if(IsSpecialized(ch->skills[i+1].special)) {
 						strcat(buf," (special)");
 					}
@@ -2172,7 +2173,7 @@ ACTION_FUNC(do_practice) {
 	case 'a': // SALVO implemenento il prac A
 	case 'A': {
 		send_to_char("Conosci anche le seguenti abilita':\n\r", ch);
-		for(i = 0; *spells[ i ] != '\n' && i < MAX_SPL_LIST; i++) {
+		for(i = 0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 			if(ch->skills[i+1].learned) {
 				if(!CheckPrac(0,i+1,GetMaxLevel(ch))) {
 					if(IS_SET(ch->player.iClass, CLASS_DRUID) && CheckPrac(CLASS_DRUID,i+1,GetMaxLevel(ch))) {
@@ -2212,7 +2213,7 @@ ACTION_FUNC(do_practice) {
 				else if(!IS_PRINCE(ch) && CheckPrac(0,i+1,GetMaxLevel(ch))) {
 					continue;
 				}
-				sprintf(buf,"%-30s %s",spells[i], how_good(ch->skills[i+1].learned));
+				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
 				if(IsSpecialized(ch->skills[i+1].special)) {
 					strcat(buf," (special)");
 				}
@@ -3904,7 +3905,8 @@ ACTION_FUNC(do_memorize) {
 					&& MEMORIZED(ch,i+1)) {
 				sprintf(buf, "[%3d] %27s %14s",
 						spell_info[ i + 1 ].min_level_sorcerer,
-						spells[ i ], how_good(ch->skills[ i + 1 ].learned));
+						spell_list_name(i, wants_italian_labels(ch)),
+						how_good(ch->skills[ i + 1 ].learned));
 				if(MEMORIZED(ch, i + 1)) {
 					sprintf(temp, " x%d", ch->skills[ i + 1 ].nummem);
 					strcat(buf,temp);
@@ -3948,7 +3950,7 @@ ACTION_FUNC(do_memorize) {
 		return;
 	}
 
-	spl = old_search_block(argument, 1, qend-1, spells, 0);
+	spl = search_spell_name(argument, 1, qend-1, 0);
 
 	if(!spl || !ch->skills[spl].learned) {  // SALVO metto il controllo sugli allenamenti
 		send_to_char("Sfogli il tuo libro ma non trovi questo incantesimo.\n\r",
@@ -4135,6 +4137,8 @@ void send_set_flags_listing(struct char_data* ch) {
 	AppendSetFlagRow(os, "email", "<indirizzo>", SetTextStateColored(email, emailSet));
 	AppendSetFlagRow(os, "group name", "<nome gruppo>",
 					 SetTextStateColored(groupName, groupSet));
+	AppendSetFlagRow(os, "labels", "it/en",
+					 wants_italian_labels(ch) ? "$c0010IT$c0007" : "$c0007EN$c0007");
 	AppendSetFlagRow(os, "pause", "on/off",
 					 SetFlagOnOffColored(IS_SET(ch->player.user_flags, USE_PAGING)));
 	{
@@ -4159,6 +4163,8 @@ void send_set_flags_listing(struct char_data* ch) {
 					 SetTextStateColored(whoShow ? "showclasses" : "hideclasses",
 										 whoShow));
 	os << "\n\r"
+	   << "labels: resistenze, tipi, apply, extra/wear bit, nomi skill/spell IT|EN "
+		  "(titoli sempre IT).\n\r"
 	   << "warnings: avviso se porti troppi oggetti (limite rent); vale per tutti.\n\r"
 	   << "\n\r"
 	   << "$c0011Nota$c0007: info-bar VT100 = comando $c0013DISPLAY$c0007 (non set).\n\r";
@@ -4394,6 +4400,36 @@ ACTION_FUNC(do_set_flags) {
 			"Uso: set pwp on/off\n\r",
 			"Adesso i danni verranno affiancati dal valore esatto.\n\r",
 			"Adesso il valore esatto di ciascun attacco non verra' mostrato.\n\r");
+		return;
+	}
+	if(!strcmp(type, "labels")) {
+		if(field[0] == '\0') {
+			send_to_char(
+				"Usa 'set labels it/en'\n\r"
+				"it: nomi (resistenze, tipi oggetto, apply) in italiano MAIUSCOLO.\n\r"
+				"en: nomi in inglese (default). I titoli restano in italiano.\n\r",
+				ch);
+			return;
+		}
+		if(!strcasecmp(field, "it") || !strcasecmp(field, "ita") ||
+		   !strcasecmp(field, "italian") || !strcasecmp(field, "italiano")) {
+			SET_BIT(ch->player.user_flags, SHOW_LABELS_IT);
+			send_to_char(
+				"Nomi di resistenze e tipi oggetto in italiano.\n\r",
+				ch);
+			return;
+		}
+		if(!strcasecmp(field, "en") || !strcasecmp(field, "eng") ||
+		   !strcasecmp(field, "english") || !strcasecmp(field, "inglese")) {
+			if(IS_SET(ch->player.user_flags, SHOW_LABELS_IT)) {
+				REMOVE_BIT(ch->player.user_flags, SHOW_LABELS_IT);
+			}
+			send_to_char(
+				"Nomi di resistenze e tipi oggetto in inglese.\n\r",
+				ch);
+			return;
+		}
+		send_to_char("Uso: set labels it/en\n\r", ch);
 		return;
 	}
 	if(!strcmp(type, "show")) {

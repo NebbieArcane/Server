@@ -2361,6 +2361,9 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 				return "$c0003"; /* BROWN — susc lieve */
 			};
 
+			/* Header UI sempre IT; nomi tipo da set labels. */
+			const char** resist_names = immunity_names_for(ch);
+
 			auto append_resist_group = [&](unsigned long mask) -> std::string {
 				std::string line;
 				for(int ri = 0; ri < immunity_flag_count(); ++ri) {
@@ -2376,7 +2379,7 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 						line += "$c0007, ";
 					}
 					line += "$c0014"; /* LT_CYAN — nome */
-					line += immunity_names[ri];
+					line += resist_names[ri];
 					line += " ";
 					line += resist_value_color(rv);
 					if(rv > 0) {
@@ -2398,28 +2401,28 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			};
 			/* | intenzionale: valuta tutte e tre le righe. */
 			const bool any_numeric =
-				send_resist_row("$c0005Resistances (Physical): ", kResistPhysical) |
-				send_resist_row("$c0005Resistances (Magic): ", kResistMagic) |
-				send_resist_row("$c0005Resistances (Other): ", kResistOther);
+				send_resist_row("$c0005Resistenze (fisiche): ", kResistPhysical) |
+				send_resist_row("$c0005Resistenze (magiche): ", kResistMagic) |
+				send_resist_row("$c0005Resistenze (altro): ", kResistOther);
 
 			if(!any_numeric && (k->M_immune || k->immune || k->susc)) {
 				/* Fallback ponte bit se resistance[] non sincronizzato. */
 				if(k->M_immune) {
-					std::string imm = stat_lookup_bits(k->M_immune, immunity_names);
+					std::string imm = stat_lookup_bits(k->M_immune, resist_names);
 					imm += "\n\r";
-					stat_send(ch, "$c0005Immune to: $c0014");
+					stat_send(ch, "$c0005Immune a: $c0014");
 					stat_send(ch, imm);
 				}
 				if(k->immune) {
-					std::string imm = stat_lookup_bits(k->immune, immunity_names);
+					std::string imm = stat_lookup_bits(k->immune, resist_names);
 					imm += "\n\r";
-					stat_send(ch, "$c0005Resistant to: $c0014");
+					stat_send(ch, "$c0005Resistente a: $c0014");
 					stat_send(ch, imm);
 				}
 				if(k->susc) {
-					std::string imm = stat_lookup_bits(k->susc, immunity_names);
+					std::string imm = stat_lookup_bits(k->susc, resist_names);
 					imm += "\n\r";
-					stat_send(ch, "$c0005Susceptible to: $c0014");
+					stat_send(ch, "$c0005Suscettibile a: $c0014");
 					stat_send(ch, imm);
 				}
 			}
@@ -2476,7 +2479,7 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 
 		if(k->specials.affected_by) {
 			std::string aff = stat_lookup_bits(
-				k->specials.affected_by, affected_bits);
+				k->specials.affected_by, affected_bits_for(ch));
 			aff += "\n\r";
 			stat_send(ch, "$c0005Affected by: $c0014");
 			stat_send(ch, aff);
@@ -2484,7 +2487,7 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 
 		if(k->specials.affected_by2) {
 			std::string aff = stat_lookup_bits(
-				k->specials.affected_by2, affected_bits2);
+				k->specials.affected_by2, affected_bits2_for(ch));
 			aff += "\n\r";
 			stat_send(ch, "$c0005Affected by2: $c0014");
 			stat_send(ch, aff);
@@ -2509,24 +2512,25 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 				}
 				if(aff->type <= MAX_EXIST_SPELL) {
 					stat_format(ch, "$c0005Spell : '$c0014%s$c0005'",
-						spells[aff->type - 1]);
+						spell_display_name(aff->type, wants_italian_labels(ch)).c_str());
 					if(ApplyModifierBitNames(aff->location) != nullptr) {
 						stat_format(ch,
 							" $c0005Modifies $c0014%s$c0005: $c0015%s",
-							apply_types[aff->location],
-							FormatApplyModifierText(aff->location, aff->modifier));
+							apply_types_for(ch)[aff->location],
+							FormatApplyModifierText(aff->location, aff->modifier,
+							wants_italian_labels(ch)).c_str());
 					}
 					else {
 						stat_format(ch,
 							" $c0005Modifies $c0014%s $c0005by "
 							"$c0015%d$c0005 points",
-							apply_types[aff->location], aff->modifier);
+							apply_types_for(ch)[aff->location], aff->modifier);
 					}
 
 					const std::string aff_bits =
 						(aff->location != APPLY_AFF2) ?
-						stat_lookup_bits(aff->bitvector, affected_bits) :
-						stat_lookup_bits(aff->bitvector, affected_bits2);
+						stat_lookup_bits(aff->bitvector, affected_bits_for(ch)) :
+						stat_lookup_bits(aff->bitvector, affected_bits2_for(ch));
 					send_to_char((boost::format(
 						" Expires in %3d hours, Bits set %s\n\r")
 						% aff->duration % aff_bits).str().c_str(), ch);
@@ -2660,7 +2664,7 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 		"$c0005Object name: [$c0011%s$c0005], R-number: [$c0014%d$c0005], "
 		"V-number: [$c0011%d$c0005] Item type: $c0014%s\n\r")
 		% j->name % j->item_number % iVNum
-		% stat_lookup_type(GET_ITEM_TYPE(j), item_types)).str().c_str(), ch);
+		% stat_lookup_type(GET_ITEM_TYPE(j), item_types_for(ch))).str().c_str(), ch);
 
 	if(IS_CORPSE(j)) {
 		send_to_char((boost::format(
@@ -2734,16 +2738,17 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 	}
 
 	send_to_char((std::string("$c0005Can be worn on: $c0014") +
-		stat_lookup_bits(j->obj_flags.wear_flags, wear_bits) + "\n\r").c_str(), ch);
+		stat_lookup_bits(j->obj_flags.wear_flags, wear_bits_for(ch)) + "\n\r").c_str(), ch);
 
 	send_to_char((std::string("$c0005Set char bits: $c0014") +
-		stat_lookup_bits(j->obj_flags.bitvector, affected_bits) + "\n\r").c_str(), ch);
+		stat_lookup_bits(j->obj_flags.bitvector, affected_bits_for(ch)) + "\n\r").c_str(), ch);
 
 	send_to_char((std::string("$c0005Extra flags: $c0014") +
-		stat_lookup_bits(j->obj_flags.extra_flags, extra_bits) + "\n\r").c_str(), ch);
+		stat_lookup_bits(j->obj_flags.extra_flags, extra_bits_for(ch)) + "\n\r").c_str(), ch);
 
 	send_to_char((std::string("$c0005Extra flags2: $c0014") +
-		stat_lookup_bits(j->obj_flags.extra_flags2, extra_bits2) + "\n\r").c_str(), ch);
+		stat_lookup_bits(j->obj_flags.extra_flags2, extra_bits2_for(ch)) +
+		"\n\r").c_str(), ch);
 
 	if(j->dust_hp || j->dust_mana || j->dust_move || j->dust_hp_regen ||
 	   j->dust_mana_regen || j->dust_move_regen || j->dust_spellfail) {
@@ -2824,9 +2829,10 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 			if(ApplyModifierBitNames(j->affected[i].location) != nullptr) {
 				send_to_char((boost::format(
 					" $c0005Affects : $c0014%s $c0005: $c0014%s\n\r")
-					% stat_lookup_type(j->affected[i].location, apply_types)
+					% stat_lookup_type(j->affected[i].location, apply_types_for(ch))
 					% FormatApplyModifierText(j->affected[i].location,
-											  j->affected[i].modifier))
+											  j->affected[i].modifier,
+											  wants_italian_labels(ch)))
 								 .str()
 								 .c_str(),
 							 ch);
@@ -2834,7 +2840,7 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 			else {
 				send_to_char((boost::format(
 					" $c0005Affects : $c0014%s $c0005By $c0014%d\n\r")
-					% stat_lookup_type(j->affected[i].location, apply_types)
+					% stat_lookup_type(j->affected[i].location, apply_types_for(ch))
 					% j->affected[i].modifier).str().c_str(), ch);
 			}
 		}
@@ -3284,8 +3290,9 @@ ACTION_FUNC(do_showskills) {
 	}
 	if((mob = get_char_vis(ch, buf)) == NULL) {
 		boost::format fmt("[%3d] %-30s\r\n");
+		const bool labels_it = wants_italian_labels(ch);
 		for(i = 0; i < MAX_EXIST_SPELL; i++) {
-			fmt % (i + 1) % spells[i];
+			fmt % (i + 1) % spell_list_name(i, labels_it);
 			sb.append(fmt.str());
 			fmt.clear();
 		}
@@ -3302,6 +3309,7 @@ ACTION_FUNC(do_showskills) {
 			"NOTE: valori di flags 1=ok 2=C 4=M 8=S 16=T 32=K 64=D 128=W\n\r                      256=B 512=P 1024=R 2048=I\n\r\n\r");
 		sb.append(
 			"SkNum  Nome                          Val Conoscenza    flags\n\r");
+		const bool labels_it = wants_italian_labels(ch);
 		for(i = 0; i < MAX_EXIST_SPELL; i++) {
 			if(spells[i] && *spells[i] != '\n' && mob->skills[i + 1].learned) {
 				string sflags; // SALVO faccio vedere le classi di skills
@@ -3346,7 +3354,8 @@ ACTION_FUNC(do_showskills) {
                     sflags.append("I");
                 }
 				sflags.append("]");
-				fmt % (i + 1) % (spells[i]) % int(mob->skills[i + 1].learned)
+				fmt % (i + 1) % spell_list_name(i, labels_it)
+				% int(mob->skills[i + 1].learned)
 				% how_good(mob->skills[i + 1].learned)
 				% (IsSpecialized(mob->skills[i + 1].special) ?
 				   "(special)" : "") % sflags.c_str();
@@ -3544,7 +3553,7 @@ template <std::size_t N>
 }
 
 /* Definito dopo i constexpr di range. */
-std::string SetFieldExtraHelp(std::string_view field);
+std::string SetFieldExtraHelp(struct char_data* ch, std::string_view field);
 
 void send_set_help(struct char_data* ch) {
 	std::ostringstream os;
@@ -3591,7 +3600,7 @@ void send_set_help(struct char_data* ch) {
 	}
 	os << "\n\r\n\r";
 
-	const std::string extra = SetFieldExtraHelp(field);
+	const std::string extra = SetFieldExtraHelp(ch, field);
 	if(!extra.empty()) {
 		os << extra;
 		if(extra.back() != '\r' && extra.back() != '\n') {
@@ -4517,7 +4526,7 @@ void handle_set_race(char_data* ch, char_data* mob, const std::string& value) {
 	set_mudlog(ch, "race", mob, value);
 }
 
-std::string SetFieldExtraHelp(std::string_view field) {
+std::string SetFieldExtraHelp(struct char_data* ch, std::string_view field) {
 	auto range_i = [](int lo, int hi) {
 		return "$c0013Range$c0007: " + format_thousands(lo) + " .. " + format_thousands(hi) +
 			"\n\r(valori fuori range vengono rifiutati)\n\r";
@@ -4659,7 +4668,7 @@ std::string SetFieldExtraHelp(std::string_view field) {
 	}
 	if(field == "aff1" || field == "aff2") {
 		const char* const* names =
-			(field == "aff1") ? affected_bits : affected_bits2;
+			(field == "aff1") ? affected_bits_for(ch) : affected_bits2_for(ch);
 		std::ostringstream os;
 		os << "$c0013Operazioni$c0007:\n\r"
 		   << "  @ " << field << " <nome>           mostra stato\n\r"
@@ -4951,11 +4960,11 @@ ACTION_FUNC(do_set) {
 	}
 	else if(field == "aff1") {
 		handle_set_affect_bits(ch, mob, "aff1", mob->specials.affected_by,
-			value, affected_bits);
+			value, affected_bits_for(ch));
 	}
 	else if(field == "aff2") {
 		handle_set_affect_bits(ch, mob, "aff2", mob->specials.affected_by2,
-			value, affected_bits2);
+			value, affected_bits2_for(ch));
 	}
 	else if(field == "act") {
 		if(parse_int1(value, parm)) {
@@ -9032,7 +9041,8 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 		GET_MOVE(vict) % move_limit(vict);
 	send_to_char(fmt.str().c_str(), ch);
 
-	/* Resistenze: tutte le editabili; Magiche su 2 gruppi (danni / status). */
+	/* Resistenze: tutte le editabili; Magiche su 2 gruppi (danni / status).
+	 * Gruppi/etichette tipo da label/label_en (non immunity_names). */
 	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
 	constexpr unsigned long kResistMagicDmg =
 		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_RADIANT |
@@ -9040,6 +9050,7 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 	constexpr unsigned long kResistMagicStatus = IMM_POISON | IMM_DRAIN;
 	constexpr unsigned long kResistGrouped =
 		kResistPhysical | kResistMagicDmg | kResistMagicStatus;
+	const bool labels_it = wants_italian_labels(ch);
 	std::ostringstream res;
 	res << "$c0005Resistenze editpool:\n\r";
 	const auto send_group = [&](const char* label, unsigned long mask, bool other) {
@@ -9058,9 +9069,12 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 			const int over = edit_pool_over_ref(*vict, f);
 			const int oc = edit_listino_over_cap(std::string(rt.code).c_str());
 			boost::format row(
-				"  %-12s[$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005"
+				"  %-14s %-12s[$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005"
 				" effettiva $c0014%d$c0005");
-			row % rt.field % edit % edit_pool_field_cap(f) % over % oc %
+			row % edit_pool_resist_display_label(rt, labels_it,
+												 wants_short_en_phys_labels(ch)) %
+				rt.field % edit %
+				edit_pool_field_cap(f) % over % oc %
 				GetEffectiveResistance(vict, rt.bit);
 			res << row.str();
 			if(!edit_pool_resist_on_sale(rt)) {

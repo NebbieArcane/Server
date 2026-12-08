@@ -2937,10 +2937,15 @@ constexpr unsigned long kListinoSpell2Bits = AFF2_DANGER_SENSE;
 	return it == m.end() ? 0ul : it->second;
 }
 
-/* Nomi listino solo per show edits / edits: non tocca affected_bits globale. */
-[[nodiscard]] const char* listino_bit_display_name(const char* name) noexcept {
+/* Nomi listino solo per show edits / edits: non tocca affected_bits globale.
+ * Remap solo sulla tabella EN; la tabella IT ha gia' i nomi display. */
+[[nodiscard]] const char* listino_bit_display_name(const char* name,
+												   bool italian) noexcept {
 	if(!name) {
 		return "";
+	}
+	if(italian) {
+		return name;
 	}
 	if(std::strcmp(name, "SENCE-LIFE") == 0) {
 		return "SENSE-LIFE";
@@ -2956,7 +2961,7 @@ constexpr unsigned long kListinoSpell2Bits = AFF2_DANGER_SENSE;
 
 void append_bit_names_filtered(std::ostringstream& out, unsigned long bits,
 							   const char* names[], unsigned long mask,
-							   const char* color) {
+							   const char* color, bool italian) {
 	bool first = true;
 	unsigned long b = bits & mask;
 	const char* col = (color && *color) ? color : "";
@@ -2967,7 +2972,7 @@ void append_bit_names_filtered(std::ostringstream& out, unsigned long bits,
 			if(!first) {
 				out << ' ';
 			}
-			out << col << listino_bit_display_name(names[i]) << reset;
+			out << col << listino_bit_display_name(names[i], italian) << reset;
 			first = false;
 			b &= ~bit;
 		}
@@ -3340,8 +3345,10 @@ void combat_totals_from_edits(const EditTotalsData& data, long long& tot_hr,
 	tot_ac = map_num(data.numeric_totals, APPLY_AC);
 }
 
-void append_stats_line(std::ostringstream& out, const EditTotalsData& data) {
+void append_stats_line(std::ostringstream& out, const EditTotalsData& data,
+					   bool italian) {
 	out << "$c0014Stats:$c0007";
+	const char** apply_names = italian ? apply_types_ita : apply_types;
 	bool any = false;
 	for(short st : {static_cast<short>(APPLY_STR), static_cast<short>(APPLY_DEX),
 					static_cast<short>(APPLY_CON), static_cast<short>(APPLY_INT),
@@ -3350,7 +3357,11 @@ void append_stats_line(std::ostringstream& out, const EditTotalsData& data) {
 		if(!v) {
 			continue;
 		}
-		out << " $c0014" << apply_loc_name(st) << "$c0007";
+		const char* loc_name =
+			(st >= 0 && apply_names[st] && apply_names[st][0] != '\n') ?
+				apply_names[st] :
+				"loc";
+		out << " $c0014" << loc_name << "$c0007";
 		if(v > 0) {
 			out << '+';
 		}
@@ -3366,45 +3377,52 @@ void append_stats_line(std::ostringstream& out, const EditTotalsData& data) {
 /* Spell listino: APPLY_SPELL (kListinoSpellBits) + DANGER-SENSE su AFF2.
  * Evita il trattino se c'e' solo danger-sense. */
 void append_listino_spells(std::ostringstream& out, unsigned long spl,
-						   unsigned long sp2, const char* color) {
+						   unsigned long sp2, const char* color, bool italian) {
 	const bool has_ds = (sp2 & kListinoSpell2Bits) != 0;
 	const unsigned long shown = spl & kListinoSpellBits;
+	const char** bit_names = italian ? affected_bits_ita : affected_bits;
 	if(shown == 0 && !has_ds) {
 		out << "$c0008-$c0007";
 		return;
 	}
 	if(shown != 0) {
-		append_bit_names_filtered(out, shown, affected_bits, kListinoSpellBits, color);
+		append_bit_names_filtered(out, shown, bit_names, kListinoSpellBits, color,
+								  italian);
 	}
 	if(has_ds) {
 		if(shown != 0) {
 			out << ' ';
 		}
+		const char* ds = italian ? "SENSO-PERICOLO" : "DANGER-SENSE";
 		if(color && *color) {
-			out << color << "DANGER-SENSE$c0007";
+			out << color << ds << "$c0007";
 		}
 		else {
-			out << "DANGER-SENSE";
+			out << ds;
 		}
 	}
 }
 
-void append_spell_edit_lines(std::ostringstream& out, const EditTotalsData& data) {
+void append_spell_edit_lines(std::ostringstream& out, const EditTotalsData& data,
+							 bool italian) {
 	const unsigned long spl_edit = map_bits(data.bit_added, APPLY_SPELL);
 	const unsigned long sp2_edit = map_bits(data.bit_added, APPLY_AFF2);
 	out << "$c0014Spell totali:$c0007 ";
-	append_listino_spells(out, data.spell_present, data.aff2_present, "$c0010");
+	append_listino_spells(out, data.spell_present, data.aff2_present, "$c0010",
+						  italian);
 	out << " | $c0014mancano:$c0007 ";
 	append_listino_spells(out, kListinoSpellBits & ~data.spell_present,
-						  kListinoSpell2Bits & ~data.aff2_present, "$c0009");
+						  kListinoSpell2Bits & ~data.aff2_present, "$c0009", italian);
 	out << "$c0007\n\r$c0014Spell da edit:$c0007 ";
-	append_listino_spells(out, spl_edit, sp2_edit, "$c0010");
+	append_listino_spells(out, spl_edit, sp2_edit, "$c0010", italian);
 	out << "$c0007\n\r";
 }
 
-/** Resistenze editpool: tutte le editabili (anche 0); Magiche su 2 righe. */
+/** Resistenze editpool: tutte le editabili (anche 0); Magiche su 2 righe.
+ *  Titoli gruppo sempre IT; nomi tipo da label/label_en (non immunity_names). */
 void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& data,
-							   std::string_view title, std::string_view group_indent) {
+							   std::string_view title, std::string_view group_indent,
+							   bool italian, bool short_en_phys = false) {
 	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
 	constexpr unsigned long kResistMagicDmg =
 		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_RADIANT |
@@ -3456,8 +3474,10 @@ void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& da
 			any = true;
 			const int cap = edit_listino_cap_pc(std::string(rt.code).c_str());
 			const int ocap = edit_listino_over_cap(std::string(rt.code).c_str());
-			line << "$c0014" << rt.label << "$c0007 " << ratio_color(edit, cap) << edit
-				 << '/' << cap << "$c0007";
+			line << "$c0014"
+				 << edit_pool_resist_display_label(rt, italian, short_en_phys)
+				 << "$c0007 " << ratio_color(edit, cap) << edit << '/' << cap
+				 << "$c0007";
 			if(ocap > 0) {
 				/* Over listino: (over/over_cap), stesso schema del pezzo edit. */
 				line << " " << ratio_color(over, ocap) << '(' << over << '/' << ocap
@@ -3477,7 +3497,8 @@ void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& da
 	out << title << "\n\r" << body.str();
 }
 
-std::string format_edit_totals_staff(const EditTotalsData& data) {
+std::string format_edit_totals_staff(const EditTotalsData& data, bool italian,
+									 bool short_en_phys = false) {
 	long long tot_hr = 0;
 	long long tot_dam = 0;
 	long long tot_sp = 0;
@@ -3492,19 +3513,20 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 		<< ratio_color(data.n_instances, kListinoMaxPieces) << data.n_instances
 		<< '/' << kListinoMaxPieces << "$c0007\n\r";
 	out << "$c0014Pool:$c0007 ";
-	append_ratio(out, "HIT", pool.edit_hp, kEditPoolMaxHit);
+	append_ratio(out, italian ? "PUNTI-FERITA" : "HIT", pool.edit_hp, kEditPoolMaxHit);
 	out << ' ';
-	append_ratio(out, "MANA", pool.edit_mana, kEditPoolMaxMana);
+	append_ratio(out, italian ? "PUNTI-MAGIA" : "MANA", pool.edit_mana, kEditPoolMaxMana);
 	out << ' ';
-	append_ratio(out, "MOVE", pool.edit_move, kEditPoolMaxMove);
+	append_ratio(out, italian ? "MOV" : "MOVE", pool.edit_move, kEditPoolMaxMove);
 	out << " | ";
-	append_ratio(out, "HRgn", pool.edit_hp_regen, kEditPoolMaxHitRegen);
+	append_ratio(out, italian ? "RIG-PF" : "HRgn", pool.edit_hp_regen, kEditPoolMaxHitRegen);
 	out << ' ';
-	append_ratio(out, "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
+	append_ratio(out, italian ? "RIG-PM" : "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
 	out << ' ';
-	append_ratio(out, "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	append_ratio(out, italian ? "RIG-MOV" : "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
 	out << ' ';
-	append_ratio(out, "SF", data.edit_spellfail, edit_listino_cap_pc("spellfail"));
+	append_ratio(out, italian ? "FALL-MAGIA" : "SF", data.edit_spellfail,
+				 edit_listino_cap_pc("spellfail"));
 	out << "\n\r";
 	if(pool.overedit_hp || pool.overedit_mana || pool.overedit_move ||
 	   pool.overedit_hp_regen || pool.overedit_mana_regen || data.overedit_spellfail ||
@@ -3521,26 +3543,27 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 			first = false;
 			out << "$c0009" << lab << '+' << v << "$c0007";
 		};
-		ov("HIT", pool.overedit_hp);
-		ov("MANA", pool.overedit_mana);
-		ov("MOVE", pool.overedit_move);
-		ov("HRgn", pool.overedit_hp_regen);
-		ov("MRgn", pool.overedit_mana_regen);
-		ov("VRgn", pool.overedit_move_regen);
-		ov("SF", data.overedit_spellfail);
+		ov(italian ? "PUNTI-FERITA" : "HIT", pool.overedit_hp);
+		ov(italian ? "PUNTI-MAGIA" : "MANA", pool.overedit_mana);
+		ov(italian ? "MOV" : "MOVE", pool.overedit_move);
+		ov(italian ? "RIG-PF" : "HRgn", pool.overedit_hp_regen);
+		ov(italian ? "RIG-PM" : "MRgn", pool.overedit_mana_regen);
+		ov(italian ? "RIG-MOV" : "VRgn", pool.overedit_move_regen);
+		ov(italian ? "FALL-MAGIA" : "SF", data.overedit_spellfail);
 		out << "$c0007\n\r";
 	}
-	append_resist_edit_groups(out, data, "$c0014Resistenze PG:$c0007", "  ");
+	append_resist_edit_groups(out, data, "$c0014Resistenze PG:$c0007", "  ", italian,
+							  short_en_phys);
 
 	out << "$c0014Cap:$c0007 ";
-	append_ratio(out, "DAM+SP", tot_dam_sp, kListinoMaxDamSp);
+	append_ratio(out, italian ? "DANNO+PM" : "DAM+SP", tot_dam_sp, kListinoMaxDamSp);
 	out << " $c0008(d" << tot_dam << "+sp" << tot_sp << ")$c0007 ";
-	append_ratio(out, "HR", tot_hr, kListinoMaxHitroll);
+	append_ratio(out, italian ? "TPC" : "HR", tot_hr, kListinoMaxHitroll);
 	out << " $c0014AC$c0007 " << tot_ac << "$c0007\n\r";
 	(void)tot_sf;
 
-	append_stats_line(out, data);
-	append_spell_edit_lines(out, data);
+	append_stats_line(out, data, italian);
+	append_spell_edit_lines(out, data, italian);
 
 	(void)data.bit_removed;
 	if(!data.piece_warn.empty()) {
@@ -3566,7 +3589,8 @@ std::string format_edit_totals_staff(const EditTotalsData& data) {
 	return out.str();
 }
 
-std::string format_edit_totals_player(const EditTotalsData& data) {
+std::string format_edit_totals_player(const EditTotalsData& data, bool italian,
+									  bool short_en_phys = false) {
 	long long tot_hr = 0;
 	long long tot_dam = 0;
 	long long tot_sp = 0;
@@ -3597,29 +3621,40 @@ std::string format_edit_totals_player(const EditTotalsData& data) {
 		  << ratio7(cur, maxv) << "$c0007";
 	};
 
+	const char* lab_hit = italian ? "PUNTI-FERITA" : "HIT";
+	const char* lab_mana = italian ? "PUNTI-MAGIA" : "MANA";
+	const char* lab_move = italian ? "MOV" : "MOVE";
+	const char* lab_hrgn = italian ? "RIG-PF" : "HRgn";
+	const char* lab_mrgn = italian ? "RIG-PM" : "MRgn";
+	const char* lab_vrgn = italian ? "RIG-MOV" : "VRgn";
+	const char* lab_sf = italian ? "FALLIMENTO-MAGIA" : "SF";
+	const char* lab_damsp = italian ? "DANNO+POTENZA-MAGICA" : "DAMROLL+SPELLPOWER";
+	const char* lab_hr = italian ? "TIRO-PER-COLPIRE" : "HITROLL";
+
 	std::ostringstream out;
 	out << "$c0015Hai editato sul personaggio:$c0007\n\r  ";
-	pool_cell(out, "HIT", pool.edit_hp, kEditPoolMaxHit);
+	pool_cell(out, lab_hit, pool.edit_hp, kEditPoolMaxHit);
 	out << "   ";
-	pool_cell(out, "MANA", pool.edit_mana, kEditPoolMaxMana);
+	pool_cell(out, lab_mana, pool.edit_mana, kEditPoolMaxMana);
 	out << "   ";
-	pool_cell(out, "MOVE", pool.edit_move, kEditPoolMaxMove);
+	pool_cell(out, lab_move, pool.edit_move, kEditPoolMaxMove);
 	out << "\n\r  ";
-	pool_cell(out, "HRgn", pool.edit_hp_regen, kEditPoolMaxHitRegen);
+	pool_cell(out, lab_hrgn, pool.edit_hp_regen, kEditPoolMaxHitRegen);
 	out << "   ";
-	pool_cell(out, "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
+	pool_cell(out, lab_mrgn, pool.edit_mana_regen, kEditPoolMaxManaRegen);
 	out << "   ";
-	pool_cell(out, "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	pool_cell(out, lab_vrgn, pool.edit_move_regen, kEditPoolMaxMoveRegen);
 	out << "\n\r  ";
-	pool_cell(out, "SF", data.edit_spellfail, edit_listino_cap_pc("spellfail"));
+	pool_cell(out, lab_sf, data.edit_spellfail, edit_listino_cap_pc("spellfail"));
 	if(data.overedit_spellfail > 0) {
-		out << "   $c0014Over SF$c0007  $c0009+" << data.overedit_spellfail
+		out << "   $c0014Over " << lab_sf << "$c0007  $c0009+" << data.overedit_spellfail
 			<< "/"
 			<< edit_listino_over_cap("spellfail")
 			<< "$c0007";
 	}
 	out << "\n\r";
-	append_resist_edit_groups(out, data, "  $c0015Resistenze:$c0007", "    ");
+	append_resist_edit_groups(out, data, "  $c0015Resistenze:$c0007", "    ", italian,
+							  short_en_phys);
 	out << "\n\r";
 
 	out << "$c0015Hai editato sull'equipaggiamento:$c0007\n\r";
@@ -3630,15 +3665,17 @@ std::string format_edit_totals_player(const EditTotalsData& data) {
 			<< (data.n_clan_symbols == 1 ? "" : "i") << ")$c0007";
 	}
 	out << "$c0007\n\r";
-	out << "  $c0014DAMROLL+SPELLPOWER$c0007  "
+	out << "  $c0014" << lab_damsp << "$c0007  "
 		<< ratio_color(tot_dam_sp, kListinoMaxDamSp) << tot_dam_sp << '/'
-		<< kListinoMaxDamSp << "$c0007  $c0008(DAM " << tot_dam << " + SP " << tot_sp
+		<< kListinoMaxDamSp << "$c0007  $c0008("
+		<< (italian ? "DANNO " : "DAM ") << tot_dam
+		<< (italian ? " + PM " : " + SP ") << tot_sp
 		<< ")$c0007\n\r";
-	out << "  $c0014HITROLL$c0007  " << ratio_color(tot_hr, kListinoMaxHitroll)
+	out << "  $c0014" << lab_hr << "$c0007  " << ratio_color(tot_hr, kListinoMaxHitroll)
 		<< tot_hr << '/' << kListinoMaxHitroll << "$c0007\n\r\n\r";
 
-	append_stats_line(out, data);
-	append_spell_edit_lines(out, data);
+	append_stats_line(out, data, italian);
+	append_spell_edit_lines(out, data, italian);
 	return out.str();
 }
 
@@ -3685,7 +3722,9 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 		break;
 	}
 
-	send_edit_totals_page(ch, format_edit_totals_staff(data));
+	send_edit_totals_page(
+		ch, format_edit_totals_staff(data, wants_italian_labels(ch),
+									 wants_short_en_phys_labels(ch)));
 }
 
 void object_instance_show_own_edits(struct char_data* ch) {
@@ -3725,7 +3764,9 @@ void object_instance_show_own_edits(struct char_data* ch) {
 	}
 	data.n_clan_symbols = count_held_clan_symbols(pc);
 
-	send_edit_totals_page(ch, format_edit_totals_player(data));
+	send_edit_totals_page(
+		ch, format_edit_totals_player(data, wants_italian_labels(ch),
+									  wants_short_en_phys_labels(ch)));
 }
 
 bool object_instance_owner_dam_sp_totals(const char* owner_name, ObjInstDamSpTotals& out) {

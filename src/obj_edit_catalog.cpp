@@ -718,19 +718,23 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 [[nodiscard]] static std::string format_portal_affect_modifier(int loc, int mod) {
 	char buf[MAX_STRING_LENGTH];
 	buf[0] = '\0';
+	/* Label display portal: italiano (come rt.label / headers edits). */
 	switch(loc) {
 	case APPLY_M_IMMUNE:
 	case APPLY_IMMUNE:
 	case APPLY_SUSC:
-		return format_portal_bit_names(static_cast<unsigned long>(mod), immunity_names);
+		return format_portal_bit_names(static_cast<unsigned long>(mod), immunity_names_ita);
 	case APPLY_SPELL:
-		return format_portal_bit_names(static_cast<unsigned long>(mod), affected_bits);
+		return format_portal_bit_names(static_cast<unsigned long>(mod), affected_bits_ita);
 	case APPLY_AFF2:
-		return format_portal_bit_names(static_cast<unsigned long>(mod), affected_bits2);
+		return format_portal_bit_names(static_cast<unsigned long>(mod), affected_bits2_ita);
 	case APPLY_WEAPON_SPELL:
 	case APPLY_EAT_SPELL:
-		if(mod >= 1 && spells[mod - 1] && *spells[mod - 1] && *spells[mod - 1] != '\n') {
-			return spells[mod - 1];
+		if(mod >= 1) {
+			const std::string sn = spell_display_name(mod, true);
+			if(!sn.empty() && sn[0] != '!' && sn.compare(0, 10, "UNDEFINED(") != 0) {
+				return sn;
+			}
 		}
 		return std::to_string(mod);
 	case APPLY_RACE_SLAYER:
@@ -775,8 +779,8 @@ Json object_affect_slots_json(const struct obj_data* obj) {
 			s["location"] = loc;
 			if(loc > APPLY_NONE) {
 				char buf[MAX_STRING_LENGTH];
-				sprinttype(loc, apply_types, buf);
-				/* apply_types: RESISTANCE / IMMUNITY / SPELL AFFECT … */
+				sprinttype(loc, apply_types_ita, buf);
+				/* apply_types_ita: display portal (parsing resta EN altrove). */
 				s["location_name"] = buf;
 			}
 			s["modifier"] = mod;

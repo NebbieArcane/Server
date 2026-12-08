@@ -5080,11 +5080,12 @@ ACTION_FUNC(do_spells) {
 	init_string_block(&sb);
 	{
 		std::ostringstream header;
-		header << "[#  ] " << std::left << std::setw(30) << "SPELL/SKILL"
+		header << "[#  ] " << std::left << std::setw(60) << "SPELL/SKILL"
 			   << "  MANA, Cl, Mu, Dr, Sc, Pa, Ra, Ps\n\r";
 		append_to_string_block(&sb, header.str().c_str());
 	}
 
+	const bool labels_it = wants_italian_labels(ch);
 	for(int i = 1, spl = 0; i <= MAX_EXIST_SPELL; ++i, ++spl) {
 		if(chMaxLevel > IMMORTALE
 				|| (spell_info[i].min_level_cleric < ABS_MAX_LVL
@@ -5095,7 +5096,8 @@ ACTION_FUNC(do_spells) {
 			else {
 				std::ostringstream line;
 				/* byte/ubyte are char types: stream as int or ostream prints ASCII glyphs. */
-				line << "[" << std::setw(3) << i << "] " << std::left << std::setw(30) << spells[spl]
+				line << "[" << std::setw(3) << i << "] " << std::left << std::setw(60)
+					 << spell_practice_label(spl, labels_it)
 					 << std::right << "  <" << std::setw(3)
 					 << static_cast<int>(spell_info[i].min_usesmana) << "> "
 					 << std::setw(2) << static_cast<int>(spell_info[i].min_level_cleric) << " "
@@ -5471,7 +5473,7 @@ ACTION_FUNC(do_attribute) {
 		act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 	}
 	if(attr_numeric) {
-		/* Tre righe resistenze (solo tipi != 0), etichette in italiano. */
+		/* Header UI sempre IT; nomi tipo (POISON/…) da set labels. */
 		constexpr unsigned long kResistPhysical =
 			IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
 		constexpr unsigned long kResistMagic =
@@ -5480,6 +5482,7 @@ ACTION_FUNC(do_attribute) {
 		constexpr unsigned long kResistOther =
 			IMM_SLEEP | IMM_CHARM | IMM_HOLD | IMM_NONMAG |
 			IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4;
+		const char** resist_names = immunity_names_for(ch);
 
 		auto append_resist_group = [&](unsigned long mask) -> std::string {
 			std::string line;
@@ -5496,7 +5499,7 @@ ACTION_FUNC(do_attribute) {
 					line += "$c0007, ";
 				}
 				line += "$c0014";
-				line += immunity_names[ri];
+				line += resist_names[ri];
 				line += " $c0015";
 				if(rv > 0) {
 					line += "+";
@@ -5505,7 +5508,7 @@ ACTION_FUNC(do_attribute) {
 			}
 			return line;
 		};
-		auto send_resist_it = [&](const char* label, unsigned long mask) {
+		auto send_resist_row = [&](const char* label, unsigned long mask) {
 			const std::string body = append_resist_group(mask);
 			if(body.empty()) {
 				return;
@@ -5516,9 +5519,9 @@ ACTION_FUNC(do_attribute) {
 			msg += body;
 			act(msg.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 		};
-		send_resist_it("Resistenze (fisiche):", kResistPhysical);
-		send_resist_it("Resistenze (magiche):", kResistMagic);
-		send_resist_it("Resistenze (altro):", kResistOther);
+		send_resist_row("Resistenze (fisiche):", kResistPhysical);
+		send_resist_row("Resistenze (magiche):", kResistMagic);
+		send_resist_row("Resistenze (altro):", kResistOther);
 	}
 	if(chMaxLevel >= MAESTRO_DEL_CREATO) {
 		std::string msg = "$c0005Hit:$c0014+";
@@ -5570,7 +5573,8 @@ ACTION_FUNC(do_attribute) {
 					if(*spells[aff->type-1] || *spells[aff->type-1]=='!') {
 
 						std::string spellLine = "$c0005Spell : '$c0014";
-						spellLine += spells[aff->type - 1];
+						spellLine += spell_display_name(aff->type,
+														 wants_italian_labels(ch));
 						spellLine += "$c0005' - $c0014";
 						spellLine += std::to_string(static_cast<int>(aff->duration));
 						spellLine += "$c0005";
@@ -5661,7 +5665,7 @@ ACTION_FUNC(do_value) {
 		header += (obj->short_description ? obj->short_description : "(null)");
 		header += ".  Tipo: ";
 		std::array<char, 512> typeBuf{};
-		sprinttype(GET_ITEM_TYPE(obj), item_types, typeBuf.data());
+		sprinttype(GET_ITEM_TYPE(obj), item_types_for(ch), typeBuf.data());
 		header += typeBuf.data();
 		header += "\n\r";
 		send_to_char(header.c_str(), ch);
@@ -5677,7 +5681,8 @@ ACTION_FUNC(do_value) {
 			std::string affLine = fname(obj->name);
 			affLine += " ti da' le seguenti abilita': ";
 			std::array<char, MAX_STRING_LENGTH> affBuf{};
-			sprintbit((unsigned long)obj->obj_flags.bitvector, affected_bits, affBuf.data());
+			sprintbit((unsigned long)obj->obj_flags.bitvector, affected_bits_for(ch),
+					  affBuf.data());
 			affLine += affBuf.data();
 			affLine += "\n\r";
 			send_to_char(affLine.c_str(), ch);
@@ -5687,8 +5692,9 @@ ACTION_FUNC(do_value) {
 	if(number(1, 101) < ch->skills[SKILL_EVALUATE].learned / 2) {
 		send_to_char("L'oggetto e': ", ch);
 		std::array<char, MAX_STRING_LENGTH> extraBuf{};
-		sprintbit2((unsigned long)obj->obj_flags.extra_flags, extra_bits,
-				   (unsigned long)obj->obj_flags.extra_flags2, extra_bits2, extraBuf.data());
+		sprintbit2((unsigned long)obj->obj_flags.extra_flags, extra_bits_for(ch),
+				   (unsigned long)obj->obj_flags.extra_flags2, extra_bits2_for(ch),
+				   extraBuf.data());
 		std::string extraLine(extraBuf.data());
 		extraLine += "\n\r";
 		send_to_char(extraLine.c_str(), ch);
@@ -6271,7 +6277,7 @@ void show_skill_append_cylinder_sheet(struct char_data* ch, ShowSkillSpellColumn
 			std::string line = "[";
 			line += std::to_string(max);
 			line += "] ";
-			line += spells[i];
+			line += spell_list_name(i, wants_italian_labels(ch));
 			line += " ";
 			line += how_good(ch->skills[i + 1].learned);
 			line += " \n\r";
@@ -6291,7 +6297,7 @@ void show_skill_append_martial_sheet(struct char_data* ch, int classe, std::stri
 		/* Livello mostrato: placeholder 1 finche' spell_info non avra' colonne per guerriero/ladro/monaco/barbaro
 		 * (vedi todo: estendere spell_list / spell_info_type per tutte le classi). */
 		std::string line = "[1] ";
-		line += spells[i];
+		line += spell_list_name(i, wants_italian_labels(ch));
 		line += " ";
 		line += how_good(ch->skills[i + 1].learned);
 		line += " \n\r";

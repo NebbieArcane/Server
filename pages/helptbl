@@ -1709,6 +1709,10 @@ Opzioni (per tutti i giocatori):
 		Email visibile con WHOIS. Senza valore la cancella.
   $c0013group name$c0007	<nome>
 		Imposta il nome del gruppo (solo il capo gruppo).
+  $c0013labels$c0007		it/en
+		Nomi di resistenze, tipi oggetto e apply in italiano o inglese
+		(attribute, edits, value, identify, stat). Default: inglese.
+		I titoli (Resistenze, Fisiche, …) restano in italiano.
   $c0013pause$c0007		on/off
 		Pausa a fine pagina (paging).
   $c0013pkill$c0007		on/enable
@@ -2188,6 +2192,9 @@ Mostra gli attributi del personaggio (forza, intelligenza, ecc.).
 Con $c0013set show new$c0007 (solo principi; gli immortali sempre) i testi
 descrittivi includono i valori tra parentesi (AC, hit/dam, spellpower,
 indice eq, spellfail) e le resistenze su tre righe (fisiche, magiche, altro).
+
+Con $c0013set labels it/en$c0007 i nomi dei tipi di resistenza sono in
+italiano o inglese (default inglese); i titoli restano in italiano.
 
 $c0013Vedi anche$c0007: SCORE, SET
 

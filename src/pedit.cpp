@@ -369,8 +369,10 @@ MOBSPECIAL_FUNC(EditMaster) {
 					send_to_char(scom, ch);
 					for(temp = 0; temp < MAX_OBJ_AFFECT; temp++)
 						if(obj->affected[temp].location == APPLY_WEAPON_SPELL) {
-							sprintf(scom, "$c0015Magia:$c0007 %s \n\r",
-									spells[obj->affected[temp].modifier - 1]);
+							const std::string sn = spell_display_name(
+								obj->affected[temp].modifier,
+								wants_italian_labels(ch));
+							sprintf(scom, "$c0015Magia:$c0007 %s \n\r", sn.c_str());
 							send_to_char(scom, ch);
 						}
 
@@ -381,19 +383,19 @@ MOBSPECIAL_FUNC(EditMaster) {
 							char buf2[256];
 
 							if(obj->affected[temp].location == APPLY_SPELL) {
-								sprintbit(obj->affected[temp].modifier, affected_bits, buf2);
+								sprintbit(obj->affected[temp].modifier, affected_bits_for(ch), buf2);
 								sprintf(scom, "$c0015Magia:$c0007 %.80s da %.80s \n\r",
-										apply_types[obj->affected[temp].location], buf2);
+										apply_types_for(ch)[obj->affected[temp].location], buf2);
 							}
 							else if(obj->affected[temp].location == APPLY_IMMUNE
 									|| obj->affected[temp].location == APPLY_M_IMMUNE) {
-								sprintbit(obj->affected[temp].modifier, immunity_names, buf2);
+								sprintbit(obj->affected[temp].modifier, immunity_names_for(ch), buf2);
 								sprintf(scom, "Protezione tipo: $c0015%.80s$c0007 %.80s \n\r",
-										apply_types[obj->affected[temp].location], buf2);
+										apply_types_for(ch)[obj->affected[temp].location], buf2);
 							}
 							else
 								sprintf(scom, "Applica a $c0015%s$c0007 %d \n\r",
-										apply_types[obj->affected[temp].location],
+										apply_types_for(ch)[obj->affected[temp].location],
 										obj->affected[temp].modifier);
 							send_to_char(scom, ch);
 						}

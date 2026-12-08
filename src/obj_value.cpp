@@ -487,15 +487,19 @@ static const char* kContainerLockBits[] = {"Closeable", "Pickproof", "Closed", "
 static const char* kLiquidFlagBits[] = {"Poisoned", "Endless", "\n"};
 
 const char** ApplyModifierBitNames(int location) {
+	return ApplyModifierBitNames(location, false);
+}
+
+const char** ApplyModifierBitNames(int location, bool italian) {
 	switch(location) {
 	case APPLY_IMMUNE:
 	case APPLY_SUSC:
 	case APPLY_M_IMMUNE:
-		return immunity_names;
+		return italian ? immunity_names_ita : immunity_names;
 	case APPLY_SPELL:
-		return affected_bits;
+		return italian ? affected_bits_ita : affected_bits;
 	case APPLY_AFF2:
-		return affected_bits2;
+		return italian ? affected_bits2_ita : affected_bits2;
 	case APPLY_ALIGN_SLAYER:
 		return kAlignSlayerBits;
 	default:
@@ -537,7 +541,11 @@ std::string FormatBitNamesFromMod(long mod, const char** names) {
 }
 
 std::string FormatApplyModifierText(int location, long mod) {
-	const char** names = ApplyModifierBitNames(location);
+	return FormatApplyModifierText(location, mod, false);
+}
+
+std::string FormatApplyModifierText(int location, long mod, bool italian) {
+	const char** names = ApplyModifierBitNames(location, italian);
 	if(names != nullptr) {
 		return FormatBitNamesFromMod(mod, names);
 	}

@@ -383,6 +383,325 @@ const char* spells[]= {
 	"\n"
 };
 
+const char* spells_ita[] = {
+	"armatura",
+	"teletrasporto",
+	"benedizione",
+	"cecita'",
+	"mani di fuoco",
+	"richiamo del fulmine",
+	"incanta persona",
+	"tocco gelido",
+	"clone",
+	"raggio multicolore",
+	"controllo del tempo",
+	"crea cibo",
+	"crea acqua",
+	"cura cecita'",
+	"cura critica",
+	"cura leggera",
+	"maledizione",
+	"rileva il male",
+	"rileva invisibile",
+	"rileva magia",
+	"rileva veleno",
+	"dissolvi male",
+	"terremoto",
+	"incanta arma",
+	"prosciugamento vitale",
+	"palla di fuoco",
+	"ferita devastante",
+	"guarigione",
+	"invisibilita'",
+	"fulmine",
+	"localizza oggetto",
+	"dardo magico",
+	"veleno",
+	"protezione dal male",
+	"rimuovi maledizione",
+	"santuario",
+	"stretta folgorante",
+	"sonno",
+	"forza",
+	"evoca",
+	"ventriloquio",
+	"parola di richiamo",
+	"rimuovi veleno",
+	"senso vita",
+	"furtivita'",
+	"nascondigli",
+	"rubare",
+	"pugnalata",
+	"scassinare",
+	"calcio",
+	"spallata",
+	"salvataggio",
+	"identificare",
+	"infravisione",
+	"ferita leggera",
+	"ferita critica",
+	"colonna di fiamme",
+	"dissolvi bene",
+	"debolezza",
+	"dissolvi magia",
+	"apertura",
+	"conosci allineamento",
+	"anima morti",
+	"paralisi",
+	"rimuovi paralisi",
+	"paura",
+	"scarica acida",
+	"respirare acqua",
+	"volare",
+	"cono di freddo",
+	"sciame di meteore",
+	"tempesta di ghiaccio",
+	"scudo",
+	"evoca mostro I",
+	"evoca mostro II",
+	"evoca mostro III",
+	"evoca mostro IV",
+	"evoca mostro V",
+	"evoca mostro VI",
+	"evoca mostro VII",
+	"scudo di fuoco",
+	"incanta mostro",
+	"cura grave",
+	"ferita grave",
+	"ristoro",
+	"secondo fiato",
+	"scaccia non morti",
+	"soccorso",
+	"crea luce",
+	"luce continua",
+	"calma",
+	"pelle di pietra",
+	"evoca elementale",
+	"vista vera",
+	"creazione minore",
+	"fuoco fatato",
+	"nebbia fatata",
+	"cacodemone",
+	"metamorfosi",
+	"mana",
+	"cammino astrale",
+	"resurrezione",
+	"banchetto degli eroi",
+	"volo di gruppo",
+	"soffio",
+	"ragnatela",
+	"traccia minore",
+	"traccia maggiore",
+	"golem",
+	"trova famiglio",
+	"trasforma bastone",
+	"parola sacra",
+	"parola empia",
+	"parola della morte",
+	"parola della cecita'",
+	"fulmini a catena",
+	"spavento",
+	"aiuto",
+	"comando",
+	"cambio forma",
+	"mente debole",
+	"clava magica",
+	"bacche curative",
+	"lama elementale",
+	"crescita animale",
+	"crescita insetti",
+	"morte strisciante",
+	"comunione",
+	"evoca animali I",
+	"evoca animali II",
+	"evoca animali III",
+	"servo di fuoco",
+	"servo di terra",
+	"servo d'acqua",
+	"servo del vento",
+	"reincarnazione",
+	"incanta vegetale",
+	"crescita vegetale",
+	"albero",
+	"anima roccia",
+	"viaggio sugli alberi",
+	"viaggio",
+	"amicizia animale",
+	"invisibile agli animali",
+	"rallenta veleno",
+	"intrappolare",
+	"laccio",
+	"raffica di vento",
+	"pelle di corteccia",
+	"raggio solare",
+	"deforma arma",
+	"surriscalda",
+	"trova trappole",
+	"tempesta di fuoco",
+	"accelerazione",
+	"rallentamento",
+	"diavolo di sabbia",
+	"conosci mostro",
+	"trasporto vegetale",
+	"parla con le piante",
+	"silenzio",
+	"messaggio",
+	"teletrasporto sicuro",
+	"portale",
+	"cavalca drago",
+	"cavalcare",
+	"",
+	"cura minore",
+	"mantra",
+	"primo soccorso",
+	"linguaggio dei segni",
+	"equitazione",
+	"cambio bersaglio",
+	"schivata",
+	"disattiva trappola",
+	"ritirata",
+	"palmo vibrante",
+	"caduta sicura",
+	"finta morte",
+	"caccia",
+	"trova trappola",
+	"balzo",
+	"disarma",
+	"leggi magia",
+	"valutare",
+	"spiare",
+	"sfondare porte",
+	"nuotare",
+	"necromanzia",
+	"conoscenza vegetale",
+	"demonologia",
+	"conoscenza animale",
+	"conoscenza rettili",
+	"conoscenza gente",
+	"conoscenza giganti",
+	"altra conoscenza",
+	"travestimento",
+	"scalare",
+	"indagine",
+	"getto bollente",
+	"immagini speculari",
+	"spiare (t)",
+	"origliare",
+	"parata",
+	"minatore",
+	"melma verde",
+	"furia",
+	"conciare",
+	"evita pugnalata",
+	"trova cibo",
+	"trova acqua",
+	"pregare",
+	"memorizzare",
+	"urlo",
+	"oscurita'",
+	"invulnerabilita' minore",
+	"invulnerabilita' maggiore",
+	"protezione dal drain",
+	"protezione dal soffio",
+	"guscio anti-magia",
+	"varco",
+	"portale psi",
+	"evoca psi",
+	"invisibilita' psi",
+	"cannibalizzare",
+	"manto di fiamme",
+	"vista aura",
+	"grande vista",
+	"scoppio psionico",
+	"ipnosi",
+	"meditare",
+	"spiare",
+	"adrenalina",
+	"pozioni",
+	"razione",
+	"grido di guerra",
+	"benedire",
+	"imposizione delle mani",
+	"salvataggio eroico",
+	"doppia arma",
+	"scudo psi",
+	"protezione dal male di gruppo",
+	"getto prismatico",
+	"nube di fuoco",
+	"raggio disintegrante",
+	"lingua comune",
+	"lingua elfica",
+	"lingua halfling",
+	"lingua nanica",
+	"lingua orchesca",
+	"lingua gigante",
+	"lingua orchi",
+	"lingua gnomesca",
+	"esp",
+	"comprendi lingue",
+	"protezione dal fuoco",
+	"protezione dal freddo",
+	"protezione dalla forza",
+	"protezione dall'elettricita'",
+	"incanta armatura",
+	"messaggero",
+	"protezione soffio fuoco",
+	"protezione soffio gelo",
+	"protezione soffio elettrico",
+	"protezione soffio acido",
+	"protezione soffio gas",
+	"occhio del mago",
+	"ustione mentale",
+	"chiaroveggenza",
+	"senso del pericolo",
+	"disintegrazione psionica",
+	"telecinesi",
+	"levitazione",
+	"aggiustamento cellulare",
+	"camaleonte",
+	"forza psionica",
+	"mente sul corpo",
+	"viaggio probabilistico",
+	"teletrasporto psionico",
+	"dominazione",
+	"cancellazione mentale",
+	"schiacciamento psichico",
+	"torre di volonta'",
+	"mente vuota",
+	"impersonificazione psichica",
+	"ultra scoppio",
+	"intensificare",
+	"individuare",
+	"immolazione",
+	"missione",
+	"daimoku",
+	"forgiare",
+	"determinare",
+	"equilibrio",
+	"!innato volo!",
+	"!innato respira acqua!",
+	"!innato infravisione!",
+	"!innato rileva male!",
+	"!innato prot male!",
+	"ferita lacerante",
+	"scudo di mana",
+	"mente sulla materia",
+	"!ricordo hp!",
+	"!destino hp!",
+	"colpo di elsa",
+	"ululato di furia",
+	"punto di pressione",
+	"colpo sleale",
+	"rimprovero sacro",
+	"colpo tattico",
+	"frantuma spell",
+	"rimprovero divino",
+	"laccio di spine",
+	"spina mentale",
+	"\n"
+};
+
+
 
 const byte saving_throws[MAX_CLASS][5][ABS_MAX_LVL] = {
 	{
@@ -1599,13 +1918,17 @@ void say_spell(struct char_data* ch, int si) {
 
 
 	std::snprintf(buf2, sizeof(buf2), "$n pronuncia le parole, '$c0015%.20000s$c0007'.", buf);
-	std::snprintf(buf, sizeof(buf), "$n pronuncia le parole, '$c0015%s$c0007'.", spells[si-1]);
 
 	for(temp_char = real_roomp(ch->in_room)->people;
 			temp_char;
 			temp_char = temp_char->next_in_room) {
 		if(temp_char != ch) {
 			if(GET_RACE(ch) == GET_RACE(temp_char)) {
+				const std::string clear =
+					spell_display_name(si, wants_italian_labels(temp_char));
+				std::snprintf(buf, sizeof(buf),
+							  "$n pronuncia le parole, '$c0015%s$c0007'.",
+							  clear.c_str());
 				act(buf, FALSE, ch, 0, temp_char, TO_VICT);
 			}
 			else {
@@ -2111,7 +2434,7 @@ ACTION_FUNC(do_cast) {
 		return;
 	}
 
-	const int spl = old_search_block(argument, 1, qend - 1, spells, 0);
+	const int spl = search_spell_name(argument, 1, qend - 1, 0);
 	if(!spl) {
 		send_to_char("Fantastico! Non e' successo nulla!\n\r", ch);
 		return;
@@ -2329,7 +2652,8 @@ ACTION_FUNC(do_cast) {
 		return;
 	}
 
-	act((std::string("Pronunci le parole, '$c0015") + spells[spl - 1] + "$c0007'.").c_str(),
+	act((std::string("Pronunci le parole, '$c0015") +
+		 spell_display_name(spl, wants_italian_labels(ch)) + "$c0007'.").c_str(),
 		false, ch, nullptr, nullptr, TO_CHAR);
 
 	/* costi PRIMA della spell (il forget dopo il cast non dimenticava il recall 'poly') */
@@ -2500,11 +2824,15 @@ void check_falling_obj(struct obj_data* obj, int room) {
 }
 
 std::string spell_display_name(int spell_num) {
+	return spell_display_name(spell_num, false);
+}
+
+std::string spell_display_name(int spell_num, bool italian) {
 	if(spell_num == SPELL_RICORDO_HP) {
-		return "echoes of the past";
+		return italian ? "echi del passato" : "echoes of the past";
 	}
 	if(spell_num == SPELL_DESTINO_HP) {
-		return "threads of fate";
+		return italian ? "fili del destino" : "threads of fate";
 	}
 	int count = 0;
 	while(spells[count] != nullptr && *spells[count] != '\n') {
@@ -2513,7 +2841,51 @@ std::string spell_display_name(int spell_num) {
 	if(spell_num < 1 || spell_num > count) {
 		return "UNDEFINED(" + std::to_string(spell_num) + ")";
 	}
-	return spells[spell_num - 1];
+	const char* const* table = italian ? spells_ita : spells;
+	const char* name = table[spell_num - 1];
+	if(name == nullptr || *name == '\0') {
+		name = spells[spell_num - 1];
+	}
+	return name ? name : "";
+}
+
+const char* spell_list_name(int zero_based_index, bool italian) {
+	if(zero_based_index < 0) {
+		return "";
+	}
+	const char* const* table = italian ? spells_ita : spells;
+	if(table[zero_based_index] == nullptr || *table[zero_based_index] == '\n') {
+		return "";
+	}
+	if(italian && (table[zero_based_index][0] == '\0') && spells[zero_based_index]) {
+		return spells[zero_based_index];
+	}
+	return table[zero_based_index];
+}
+
+std::string spell_practice_label(int zero_based_index, bool italian) {
+	const char* primary = spell_list_name(zero_based_index, italian);
+	if(primary == nullptr || *primary == '\0') {
+		return "";
+	}
+	/* EN: solo nome comando. IT: "calcio (kick)" per sapere cosa digitare. */
+	if(!italian) {
+		return primary;
+	}
+	const char* en = spell_list_name(zero_based_index, false);
+	if(en == nullptr || *en == '\0' || *primary == '!' || *en == '!' ||
+	   strcasecmp(primary, en) == 0) {
+		return primary;
+	}
+	return std::string(primary) + " (" + en + ")";
+}
+
+int search_spell_name(const char* argument, int begin, int length, int mode) {
+	int n = old_search_block(argument, begin, length, spells, mode);
+	if(n > 0) {
+		return n;
+	}
+	return old_search_block(argument, begin, length, spells_ita, mode);
 }
 
 } // namespace Alarmud

@@ -4642,7 +4642,7 @@ MOBSPECIAL_FUNC(monk_master) {
             {
                 send_to_char("Come $c0015Principe$c0007 ti posso insegnare:\n\r", ch);
                 sprintf(buf,"[%d] %s:  %s \n\r",
-                        PRINCIPE,spells[SKILL_FEIGN_DEATH-1],
+                        PRINCIPE,spell_practice_label(SKILL_FEIGN_DEATH-1, wants_italian_labels(ch)).c_str(),
                         how_good(ch->skills[SKILL_FEIGN_DEATH].learned));
                 send_to_char(buf, ch);
                 send_to_char("Ed anche:\n\r", ch);
@@ -4976,7 +4976,7 @@ MOBSPECIAL_FUNC(DruidGuildMaster) {
 							(spell_info[i+1].min_level_druid <= ((IS_IMMORTAL(ch) && GetMaxLevel(guildmaster)>50) ? IMMORTAL : (GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster)-10)))) { // SALVO adesso gli immortali possono praccare
 						sprintf(buf,"[%d] %s %s \n\r",
 								spell_info[i+1].min_level_druid,
-								spells[i],how_good(ch->skills[i+1].learned));
+								spell_practice_label(i, wants_italian_labels(ch)).c_str(),how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
 				}
@@ -4986,7 +4986,7 @@ MOBSPECIAL_FUNC(DruidGuildMaster) {
 
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_DRUID) && spell_info[ number ].min_level_druid <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("WHAT SPELL SHOULD I TEACH YOU?????...\n\r", ch);
@@ -5041,13 +5041,13 @@ MOBSPECIAL_FUNC(DruidGuildMaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SPELL_REINCARNATE-1],
+					PRINCIPE,spell_practice_label(SPELL_REINCARNATE-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SPELL_REINCARNATE].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -6897,13 +6897,13 @@ MOBSPECIAL_FUNC(barbarian_guildmaster) {
 				send_to_char(buf, ch);
 				send_to_char("Puoi praticare questa skills:\n\r", ch);
 				sprintf(buf,"[%d] %s %s \n\r",
-						PRINCIPE,spells[SKILL_HUNT-1],
+						PRINCIPE,spell_practice_label(SKILL_HUNT-1, wants_italian_labels(ch)).c_str(),
 						how_good(ch->skills[SKILL_HUNT].learned));
 				send_to_char(buf, ch);
 				return(TRUE);
 			}
 			for(; isspace(*arg); arg++);
-			number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+			number = search_spell_name(arg,0,strlen(arg),FALSE);
 			if(number == -1) {
 				send_to_char("Non conosco questa pratica...\n\r", ch);
 				return(TRUE);
@@ -7196,7 +7196,7 @@ MOBSPECIAL_FUNC(RangerGuildmaster) {
 							(spell_info[i+1].min_level_ranger <=
 							 (GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster)-10))) {
 						sprintf(buf,"[%d] %s %s \n\r",
-								spell_info[i+1].min_level_ranger,spells[i],
+								spell_info[i+1].min_level_ranger,spell_practice_label(i, wants_italian_labels(ch)).c_str(),
 								how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
@@ -7205,7 +7205,7 @@ MOBSPECIAL_FUNC(RangerGuildmaster) {
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_RANGER) && spell_info[ number ].min_level_ranger <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("You do not know of that skill...\n\r", ch);
@@ -7262,13 +7262,13 @@ MOBSPECIAL_FUNC(RangerGuildmaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SKILL_SPY-1],
+					PRINCIPE,spell_practice_label(SKILL_SPY-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SKILL_SPY].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -7564,7 +7564,7 @@ MOBSPECIAL_FUNC(PsiGuildmaster) {
 							(spell_info[i+1].min_level_psi <=
 							 (GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster)-10))) {
 						sprintf(buf,"[%d] %s %s \n\r",
-								spell_info[i+1].min_level_psi,spells[i],
+								spell_info[i+1].min_level_psi,spell_practice_label(i, wants_italian_labels(ch)).c_str(),
 								how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
@@ -7573,7 +7573,7 @@ MOBSPECIAL_FUNC(PsiGuildmaster) {
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_PSI) && spell_info[ number ].min_level_psi <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("You do not know of that skill...\n\r", ch);
@@ -7619,13 +7619,13 @@ MOBSPECIAL_FUNC(PsiGuildmaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SKILL_DOORWAY-1],
+					PRINCIPE,spell_practice_label(SKILL_DOORWAY-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SKILL_DOORWAY].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -7737,7 +7737,7 @@ MOBSPECIAL_FUNC(PaladinGuildmaster) {
 							(spell_info[i+1].min_level_paladin <=
 							 (GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster)-10))) {
 						sprintf(buf,"[%d] %s %s \n\r",
-								spell_info[i+1].min_level_paladin,spells[i],
+								spell_info[i+1].min_level_paladin,spell_practice_label(i, wants_italian_labels(ch)).c_str(),
 								how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
@@ -7746,7 +7746,7 @@ MOBSPECIAL_FUNC(PaladinGuildmaster) {
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_PALADIN) && spell_info[ number ].min_level_paladin <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("You do not know of that skill...\n\r", ch);
@@ -7792,13 +7792,13 @@ MOBSPECIAL_FUNC(PaladinGuildmaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi imparare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SKILL_HOLY_WARCRY-1],
+					PRINCIPE,spell_practice_label(SKILL_HOLY_WARCRY-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SKILL_HOLY_WARCRY].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number !=SKILL_HOLY_WARCRY) {
 			send_to_char("Non posso insegnarti questa pratica...\n\r", ch);
 			return(TRUE);
@@ -8194,7 +8194,7 @@ void mob_ident_append_immunity_line(struct char_data* ch, unsigned bits,
 		return;
 	}
 	std::string line = "$c0015";
-	line += format_bit_names(bits, immunity_names);
+	line += format_bit_names(bits, immunity_names_for(ch));
 	if(trailing_nl) {
 		line += "\n\r";
 	}
@@ -8202,8 +8202,74 @@ void mob_ident_append_immunity_line(struct char_data* ch, unsigned bits,
 	send_to_char(line.c_str(), ch);
 }
 
+/** Come attribute: gruppi fisiche/magiche/altro con valori resistance[]. */
+void mob_ident_show_resistance_values(struct char_data* ch) {
+	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+	constexpr unsigned long kResistMagic =
+		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_POISON |
+		IMM_DRAIN | IMM_RADIANT | IMM_PSYCHIC | IMM_THUNDER;
+	constexpr unsigned long kResistOther =
+		IMM_SLEEP | IMM_CHARM | IMM_HOLD | IMM_NONMAG | IMM_PLUS1 | IMM_PLUS2 |
+		IMM_PLUS3 | IMM_PLUS4;
+	const char** resist_names = immunity_names_for(ch);
+
+	auto append_resist_group = [&](unsigned long mask) -> std::string {
+		std::string line;
+		for(int ri = 0; ri < immunity_flag_count(); ++ri) {
+			const unsigned long bit = 1UL << ri;
+			if((mask & bit) == 0) {
+				continue;
+			}
+			const short rv = ch->resistance[static_cast<std::size_t>(ri)];
+			if(rv == 0) {
+				continue;
+			}
+			if(!line.empty()) {
+				line += "$c0007, ";
+			}
+			line += "$c0014";
+			line += resist_names[ri];
+			line += " $c0015";
+			if(rv > 0) {
+				line += "+";
+			}
+			line += std::to_string(static_cast<int>(rv));
+		}
+		return line;
+	};
+	auto send_resist_row = [&](const char* label, unsigned long mask) -> bool {
+		const std::string body = append_resist_group(mask);
+		if(body.empty()) {
+			return false;
+		}
+		std::string msg = "$c0013 ";
+		msg += label;
+		msg += " ";
+		msg += body;
+		msg += "$c0007\n\r";
+		send_to_char(msg.c_str(), ch);
+		return true;
+	};
+
+	const bool any =
+		send_resist_row("Resistenze (fisiche):", kResistPhysical) |
+		send_resist_row("Resistenze (magiche):", kResistMagic) |
+		send_resist_row("Resistenze (altro):", kResistOther);
+	if(any) {
+		return;
+	}
+	/* Fallback bit legacy se resistance[] non sincronizzato. */
+	mob_ident_append_immunity_line(ch, ch->M_immune, "$c0013 Sei Immune       a: ",
+								   ch->immune != 0 || ch->susc != 0);
+	mob_ident_append_immunity_line(ch, ch->immune, "$c0013 Sei Resistente   a: $c0015",
+								   ch->susc != 0);
+	mob_ident_append_immunity_line(ch, ch->susc, "$c0013 Sei Suscettibile a: $c0015",
+								   false);
+}
+
 void mob_ident_show_stats(struct char_data* ch, struct char_data* mobident) {
 	char buf[MAX_INPUT_LENGTH] {};
+	const bool labels_it = wants_italian_labels(ch);
 
 	act("$N ti guarda per un attimo negli occhi, subito dopo ti dice:\n\r", FALSE, ch,
 		nullptr, mobident, TO_CHAR);
@@ -8225,43 +8291,72 @@ void mob_ident_show_stats(struct char_data* ch, struct char_data* mobident) {
 		GET_HITROLL(ch) + str_app[STRENGTH_APPLY_INDEX(ch)].tohit;
 	const int damroll =
 		GET_DAMROLL(ch) + str_app[STRENGTH_APPLY_INDEX(ch)].todam;
-	std::snprintf(buf, sizeof(buf),
-				  "$c0013 Il tuo bonus a colpire e' $c0015%s%d$c0013 mentre il tuo "
-				  "bonus al danno e' $c0015%s%d$c0013.\n\r",
-				  (hitroll > 0 ? "+" : ""), hitroll, (damroll > 0 ? "+" : ""), damroll);
+	if(labels_it) {
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 Il tuo tiro per colpire e' $c0015%s%d$c0013 mentre il tuo "
+					  "danno e' $c0015%s%d$c0013.\n\r",
+					  (hitroll > 0 ? "+" : ""), hitroll, (damroll > 0 ? "+" : ""),
+					  damroll);
+	}
+	else {
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 Il tuo bonus a colpire e' $c0015%s%d$c0013 mentre il tuo "
+					  "bonus al danno e' $c0015%s%d$c0013.\n\r",
+					  (hitroll > 0 ? "+" : ""), hitroll, (damroll > 0 ? "+" : ""),
+					  damroll);
+	}
 	send_to_char(buf, ch);
 
-	std::snprintf(buf, sizeof(buf),
-				  "$c0013 Il tuo spellpower e' $c0015+%d$c0013 ($c0015+%d$c0013 da "
-				  "equip, $c0015+%d$c0013 da INT).\n\r",
-				  SpellpowerTotal(ch), static_cast<int>(GET_EQ_SPELLPOWER(ch)),
-				  SpellpowerFromInt(ch));
-	send_to_char(buf, ch);
+	if(labels_it) {
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 La tua potenza magica e' $c0015+%d$c0013 ($c0015+%d$c0013 da "
+					  "equip, $c0015+%d$c0013 da INT).\n\r",
+					  SpellpowerTotal(ch), static_cast<int>(GET_EQ_SPELLPOWER(ch)),
+					  SpellpowerFromInt(ch));
+		send_to_char(buf, ch);
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 Il tuo fallimento magia e' $c0015%s%d$c0013.\n\r",
+					  (ch->specials.spellfail > 0 ? "+" : ""), ch->specials.spellfail);
+		send_to_char(buf, ch);
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 Tiri Salvezza: Para[$c0015%d$c0013] Bacchetta[$c0015%d$c0013] "
+					  "Petri[$c0015%d$c0013]\n\r",
+					  ch->specials.apply_saving_throw[0],
+					  ch->specials.apply_saving_throw[1],
+					  ch->specials.apply_saving_throw[2]);
+		send_to_char(buf, ch);
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013                 Soffio[$c0015%d$c0013] Magia[$c0015%d$c0013]\n\r",
+					  ch->specials.apply_saving_throw[3],
+					  ch->specials.apply_saving_throw[4]);
+		send_to_char(buf, ch);
+	}
+	else {
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 Il tuo spellpower e' $c0015+%d$c0013 ($c0015+%d$c0013 da "
+					  "equip, $c0015+%d$c0013 da INT).\n\r",
+					  SpellpowerTotal(ch), static_cast<int>(GET_EQ_SPELLPOWER(ch)),
+					  SpellpowerFromInt(ch));
+		send_to_char(buf, ch);
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 La tua abilita' di lanciare incantesimi e' $c0015%s%d$c0013.\n\r",
+					  (ch->specials.spellfail > 0 ? "+" : ""), ch->specials.spellfail);
+		send_to_char(buf, ch);
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013 Tiri Salvezza: Para[$c0015%d$c0013] Rod[$c0015%d$c0013] "
+					  "Petri[$c0015%d$c0013]\n\r",
+					  ch->specials.apply_saving_throw[0],
+					  ch->specials.apply_saving_throw[1],
+					  ch->specials.apply_saving_throw[2]);
+		send_to_char(buf, ch);
+		std::snprintf(buf, sizeof(buf),
+					  "$c0013                 Breath[$c0015%d$c0013] Spell[$c0015%d$c0013]\n\r",
+					  ch->specials.apply_saving_throw[3],
+					  ch->specials.apply_saving_throw[4]);
+		send_to_char(buf, ch);
+	}
 
-	std::snprintf(buf, sizeof(buf),
-				  "$c0013 La tua abilita' di lanciare incantesimi e' $c0015%s%d$c0013.\n\r",
-				  (ch->specials.spellfail > 0 ? "+" : ""), ch->specials.spellfail);
-	send_to_char(buf, ch);
-
-	std::snprintf(buf, sizeof(buf),
-				  "$c0013 Tiri Salvezza: Para[$c0015%d$c0013] Rod[$c0015%d$c0013] "
-				  "Petri[$c0015%d$c0013]\n\r",
-				  ch->specials.apply_saving_throw[0],
-				  ch->specials.apply_saving_throw[1],
-				  ch->specials.apply_saving_throw[2]);
-	send_to_char(buf, ch);
-	std::snprintf(buf, sizeof(buf),
-				  "$c0013                 Breath[$c0015%d$c0013] Spell[$c0015%d$c0013]\n\r",
-				  ch->specials.apply_saving_throw[3],
-				  ch->specials.apply_saving_throw[4]);
-	send_to_char(buf, ch);
-
-	mob_ident_append_immunity_line(ch, ch->M_immune, "$c0013 Sei Immune       a: ",
-								   ch->immune != 0 || ch->susc != 0);
-	mob_ident_append_immunity_line(ch, ch->immune, "$c0013 Sei Resistente   a: $c0015",
-								   ch->susc != 0);
-	mob_ident_append_immunity_line(ch, ch->susc, "$c0013 Sei Suscettibile a: $c0015",
-								   false);
+	mob_ident_show_resistance_values(ch);
 	send_to_char("$c0013'\n\r", ch);
 }
 
@@ -8564,7 +8659,7 @@ MOBSPECIAL_FUNC(mage_specialist_guildmaster) {
 
 						sprintf(buf,"[%d] %s %s \n\r",
 								spell_info[i+1].min_level_magic,
-								spells[i],how_good(ch->skills[i+1].learned));
+								spell_practice_label(i, wants_italian_labels(ch)).c_str(),how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
 				}
@@ -8574,7 +8669,7 @@ MOBSPECIAL_FUNC(mage_specialist_guildmaster) {
 
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_MAGIC_USER) && spell_info[ number ].min_level_magic <1)) { // SALVO non si praccano quelle sconosciute
 			do_say(guildmaster,"You do not know of this spell.",0);

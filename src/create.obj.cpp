@@ -102,10 +102,11 @@ void ChangeObjValues(struct char_data* ch, const char* arg, int type);
 void ChangeObjValue(struct char_data* ch, const char* arg, int type);
 std::string ObjValuePrompt(const struct obj_data* obj, int value);
 
-static const char* ObjApplyTypeName(int location) {
+static const char* ObjApplyTypeName(int location, bool italian = false) {
+	const char** names = italian ? apply_types_ita : apply_types;
 	if(location >= APPLY_NONE && location < APPLY_SKIP &&
-			apply_types[location] != nullptr && apply_types[location][0] != '\n') {
-		return apply_types[location];
+			names[location] != nullptr && names[location][0] != '\n') {
+		return names[location];
 	}
 	return "UNKNOWN";
 }
@@ -119,25 +120,29 @@ static unsigned long ObjApplyBitExclusive(int location) {
 }
 
 /** Modificatore leggibile: nomi dei bit per gli apply a bitmask, "nessuno" se 0. */
-static std::string ObjApplyModText(int location, long mod) {
-	if(ApplyModifierBitNames(location) != nullptr) {
-		return (mod == 0) ? std::string("nessuno") : FormatApplyModifierText(location, mod);
+static std::string ObjApplyModText(int location, long mod, bool italian = false) {
+	if(ApplyModifierBitNames(location, italian) != nullptr) {
+		return (mod == 0) ? std::string("nessuno")
+						  : FormatApplyModifierText(location, mod, italian);
 	}
 	return std::to_string(mod);
 }
 
-static std::string FormatObjAffectSummary(int location, int modifier) {
+static std::string FormatObjAffectSummary(int location, int modifier,
+										  bool italian = false) {
 	if(location == APPLY_NONE && modifier == 0) {
 		return "NONE";
 	}
-	if(ApplyModifierBitNames(location) != nullptr) {
-		return std::string(ObjApplyTypeName(location)) + " " +
-			   ObjApplyModText(location, modifier);
+	if(ApplyModifierBitNames(location, italian) != nullptr) {
+		return std::string(ObjApplyTypeName(location, italian)) + " " +
+			   ObjApplyModText(location, modifier, italian);
 	}
 	if(modifier >= 0) {
-		return std::string(ObjApplyTypeName(location)) + " +" + std::to_string(modifier);
+		return std::string(ObjApplyTypeName(location, italian)) + " +" +
+			   std::to_string(modifier);
 	}
-	return std::string(ObjApplyTypeName(location)) + " " + std::to_string(modifier);
+	return std::string(ObjApplyTypeName(location, italian)) + " " +
+		   std::to_string(modifier);
 }
 
 static const char* kBitMenuNote =
@@ -148,12 +153,13 @@ static const char* kBitMenuNoteExclusive =
 
 /** Mostra il menu a bit del modificatore dell'affect (nessun nuovo stato CON_*). */
 static void ObjShowAffectBitMenu(struct char_data* ch, int affect, int location, int modifier) {
-	const char** names = ApplyModifierBitNames(location);
+	const bool italian = wants_italian_labels(ch);
+	const char** names = ApplyModifierBitNames(location, italian);
 	if(names == nullptr) {
 		return;
 	}
 	const std::string title = "Affect #" + std::to_string(affect) + " " +
-							  ObjApplyTypeName(location) + " - bit:";
+							  ObjApplyTypeName(location, italian) + " - bit:";
 	EditorShowBitMenu(ch, title.c_str(), static_cast<unsigned long>(static_cast<unsigned>(modifier)),
 					  names,
 					  ObjApplyBitExclusive(location) != 0UL ? kBitMenuNoteExclusive
@@ -161,18 +167,21 @@ static void ObjShowAffectBitMenu(struct char_data* ch, int affect, int location,
 }
 
 static void ObjSendAffectBitPrompt(struct char_data* ch, int affect, int location) {
+	const bool italian = wants_italian_labels(ch);
 	const std::string prompt =
-		"\n\rAffect #" + std::to_string(affect) + " " + ObjApplyTypeName(location) +
+		"\n\rAffect #" + std::to_string(affect) + " " +
+		ObjApplyTypeName(location, italian) +
 		" - Numero per attivare/disattivare, invio per confermare: ";
 	EditorPrompt(ch, prompt.c_str());
 }
 
 static void SendObjAffectSlotList(struct char_data* ch) {
 	struct obj_data* obj = ch->specials.objedit;
+	const bool italian = wants_italian_labels(ch);
 	for(int i = 0; i < MAX_OBJ_AFFECT; i++) {
 		const std::string line = " " + std::to_string(i + 1) + ") " +
 			FormatObjAffectSummary(obj->affected[i].location,
-								   obj->affected[i].modifier) + "\n\r";
+								   obj->affected[i].modifier, italian) + "\n\r";
 		send_to_char(line.c_str(), ch);
 	}
 }
@@ -502,12 +511,16 @@ void ObjValueCollectSpells(std::string_view prefix, bool include_skills,
 		if(!ok) {
 			continue;
 		}
-		const std::string name = spell_display_name(i);
-		if(!pref.empty() && !is_abbrev(pref.c_str(), name.c_str())) {
+		const std::string name_en = spell_display_name(i, false);
+		const std::string name_it = spell_display_name(i, true);
+		if(!pref.empty() &&
+		   !is_abbrev(pref.c_str(), name_en.c_str()) &&
+		   !is_abbrev(pref.c_str(), name_it.c_str())) {
 			continue;
 		}
 		numbers.push_back(i);
-		labels.push_back(name);
+		/* Editor: preferisci EN per matching stabile; display gestito dal caller. */
+		labels.push_back(name_en);
 	}
 }
 
@@ -704,7 +717,8 @@ static const char* ObjLookupTypeName(int type, const char* const* names) {
 }
 
 /** " (decodifica)" di un value (bit, scelta, spell); "" se non c'e'. */
-static std::string FormatObjValueDecoded(int type_flag, int idx, int value) {
+static std::string FormatObjValueDecoded(int type_flag, int idx, int value,
+										 bool italian = false) {
 	const ObjValueSpec& spec = ObjValueSpecFor(type_flag, idx);
 	switch(spec.kind) {
 	case ObjValueKind::Bits:
@@ -720,7 +734,7 @@ static std::string FormatObjValueDecoded(int type_flag, int idx, int value) {
 			return " (none)";
 		}
 		if(value >= 1) {
-			return " (" + spell_display_name(value) + ")";
+			return " (" + spell_display_name(value, italian) + ")";
 		}
 		return std::string();
 	case ObjValueKind::Choice:
@@ -2284,9 +2298,11 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 			ObjSendAffectBitPrompt(ch, affect, update);
 		}
 		else {
+			const bool italian = wants_italian_labels(ch);
 			const std::string prompt =
 				"\n\r\n\rAffect #" + std::to_string(affect) + " " +
-				ObjApplyTypeName(update) + " - Enter new Modifier (return for 0): ";
+				ObjApplyTypeName(update, italian) +
+				" - Enter new Modifier (return for 0): ";
 			EditorPrompt(ch, prompt.c_str());
 		}
 		ChangeAffectMod(ch,"",ENTER_CHECK);
@@ -2295,6 +2311,8 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 
 	{
 		/* Numeri mostrati: 1..56 per i primi, 57.. dopo il blocco APPLY_T_*. */
+		const bool italian = wants_italian_labels(ch);
+		const char** apply_names = italian ? apply_types_ita : apply_types;
 		std::vector<EditorChoiceItem> items;
 		items.reserve(static_cast<std::size_t>(apply_choice_count));
 		for(int i = 0; i < APPLY_SKIP; i++)
@@ -2304,7 +2322,7 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				continue;
 			}
 			items.push_back(EditorChoiceItem{i > APPLY_T_MANA ? i - 8 : i + 1,
-											 apply_types[i]});
+											 apply_names[i]});
 		}
 		EditorShowChoiceMenuItems(ch, nullptr, items.data(),
 								  static_cast<int>(items.size()),
@@ -2316,9 +2334,10 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 	}
 
 	{
+		const bool italian = wants_italian_labels(ch);
 		const std::string current = FormatObjAffectSummary(
 			ch->specials.objedit->affected[affect - 1].location,
-			ch->specials.objedit->affected[affect - 1].modifier);
+			ch->specials.objedit->affected[affect - 1].modifier, italian);
 		const std::string prompt =
 			"Affect #" + std::to_string(affect) + " (current: " + current +
 			") - Select the apply number or hit enter for the main menu.\n\r--> ";
@@ -2355,7 +2374,8 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 
 	{
 		const int bit_loc = ch->specials.objedit->affected[affect-1].location;
-		const char** bit_names = ApplyModifierBitNames(bit_loc);
+		const char** bit_names =
+			ApplyModifierBitNames(bit_loc, wants_italian_labels(ch));
 		if(bit_names != nullptr) {
 			/* Invio a vuoto: conferma il valore gia' costruito coi toggle. */
 			int bit_index = 0;
@@ -2397,9 +2417,11 @@ void ChangeAffectMod(struct char_data* ch, const char* arg, int type) {
 		const int vmax = std::numeric_limits<int>::max();
 		const EditorBitMenuParse ip = EditorParseIntRange(arg, vmin, vmax, &parsed_mod);
 		if(ip == EditorBitMenuParse::Invalid) {
+			const bool italian = wants_italian_labels(ch);
 			const std::string prompt =
 				"\n\r\n\rAffect #" + std::to_string(affect) + " " +
-				ObjApplyTypeName(ch->specials.objedit->affected[affect-1].location) +
+				ObjApplyTypeName(ch->specials.objedit->affected[affect-1].location,
+								 italian) +
 				" - Enter new Modifier (return for 0): ";
 			EditorValueRangeInvalid(ch, vmin, vmax, prompt.c_str());
 			return;
@@ -2515,10 +2537,11 @@ void ChangeObjValues(struct char_data* ch, const char* arg, int type) {
 	EditorClear(ch);
 	{
 		const int typ = ch->specials.objedit->obj_flags.type_flag;
+		const bool italian = wants_italian_labels(ch);
 		for(int i = 0; i < 4; i++) {
 			const int val = ch->specials.objedit->obj_flags.value[i];
 			const char* label = ObjValueLabel(typ, i);
-			const std::string decoded = FormatObjValueDecoded(typ, i, val);
+			const std::string decoded = FormatObjValueDecoded(typ, i, val, italian);
 			std::string line = " " + std::to_string(i + 1) + ") ";
 			if(label[0] == '\0' && decoded.empty()) {
 				line += std::to_string(val);

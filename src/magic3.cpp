@@ -738,7 +738,8 @@ void spell_feeblemind(byte level, struct char_data* ch,
 					victim->skills[i].flags = 0;
 					if(i > 0 && spells[i - 1] != nullptr && *spells[i - 1] != '\n') {
 						const std::string msg =
-							"Dimentichi $c0011" + std::string(spells[i - 1]) +
+							"Dimentichi $c0011" +
+							spell_display_name(i, wants_italian_labels(victim)) +
 							"$c0007!\n\r";
 						send_to_char(msg.c_str(), victim);
 					}

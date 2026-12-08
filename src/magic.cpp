@@ -3194,7 +3194,8 @@ void spell_identify(byte level, struct char_data* ch,
 		}
 
 		std::string header = col1 + "Oggetto: '" + col2 + (obj->name != nullptr ? obj->name : "") + col1 +
-							 "', Tipo di Oggetto " + col2 + format_type_name(GET_ITEM_TYPE(obj), item_types);
+							 "', Tipo di Oggetto " + col2 +
+							 format_type_name(GET_ITEM_TYPE(obj), item_types_for(ch));
 		if(IS_DIO(ch)) {
 			header += " " + col1 + "V-Number Originario: " + col2 + num(obj->char_vnum);
 		}
@@ -3209,12 +3210,17 @@ void spell_identify(byte level, struct char_data* ch,
 
 		if(obj->obj_flags.bitvector) {
 			send(col1 + "L'oggetto dona le seguenti abilita':  ");
-			send(col2 + format_bit_names(static_cast<unsigned>(obj->obj_flags.bitvector), affected_bits) + "\n\r");
+			send(col2 + format_bit_names(static_cast<unsigned>(obj->obj_flags.bitvector),
+										 affected_bits_for(ch)) +
+				 "\n\r");
 		}
 
 		send(col1 + "L'oggetto e': ");
-		send(col2 + format_bit_names2(static_cast<unsigned>(obj->obj_flags.extra_flags), extra_bits,
-									  static_cast<unsigned>(obj->obj_flags.extra_flags2), extra_bits2) + "\n\r");
+		send(col2 + format_bit_names2(static_cast<unsigned>(obj->obj_flags.extra_flags),
+									  extra_bits_for(ch),
+									  static_cast<unsigned>(obj->obj_flags.extra_flags2),
+									  extra_bits2_for(ch)) +
+			 "\n\r");
 
 		send(col1 + "Peso: " + col2 + num(obj->obj_flags.weight) +
 			 col1 + ", Valore: " + col2 + format_thousands(obj->obj_flags.cost) +
@@ -3222,9 +3228,11 @@ void spell_identify(byte level, struct char_data* ch,
 			 col3 + (obj->obj_flags.cost >= LIM_ITEM_COST_MIN ? "[RARO]" : " ") + "\n\r");
 
 		/* value[n] contiene il numero dell'incantesimo + 1 (0 = nessuno) */
-		const auto send_spell = [&send, &col2](int spell_plus_one) {
+		const auto send_spell = [&send, &col2, ch](int spell_plus_one) {
 			if(spell_plus_one >= 1) {
-				send(col2 + spell_display_name(spell_plus_one) + "\n\r");
+				send(col2 + spell_display_name(spell_plus_one,
+											   wants_italian_labels(ch)) +
+					 "\n\r");
 			}
 		};
 		const int* const value = obj->obj_flags.value;
@@ -3269,15 +3277,16 @@ void spell_identify(byte level, struct char_data* ch,
 				send(col1 + "Caratteristiche: \n\r");
 				found = true;
 			}
-			send("    " + col1 + "Ti puo' dare : " + col2 + format_type_name(aff.location, apply_types) +
-				 col1 + " by ");
+			send("    " + col1 + "Ti puo' dare : " + col2 +
+				 format_type_name(aff.location, apply_types_for(ch)) + col1 + " by ");
 
 			std::string amount;
 			switch(aff.location) {
 			case APPLY_M_IMMUNE:
 			case APPLY_IMMUNE:
 			case APPLY_SUSC:
-				amount = format_bit_names(static_cast<unsigned long>(aff.modifier), immunity_names);
+				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
+										 immunity_names_for(ch));
 				break;
 			case APPLY_ATTACKS:
 				/* il modificatore e' in decimi di attacco */
@@ -3285,13 +3294,15 @@ void spell_identify(byte level, struct char_data* ch,
 				break;
 			case APPLY_WEAPON_SPELL:
 			case APPLY_EAT_SPELL:
-				amount = format_type_name(aff.modifier - 1, spells);
+				amount = format_type_name(aff.modifier - 1, spells_for(ch));
 				break;
 			case APPLY_SPELL:
-				amount = format_bit_names(static_cast<unsigned long>(aff.modifier), affected_bits);
+				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
+										  affected_bits_for(ch));
 				break;
 			case APPLY_AFF2:
-				amount = format_bit_names(static_cast<unsigned long>(aff.modifier), affected_bits2);
+				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
+										  affected_bits2_for(ch));
 				break;
 			case APPLY_RACE_SLAYER:
 				amount = RaceName[aff.modifier];

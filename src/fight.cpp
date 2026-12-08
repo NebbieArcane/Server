@@ -3818,7 +3818,8 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 			SpellNameIt sn = spell_name_it(type);
 			char nome[256];
 			if(sn.nome == nullptr) {
-				snprintf(nome, sizeof(nome), "incantesimo %s", spells[ type - 1 ]);
+				const std::string fallback = spell_display_name(type, true);
+				snprintf(nome, sizeof(nome), "incantesimo %s", fallback.c_str());
 				sn = {nome, false, false};
 			}
 			const std::string art = con_articolo(sn);
@@ -3838,28 +3839,30 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 		else if(affected_by_spell(v, SPELL_GLOBE_MINOR_INV) &&
 				type < TYPE_HIT && spell_info[ type ].min_level_magic < 6
 				&& spell_info[ type ].spell_pointer) { // SALVO se torna 0 non sono nella spell_list.h
-			/* minor globe check here immune to level 1-5 and below magic user spells */
-			sprintf(buf,"$N snickers as the %s from $n fizzles on $S globe!",spells[type-1]);
+			/* minor globe: immune a spell mage livello 1-5 */
+			const std::string sn = spell_display_name(type, true);
+			sprintf(buf, "$N ridacchia mentre %s di $n svanisce sul suo globo!",
+					sn.c_str());
 			act(buf, FALSE, ch, 0, v, TO_NOTVICT);
-			sprintf(buf,"$N's globes deflects your %s", spells[ type - 1 ]);
+			sprintf(buf, "Il globo di $N devia il tuo %s!", sn.c_str());
 			act(buf, FALSE, ch, 0, v, TO_CHAR);
-			sprintf(buf,"Your globe deflects the %s from $n!",spells[type-1]);
+			sprintf(buf, "Il tuo globo devia %s di $n!", sn.c_str());
 			act(buf, FALSE, ch, 0, v, TO_VICT);
 			dam = -1;
 		}
 
-		/* major globe immune to level 5-10 magic user spells       */
+		/* major globe: immune a spell mage livello 5-10 */
 		if(affected_by_spell(v,SPELL_GLOBE_MAJOR_INV) && type < TYPE_HIT &&
 				spell_info[type].min_level_magic < 11
 				&& spell_info[ type ].spell_pointer) { // SALVO se torna 0 non sono nella spell_list.h
 
-			sprintf(buf,"$N laughs as the %s from $n bounces off $S globe!",
-					spells[type-1]);
+			const std::string sn = spell_display_name(type, true);
+			sprintf(buf, "$N ride mentre %s di $n rimbalza sul suo globo!",
+					sn.c_str());
 			act(buf, FALSE, ch, 0, v, TO_NOTVICT);
-			sprintf(buf,"$N's globes completely deflects your %s",spells[type-1]);
+			sprintf(buf, "Il globo di $N devia completamente il tuo %s!", sn.c_str());
 			act(buf, FALSE, ch, 0, v, TO_CHAR);
-			sprintf(buf,"Your globe completely deflects the %s from $n!",
-					spells[type-1]);
+			sprintf(buf, "Il tuo globo devia completamente %s di $n!", sn.c_str());
 			act(buf, FALSE, ch, 0, v, TO_VICT);
 			dam = -1;
 		}

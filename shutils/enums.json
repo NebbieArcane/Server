@@ -3547,6 +3547,10 @@
 			"SHOW_ATTR_NEW": {
 				"value": 2097152,
 				"comment": "prince: attribute shows numeric bonuses/resistances (immortals always)"
+			},
+			"SHOW_LABELS_IT": {
+				"value": 4194304,
+				"comment": "display labels (resistances, item types, edits) in Italian; default English"
 			}
 		},
 		"e_sys_flags": {

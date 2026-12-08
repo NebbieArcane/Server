@@ -198,6 +198,22 @@ void MonkMove(struct char_data* ch);
 void* Mymalloc(long size);
 void RecurseRoom(long lInRoom, int iLevel, int iMaxLevel, unsigned char* achVisitedRooms);
 void RemAllAffects(struct char_data* ch);
+
+/** set labels it: etichette display in italiano (default inglese). */
+[[nodiscard]] bool wants_italian_labels(const struct char_data* ch);
+/** Eccezione account (labels EN): BLUNT/PIERCE/SLASH al posto di BLUDGEONING/... */
+[[nodiscard]] bool wants_short_en_phys_labels(const struct char_data* ch);
+/** Puntatori alle tabelle Circle (compatibili con sprinttype/sprintbit). */
+[[nodiscard]] const char** immunity_names_for(const struct char_data* ch);
+[[nodiscard]] const char** item_types_for(const struct char_data* ch);
+[[nodiscard]] const char** wear_bits_for(const struct char_data* ch);
+[[nodiscard]] const char** extra_bits_for(const struct char_data* ch);
+[[nodiscard]] const char** extra_bits2_for(const struct char_data* ch);
+[[nodiscard]] const char** apply_types_for(const struct char_data* ch);
+[[nodiscard]] const char** affected_bits_for(const struct char_data* ch);
+[[nodiscard]] const char** affected_bits2_for(const struct char_data* ch);
+[[nodiscard]] const char** spells_for(const struct char_data* ch);
+
 void RestoreChar(struct char_data* ch);
 void RiverPulseStuff(unsigned long pulse);
 void RoomLoad(struct char_data* ch, int start, int end);

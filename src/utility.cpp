@@ -3205,6 +3205,93 @@ void RemAllAffects(struct char_data* ch) {
 
 }
 
+bool wants_italian_labels(const struct char_data* ch) {
+	return ch != nullptr && IS_PC(ch) &&
+		   IS_SET(ch->player.user_flags, SHOW_LABELS_IT);
+}
+
+bool wants_short_en_phys_labels(const struct char_data* ch) {
+	/* Solo con labels EN: account storico che preferisce i token corti. */
+	if(ch == nullptr || !IS_PC(ch) || wants_italian_labels(ch) ||
+	   ch->desc == nullptr) {
+		return false;
+	}
+	const std::string& email = ch->desc->AccountData.email;
+	return strcasecmp(email.c_str(), "wizmorgan@gmail.com") == 0;
+}
+
+namespace {
+
+/* Copia di immunity_names con BLUNT/PIERCE/SLASH (eccezione account EN). */
+const char* immunity_names_short_phys[] = {
+	"FIRE",
+	"COLD",
+	"LIGHTNING",
+	"FORCE",
+	"BLUNT",
+	"PIERCE",
+	"SLASH",
+	"ACID",
+	"POISON",
+	"NECROTIC",
+	"SLEEP",
+	"CHARM",
+	"HOLD",
+	"NON-MAGIC",
+	"+1",
+	"+2",
+	"+3",
+	"+4",
+	"RADIANT",
+	"PSYCHIC",
+	"THUNDER",
+	"\n"
+};
+
+} // namespace
+
+const char** immunity_names_for(const struct char_data* ch) {
+	if(wants_italian_labels(ch)) {
+		return immunity_names_ita;
+	}
+	if(wants_short_en_phys_labels(ch)) {
+		return immunity_names_short_phys;
+	}
+	return immunity_names;
+}
+
+const char** item_types_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? item_types_ita : item_types;
+}
+
+const char** wear_bits_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? wear_bits_ita : wear_bits;
+}
+
+const char** extra_bits_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? extra_bits_ita : extra_bits;
+}
+
+const char** extra_bits2_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? extra_bits2_ita : extra_bits2;
+}
+
+const char** apply_types_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? apply_types_ita : apply_types;
+}
+
+const char** affected_bits_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? affected_bits_ita : affected_bits;
+}
+
+const char** affected_bits2_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? affected_bits2_ita : affected_bits2;
+}
+
+const char** spells_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? spells_ita : spells;
+}
+
 int CheckForBlockedMove
 (struct char_data* ch, int cmd, const char* arg, int room, int dir, int iClass) {
 

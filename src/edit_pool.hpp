@@ -107,33 +107,55 @@ struct EditPoolResistType {
 	std::string_view token;  /* campo editpool: <token>, res_<token>, resist_<token> */
 	std::string_view field;  /* nome nei messaggi/log (res_<token>) */
 	std::string_view code;   /* codice listino (resist_<token>) */
-	std::string_view label;  /* nome italiano (edits) */
+	std::string_view label;  /* nome italiano (edits; non usa immunity_names) */
+	std::string_view label_en; /* nome inglese (edits; non usa immunity_names) */
 };
 
 /** Tutti i tipi IMM_*: in vendita solo quelli con riga listino on_pc+enabled. */
 inline constexpr std::array<EditPoolResistType, 21> kEditPoolResistTypes {{
-	{IMM_FIRE, "fire", "res_fire", "resist_fire", "fuoco"},
-	{IMM_COLD, "cold", "res_cold", "resist_cold", "freddo"},
-	{IMM_ELEC, "elec", "res_elec", "resist_elec", "elettricita'"},
-	{IMM_ENERGY, "energy", "res_energy", "resist_energy", "forza"},
-	{IMM_BLUNT, "blunt", "res_blunt", "resist_blunt", "contundente"},
-	{IMM_PIERCE, "pierce", "res_pierce", "resist_pierce", "perforante"},
-	{IMM_SLASH, "slash", "res_slash", "resist_slash", "taglio"},
-	{IMM_ACID, "acid", "res_acid", "resist_acid", "acido"},
-	{IMM_POISON, "poison", "res_poison", "resist_poison", "veleno"},
-	{IMM_DRAIN, "drain", "res_drain", "resist_drain", "necrotico"},
-	{IMM_SLEEP, "sleep", "res_sleep", "resist_sleep", "sonno"},
-	{IMM_CHARM, "charm", "res_charm", "resist_charm", "charm"},
-	{IMM_HOLD, "hold", "res_hold", "resist_hold", "paralisi"},
-	{IMM_NONMAG, "nonmag", "res_nonmag", "resist_nonmag", "armi non magiche"},
-	{IMM_PLUS1, "plus1", "res_plus1", "resist_plus1", "armi +1"},
-	{IMM_PLUS2, "plus2", "res_plus2", "resist_plus2", "armi +2"},
-	{IMM_PLUS3, "plus3", "res_plus3", "resist_plus3", "armi +3"},
-	{IMM_PLUS4, "plus4", "res_plus4", "resist_plus4", "armi +4"},
-	{IMM_RADIANT, "radiant", "res_radiant", "resist_radiant", "radiante"},
-	{IMM_PSYCHIC, "psychic", "res_psychic", "resist_psychic", "psichico"},
-	{IMM_THUNDER, "thunder", "res_thunder", "resist_thunder", "tuono"},
+	{IMM_FIRE, "fire", "res_fire", "resist_fire", "FUOCO", "FIRE"},
+	{IMM_COLD, "cold", "res_cold", "resist_cold", "FREDDO", "COLD"},
+	{IMM_ELEC, "elec", "res_elec", "resist_elec", "ELETTRICITA'", "LIGHTNING"},
+	{IMM_ENERGY, "energy", "res_energy", "resist_energy", "FORZA", "FORCE"},
+	{IMM_BLUNT, "blunt", "res_blunt", "resist_blunt", "CONTUNDENTE", "BLUDGEONING"},
+	{IMM_PIERCE, "pierce", "res_pierce", "resist_pierce", "PERFORANTE", "PIERCING"},
+	{IMM_SLASH, "slash", "res_slash", "resist_slash", "TAGLIO", "SLASHING"},
+	{IMM_ACID, "acid", "res_acid", "resist_acid", "ACIDO", "ACID"},
+	{IMM_POISON, "poison", "res_poison", "resist_poison", "VELENO", "POISON"},
+	{IMM_DRAIN, "drain", "res_drain", "resist_drain", "NECROTICO", "NECROTIC"},
+	{IMM_SLEEP, "sleep", "res_sleep", "resist_sleep", "SONNO", "SLEEP"},
+	{IMM_CHARM, "charm", "res_charm", "resist_charm", "CHARM", "CHARM"},
+	{IMM_HOLD, "hold", "res_hold", "resist_hold", "PARALISI", "HOLD"},
+	{IMM_NONMAG, "nonmag", "res_nonmag", "resist_nonmag", "ARMI NON MAGICHE", "NON-MAGIC"},
+	{IMM_PLUS1, "plus1", "res_plus1", "resist_plus1", "ARMI +1", "+1"},
+	{IMM_PLUS2, "plus2", "res_plus2", "resist_plus2", "ARMI +2", "+2"},
+	{IMM_PLUS3, "plus3", "res_plus3", "resist_plus3", "ARMI +3", "+3"},
+	{IMM_PLUS4, "plus4", "res_plus4", "resist_plus4", "ARMI +4", "+4"},
+	{IMM_RADIANT, "radiant", "res_radiant", "resist_radiant", "RADIANTE", "RADIANT"},
+	{IMM_PSYCHIC, "psychic", "res_psychic", "resist_psychic", "PSICHICO", "PSYCHIC"},
+	{IMM_THUNDER, "thunder", "res_thunder", "resist_thunder", "TUONO", "THUNDER"},
 }};
+
+[[nodiscard]] inline const char* edit_pool_resist_display_label(
+	const EditPoolResistType& rt, bool italian,
+	bool short_en_phys = false) noexcept {
+	if(italian) {
+		return rt.label.data();
+	}
+	/* Eccezione account EN: token corti come i campi editpool (blunt/pierce/slash). */
+	if(short_en_phys) {
+		if(rt.bit == IMM_BLUNT) {
+			return "BLUNT";
+		}
+		if(rt.bit == IMM_PIERCE) {
+			return "PIERCE";
+		}
+		if(rt.bit == IMM_SLASH) {
+			return "SLASH";
+		}
+	}
+	return rt.label_en.data();
+}
 
 inline constexpr int kEditPoolResistFieldBase = 100;
 

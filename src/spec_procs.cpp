@@ -364,7 +364,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 									(GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster) - 10)) {
 								sprintf(buf,"[%d] %s %s \n\r",
 										spell_info[i+1].min_level_magic,
-										spells[i],how_good(ch->skills[i+1].learned));
+										spell_practice_label(i, wants_italian_labels(ch)).c_str(),how_good(ch->skills[i+1].learned));
 								send_to_char(buf, ch);
 							}
 						}
@@ -379,7 +379,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 									(GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster) - 10)) {
 								sprintf(buf,"[%d] %s %s \n\r",
 										spell_info[ i + 1 ].min_level_sorcerer, // SALVO mi pare che qui non sia min_level_magic
-										spells[i],how_good(ch->skills[i+1].learned));
+										spell_practice_label(i, wants_italian_labels(ch)).c_str(),how_good(ch->skills[i+1].learned));
 								send_to_char(buf, ch);
 							}
 						}
@@ -389,7 +389,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 			}
 			else {
 				for(; isspace(*arg); arg++);
-				number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+				number = search_spell_name(arg,0,strlen(arg),FALSE);
 				if(number == -1
 						|| (HasClass(ch,CLASS_MAGIC_USER) && spell_info[ number ].min_level_magic <1) // SALVO non si praccano quelle sconosciute
 						|| (HasClass(ch,CLASS_SORCERER) && spell_info[ number ].min_level_sorcerer <1)) { // SALVO non si praccano quelle sconosciute neppure i sorcerer
@@ -462,13 +462,13 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SPELL_CHAIN_LIGHTNING-1],
+					PRINCIPE,spell_practice_label(SPELL_CHAIN_LIGHTNING-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SPELL_CHAIN_LIGHTNING].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -596,7 +596,7 @@ MOBSPECIAL_FUNC(ClericGuildMaster) {
 							(spell_info[i+1].min_level_cleric <=
 							 (GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster)-10))) {
 						sprintf(buf,"[%d] %s %s \n\r",
-								spell_info[i+1].min_level_cleric,spells[i],
+								spell_info[i+1].min_level_cleric,spell_practice_label(i, wants_italian_labels(ch)).c_str(),
 								how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
@@ -605,7 +605,7 @@ MOBSPECIAL_FUNC(ClericGuildMaster) {
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_CLERIC) && spell_info[ number ].min_level_cleric <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("You do not know of this spell...\n\r", ch);
@@ -667,13 +667,13 @@ MOBSPECIAL_FUNC(ClericGuildMaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SPELL_CURE_CRITIC-1],
+					PRINCIPE,spell_practice_label(SPELL_CURE_CRITIC-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SPELL_CURE_CRITIC].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -772,13 +772,13 @@ MOBSPECIAL_FUNC(ThiefGuildMaster) {
 				send_to_char(buf, ch);
 				send_to_char("Puoi praticare questa skills:\n\r", ch);
 				sprintf(buf,"[%d] %s %s \n\r",
-						PRINCIPE,spells[SKILL_HIDE-1],
+						PRINCIPE,spell_practice_label(SKILL_HIDE-1, wants_italian_labels(ch)).c_str(),
 						how_good(ch->skills[SKILL_HIDE].learned));
 				send_to_char(buf, ch);
 				return(TRUE);
 			}
 			for(; isspace(*arg); arg++);
-			number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+			number = search_spell_name(arg,0,strlen(arg),FALSE);
 			if(number == -1) {
 				send_to_char("Non conosco questa pratica...\n\r", ch);
 				return(TRUE);
@@ -1011,13 +1011,13 @@ MOBSPECIAL_FUNC(WarriorGuildMaster) {
 				send_to_char(buf, ch);
 				send_to_char("Puoi praticare questa skills:\n\r", ch);
 				sprintf(buf,"[%d] %s %s \n\r",
-						PRINCIPE,spells[SKILL_RESCUE-1],
+						PRINCIPE,spell_practice_label(SKILL_RESCUE-1, wants_italian_labels(ch)).c_str(),
 						how_good(ch->skills[SKILL_RESCUE].learned));
 				send_to_char(buf, ch);
 				return(TRUE);
 			}
 			for(; isspace(*arg); arg++);
-			number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+			number = search_spell_name(arg,0,strlen(arg),FALSE);
 			if(number == -1) {
 				send_to_char("Non conosco questa pratica...\n\r", ch);
 				return(TRUE);
