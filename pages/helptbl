@@ -2587,12 +2587,16 @@ $c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
 |  Mostra quanto hai editato sul personaggio e quanto sei vicino ai
 |  tetti del listino.
 |
-|  $c0015Pool listino (PG)$c0007: hit, mana, move e relativi regen
+|  $c0015Pool listino (PG)$c0007: hit, mana, move, regen e spellfail
 |  (valore attuale / cap). Sono i bonus sul toon (editpool).
+|
+|  $c0015Resistenze$c0007: solo quelle comprate sul personaggio, a
+|  gruppi (fisiche, magiche, altro) con valore / cap. Non si
+|  comprano piu' sugli oggetti.
 |
 |  $c0015Equip listino$c0007: pezzi edit (e +1 se hai il simbolo clan),
 |  DAMROLL+SPELLPOWER e HITROLL rispetto ai massimi (es. DAM+SP 30,
-|  pezzi 21), piu' stats, resistenze, immunita' e spell dagli edit.
+|  pezzi 21), piu' stats e spell dagli edit.
 |
 |  Vale solo per te: non puoi guardare il listino di altri.
 |

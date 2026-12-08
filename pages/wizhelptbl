@@ -395,13 +395,14 @@ Per show objects: colonne VNUM, rnum, count (in-memory), db (inventori
 MySQL), names. Asterisco = file edit in objects/ senza prototipo in memoria.
 
 $c0015show edits <nome>$c0007
-  Riepilogo compatto listino: pezzi 0/21, pool e over, cap
-  DAM+SP/HR/SF/AC (delta vs proto), stats, resistenze, imm/spell
-  e warn per pezzo fuori limite. Esclusi simboli clan.
-  Resi, Imm e Spell: ciascuno ha "totali" (OR attuale sui
-  pezzi, con le mancanti rispetto al listino) e "da edit"
-  (solo i bit aggiunti rispetto al proto, senza mancanti).
-  Funziona anche offline.
+  Riepilogo listino: pezzi 0/21, pool e over (hit/mana/move/regen/SF),
+  resistenze PG a gruppi (fisiche/magiche/altro, solo tipi != 0),
+  cap DAM+SP/HR/AC (delta vs proto), stats, spell e warn pezzo.
+  Esclusi simboli clan. Funziona anche offline.
+  SF solo nel Pool (editpool), non ripetuto sulla riga Cap.
+  Spell: "totali" (OR attuale sui pezzi + mancanti listino) e
+  "da edit" (bit aggiunti vs proto). Niente piu' Resi/Imm a bit
+  (le resistenze sono numeriche sul PG).
 
 show db elenca solo gli edit attivi (non soft-deleted).
 I numeri sono di lista (si rinumerano dopo odelete), non il pk MySQL.
@@ -1112,7 +1113,8 @@ $c0014configure$c0007 per l'elenco.
     Balance dispel / spellpower (DB $c0015spell_balance$c0007).
 
   $c0014configure editpool$c0007
-    Cap, prezzi e over editpool (DB $c0015edit_listino$c0007).
+    Cap, prezzi, over, on/off, strip_resist, broker_refund
+    (DB $c0015edit_listino$c0007).
 
   $c0014configure derent$c0007
     Prezzi RentEditor (DB $c0015service_balance$c0007).
@@ -1239,10 +1241,15 @@ righe $c0015on_pc=1$c0007 e sulle regole globali.
   $c0014configure editpool$c0007
   $c0014configure editpool set <chiave> <valore>$c0007
   $c0014configure editpool reload$c0007
+  $c0014configure editpool on|off <codice> [pg|eq]$c0007
+  $c0014configure editpool strip_resist sim|apply$c0007
+  $c0014configure editpool broker_refund sim|apply$c0007
   $c0014configure editpool reset$c0007
 
 $c0014Cap$c0007: max_<campo> (alias: hp/hit, mana, move, hp_regen, mana_regen,
 move_regen, spellfail). Default: 100 / 150 / 100 / 50 / 50 / 50 / 100.
+Le resistenze usano il cap della riga $c0015resist_*$c0007 (clamp 50, o 100
+per drain/poison/charm); non hanno over.
 
 $c0014Prezzo per unita'$c0007: <campo>_xp, <campo>_rune_num, <campo>_rune_den.
 Rune = unita' * num / den (base, senza artifact).
@@ -1253,16 +1260,27 @@ L'$c0015AC$c0007 (oggetto) si vende a slot di $c001510$c0007 (modifiche di
 I pezzi gia' con valori non multipli restano valutati; le nuove modifiche
 devono rispettare step e cap.
 
-$c0014Scala resistenze$c0007 (-100..+100, step 1): una riga numerica
-$c0015resist_<elemento>$c0007 (categoria resist_num, $c0015on_obj=on_pc=0$c0007
-finche' non esiste il motore). Equivalenza esplicita con i bit gia' in gioco
-(le meccaniche dei bit $c0015non$c0007 cambiano):
-  $c0015APPLY_IMMUNE$c0007  = +50  (resi, prezzo sito)
-  $c0015APPLY_M_IMMUNE$c0007 = +100 (immunita', prezzo sito)
-  $c0015APPLY_SUSC$c0007     = -50
-Colonne $c0015resist_equiv$c0007 e $c0015resist_code$c0007 legano ogni riga bit
-alla riga numerica. Il prezzo a punto e' lineare: 0 ? +50 = prezzo resi,
-+50 ? +100 = prezzo immu (se manca l'immu sul sito si prolunga il tratto 0-50).
+$c0014Scala resistenze$c0007 (-100..+100, step 1): righe $c0015resist_<tipo>$c0007
+vendute sul PG via $c0015editpool$c0007 ($c0015on_pc$c0007). Su oggetto
+($c0015on_obj$c0007 / bit IMMUNE e M_IMMUNE) sono spente: usare
+$c0015configure editpool off immune_*|mimmune_* eq$c0007.
+Equivalenza legacy con i bit (le meccaniche runtime sono numeriche):
+  $c0015APPLY_IMMUNE$c0007  = +50
+  $c0015APPLY_M_IMMUNE$c0007 = +100
+  $c0015APPLY_SUSC$c0007     = -100
+Colonne $c0015resist_equiv$c0007 / $c0015resist_code$c0007 legano bit e riga
+numerica. Prezzo a punto lineare sul tratto 0-50 / 50-100.
+
+$c0014on|off$c0007: senza pg/eq accende/spegne $c0015enabled$c0007; $c0015pg$c0007 =
+$c0015on_pc$c0007; $c0015eq$c0007 = $c0015on_obj$c0007. Salva e ricarica.
+
+$c0014strip_resist$c0007: sposta IMMUNE/M_IMMUNE oltre il proto dagli oggetti
+dei PG a $c0015character_resistance$c0007 (max per tipo, cap 50/100).
+$c0015sim$c0007 = solo resoconto; $c0015apply$c0007 rifiutato se un owner e'
+online.
+
+$c0014broker_refund$c0007: rimborso pieno XP dei broker_transfer di
+resistenze (location 26/28), una volta per transfer ($c0015sim|apply$c0007).
 
 $c0014Over$c0007 (a slot): max_over_<campo>, over_<campo>_xp, over_<campo>_gold,
 over_<campo>_rune (base a slot), over_<campo>_step, over_<campo>_inc_pct.
@@ -1308,6 +1326,10 @@ Esempi:
   configure editpool set max_over_spellfail 50
   configure editpool set over_spellfail_rune 120
   configure editpool set over_spellfail_inc_pct 50
+  configure editpool on resist_fire pg
+  configure editpool off immune_fire eq
+  configure editpool strip_resist sim
+  configure editpool broker_refund sim
 
 $c0013Vedi anche$c0007: CONFIGURE, EDITPOOL
 
@@ -1835,11 +1857,12 @@ $c0013Vedi anche$c0007: SHOW, OSAVE, EDITPOOL
 
 $c0014Livello minimo$c0007: 57 (Questmaster)
 
-Gestisce il $c0015listino edit$c0007 sul personaggio (hp/mana/move, regen e
-spellfail), non sull'equipaggiamento. I cap attuali li stampa il comando (da
-$c0015configure editpool$c0007 / tabella $c0015edit_listino$c0007).
+Gestisce il $c0015listino edit$c0007 sul personaggio (hp/mana/move, regen,
+spellfail e resistenze per tipo), non sull'equipaggiamento. I cap attuali
+li stampa il comando (da $c0015configure editpool$c0007 / $c0015edit_listino$c0007).
 L'overedit $c0015spellfail$c0007 da' bonus reale (slot da 5, cap 50, max totale
--150). Sugli altri campi l'over resta solo contabile.
+-150). Le resistenze non hanno over (cap 50, o 100 per drain/poison/charm).
+Sugli altri campi l'over resta solo contabile.
 
 Flusso: anteprima -> conferma pagamento -> applica. Paga il PG editato
 (listino ufficiale + artifact; XP=(x mult)/n_classi, rune=ceil(x mult)).
@@ -1856,18 +1879,26 @@ $c0015Uso$c0007:
   editpool ok                          (solo se edit gratis)
   editpool no
 
-Campi: hp (hit), mana, move, hpregen, manaregen, moveregen, spellfail.
+Campi: hp (hit), mana, move, hpregen, manaregen, moveregen, spellfail,
+  res_<tipo> (anche <tipo> o resist_<tipo>; tipi in vendita nel listino).
+
+$c0015editpool <nome>$c0007 (senza campo): pool + resistenze editabili a
+gruppi Fisiche/Magiche/Altro (over 0/0, eventuale "(non in vendita)").
+In $c0015edits$c0007 / $c0015show edits$c0007 le resistenze PG compaiono
+solo se != 0, stessi gruppi.
 
 $c0015Listino$c0007:
   +n: aumenta fino al cap; eccesso scartato (avviso), mai spill in over.
   -n: toglie fino a 0; rimborso (stesse tariffe: artifact, mult, ceil rune).
   0: rifiutato.
+  Resistenze: solo tipi editabili (no plus1..4, sleep, nonmag); riga
+  listino $c0015resist_*$c0007 enabled+on_pc.
 
 $c0015Over$c0007:
   +n su spellfail: acquisto a slot (multipli di over_step, default 5).
     Costo: (base+(n-1)*base*inc/100) x artifact x class_mult; rune
     ceil(over_rune x artifact) a slot. Xp ripartito, oro/rune no.
-  +n sugli altri campi (over_cap=0): avviso (inutile), nessuna modifica.
+  +n su resistenze / altri campi (over_cap=0): avviso, nessuna modifica.
   -n: toglie over (a slot se step>1), rimborso.
 
 $c0015Pagamento$c0007 (dopo anteprima):
@@ -1889,8 +1920,12 @@ $c0013Esempi$c0007:
   editpool ok misto 50 50
   editpool Montero over spellfail 5
   editpool ok
+  editpool Montero res_fire 10
+  editpool ok xp
+  editpool Montero fire -5
+  editpool ok rune
 
-$c0013Vedi anche$c0007: STAT, OEDIT, PEDIT, SHOW, ODUST
+$c0013Vedi anche$c0007: STAT, OEDIT, PEDIT, SHOW, ODUST, CONFIGURE EDITPOOL
 
 #
 "ODUST"

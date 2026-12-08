@@ -118,7 +118,8 @@ void immortal_pc_fail_messages(struct char_data* ch, struct char_data* victim, I
 [[nodiscard]] bool area_spell_untouchable(struct char_data* ch, struct char_data* v);
 /** Primo personaggio da v in poi (next_in_room) non protetto dal globo anti-magia contro ch. */
 [[nodiscard]] struct char_data* skip_anti_magic(struct char_data* ch, struct char_data* v);
-/** Una riga a ch se almeno un bersaglio e' stato saltato. */
+/** Una riga a ch se e' stato saltato almeno un bersaglio che ch puo'
+ *  percepire (CAN_SEE e non PLR_STEALTH). Immortali stealth/invis: silenzio. */
 void area_skip_notice(struct char_data* ch, bool skipped);
 /** Nessun bersaglio valido rimasto. */
 void area_no_target_notice(struct char_data* ch);

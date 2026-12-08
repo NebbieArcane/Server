@@ -543,9 +543,40 @@ char_data* skip_anti_magic(char_data* ch, char_data* v) {
 	return v;
 }
 
+/* Immortale/intoccabile "percepibile": altrimenti kAreaSkipped rivelerebbe
+ * chi e' invisibile o in stealth nella stanza. */
+[[nodiscard]] static bool area_skip_noticeable(char_data* ch, char_data* v) {
+	if(ch == nullptr || v == nullptr || v == ch) {
+		return false;
+	}
+	if(!CAN_SEE(ch, v)) {
+		return false;
+	}
+	char_data* const pc = real_pc(v);
+	if(pc != nullptr && IS_PC(pc) && IS_SET(pc->specials.act, PLR_STEALTH)) {
+		return false;
+	}
+	return true;
+}
+
 void area_skip_notice(char_data* ch, bool skipped) {
-	if(skipped && ch != nullptr) {
-		act(pick(kAreaSkipped), FALSE, ch, nullptr, nullptr, TO_CHAR);
+	if(!skipped || ch == nullptr) {
+		return;
+	}
+	room_data* const rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return;
+	}
+	/* skipped dice che l'effetto ha saltato qualcuno; l'avviso parte solo se
+	 * resta in stanza almeno un saltato che il caster puo' percepire. */
+	for(char_data* u = rp->people; u != nullptr; u = u->next_in_room) {
+		if(!area_spell_untouchable(ch, u)) {
+			continue;
+		}
+		if(area_skip_noticeable(ch, u)) {
+			act(pick(kAreaSkipped), FALSE, ch, nullptr, nullptr, TO_CHAR);
+			return;
+		}
 	}
 }
 
@@ -564,7 +595,7 @@ void staff_skip_notice(char_data* ch, bool skip_group) {
 		if(skip_group && in_group(ch, u)) {
 			continue;
 		}
-		if(area_spell_untouchable(ch, u)) {
+		if(area_spell_untouchable(ch, u) && area_skip_noticeable(ch, u)) {
 			skipped = true;
 			break;
 		}
