@@ -260,7 +260,13 @@ o aggiorna questo help dopo aver verificato il comportamento.
 
 $c0014Livello minimo$c0007: 59 (Maestro dei Creatori)
 
-Comando wizard wizlock.
-Documentazione da completare: chiedi a uno staff piu' esperto
-o aggiorna questo help dopo aver verificato il comportamento.
+Toggle: chiude o riapre il gioco per manutenzione.
+
+Con WizLock attivo:
+  - niente creazione di nuovi personaggi;
+  - PG sotto Dio (livello 54) non entrano (login e menu opzione 1);
+  - PG gia' al menu vengono rifiutati se battono 1 per entrare;
+  - Dio+ possono entrare; chi e' gia' in gioco non viene cacciato.
+
+Si spegne al reboot. Messaggio al giocatore in italiano.
 

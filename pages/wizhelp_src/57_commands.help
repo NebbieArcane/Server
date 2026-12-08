@@ -196,9 +196,10 @@ righe $c0015on_pc=1$c0007 e sulle regole globali.
   $c0014configure editpool reset$c0007
 
 $c0014Cap$c0007: max_<campo> (alias: hp/hit, mana, move, hp_regen, mana_regen,
-move_regen, spellfail). Default: 100 / 150 / 100 / 50 / 50 / 50 / 100.
-Le resistenze usano il cap della riga $c0015resist_*$c0007 (clamp 50, o 100
-per drain/poison/charm); non hanno over.
+move_regen, spellfail; anche codice listino pieno es. $c0015max_resist_fire$c0007).
+Default pool: 100 / 150 / 100 / 50 / 50 / 50 / 100.
+Resistenze: cap listino tipico 50 (100 drain/poison/charm); il motore clampa
+uguale; non hanno over.
 
 $c0014Prezzo per unita'$c0007: <campo>_xp, <campo>_rune_num, <campo>_rune_den.
 Rune = unita' * num / den (base, senza artifact).

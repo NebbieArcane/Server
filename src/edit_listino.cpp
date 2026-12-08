@@ -1181,6 +1181,10 @@ namespace {
 	if(k == "spellfail" || k == "sf" || k == "fail") {
 		return "spellfail";
 	}
+	/* Qualsiasi codice listino noto (es. resist_fire → max_resist_fire). */
+	if(const EditListinoEntry* e = edit_listino_find(k.c_str())) {
+		return e->code.c_str();
+	}
 	return nullptr;
 }
 

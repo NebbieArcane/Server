@@ -2603,6 +2603,14 @@ NANNY_FUNC(con_slct) {
       SEND_TO_Q(MENU, d);
       break;
     }
+    /* WizLock: ricontrolla anche chi era gia' al menu quando e' scattato. */
+    if (WizLock && GetMaxLevel(d->character) < DIO) {
+      FLUSH_TO_Q(
+          "Mi dispiace, il gioco e' chiuso per manutenzione.\n\r", d);
+      SET_STATE(d, CON_WIZLOCK);
+      close_socket(d);
+      break;
+    }
     if (!toon_exists_in_db(GET_NAME(d->character))) {
       const std::string deleted_name(GET_NAME(d->character));
       mudlog(LOG_PLAYERS, "%s: menu enter after delete/missing toon",
@@ -3594,7 +3602,8 @@ NANNY_FUNC(con_rmotd) {
   SET_STATE(d, CON_SLCT);
   if (WizLock) {
     if (GetMaxLevel(d->character) < DIO) {
-      SEND_TO_Q("Sorry, the game is locked up for repair.\n\r", d);
+      FLUSH_TO_Q(
+          "Mi dispiace, il gioco e' chiuso per manutenzione.\n\r", d);
       SET_STATE(d, CON_WIZLOCK);
       close_socket(d);
     }
@@ -3607,7 +3616,8 @@ NANNY_FUNC(con_wmotd) {
   SET_STATE(d, CON_SLCT);
   if (WizLock) {
     if (GetMaxLevel(d->character) < DIO) {
-      SEND_TO_Q("Sorry, the game is locked up for repair.\n\r", d);
+      FLUSH_TO_Q(
+          "Mi dispiace, il gioco e' chiuso per manutenzione.\n\r", d);
       SET_STATE(d, CON_WIZLOCK);
       close_socket(d);
       return false;
