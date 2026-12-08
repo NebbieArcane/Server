@@ -1212,7 +1212,7 @@ void send_wiz_help(char_data* ch) {
 		"  over_<campo>_step, over_<campo>_inc_pct.\n\r"
 		"Step listino normale (colonna step, default 1): AC oggetto a slot di -10,\n\r"
 		"  cap -40 a pezzo, 10M xp / 15 rune a slot.\n\r"
-		"Scala resistenze: listino 0-50; drain/poison/charm anche over 0-50 (immu):\n\r"
+		"Scala resistenze: listino 0-50; drain/poison/charm over 0-50 (prezzi Nebbie):\n\r"
 		"  APPLY_IMMUNE=+50, APPLY_M_IMMUNE=+100, APPLY_SUSC=-100\n\r"
 		"  (resist_equiv / resist_code; i bit in gioco non cambiano).\n\r"
 		"Regole: artifact_mult_num/den, class_mult_1|2|3_num/den, malus_mult_num/den,\n\r"

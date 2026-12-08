@@ -1816,6 +1816,67 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	return q;
 }
 
+[[nodiscard]] bool load_resist_edit_over(unsigned long long toon_id, unsigned bit,
+										 int& edit_out, int& over_out) {
+	edit_out = 0;
+	over_out = 0;
+	DB* db = Sql::getMysql();
+	if(!db || toon_id == 0 || bit == 0) {
+		return false;
+	}
+	try {
+		odb::connection_ptr cp(db->connection());
+		auto& mc = static_cast<odb::mysql::connection&>(*cp);
+		MYSQL* h = mc.handle();
+		const std::string sql =
+			"SELECT edit_value, overedit_value FROM character_resistance WHERE toon_id = " +
+			std::to_string(toon_id) + " AND damage_type = " + std::to_string(bit) +
+			" LIMIT 1";
+		if(mysql_query(h, sql.c_str()) != 0) {
+			return false;
+		}
+		MYSQL_RES* res = mysql_store_result(h);
+		if(!res) {
+			return true; /* no row → 0/0 */
+		}
+		MYSQL_ROW row = mysql_fetch_row(res);
+		if(row) {
+			edit_out = row[0] ? std::atoi(row[0]) : 0;
+			over_out = row[1] ? std::atoi(row[1]) : 0;
+		}
+		mysql_free_result(res);
+		return true;
+	}
+	catch(...) {
+		return false;
+	}
+}
+
+[[nodiscard]] bool save_resist_edit_over(unsigned long long toon_id, unsigned bit,
+										 int edit_v, int over_v, std::string& err) {
+	DB* db = Sql::getMysql();
+	if(!db || toon_id == 0 || bit == 0) {
+		err = "database non disponibile";
+		return false;
+	}
+	std::ostringstream ups;
+	ups << "INSERT INTO character_resistance "
+		   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
+		<< toon_id << ',' << bit << ",0," << edit_v << ',' << over_v
+		<< ") ON DUPLICATE KEY UPDATE edit_value=" << edit_v
+		<< ", overedit_value=" << over_v;
+	std::ostringstream del;
+	del << "DELETE FROM character_resistance WHERE toon_id=" << toon_id
+		<< " AND damage_type=" << bit
+		<< " AND value=0 AND edit_value=0 AND overedit_value=0";
+	if(!portal_mysql_exec(db, ups.str(), err, "portal:resist_upsert")) {
+		return false;
+	}
+	std::string del_err;
+	(void)portal_mysql_exec(db, del.str(), del_err, "portal:resist_cleanup");
+	return true;
+}
+
 [[nodiscard]] Json quote_xp_json(long xp_raw, int pq) {
 	portal_pool_quote q;
 	q.xp_raw = xp_raw;
@@ -2641,6 +2702,40 @@ struct ToonInventoryEditScan {
 				out["cap_group"] = portal_listino_affect_cap_group(spec.location);
 				entries.push_back(out);
 			}
+			/* Resistenze numeriche sul PG (listino resist_* on_pc+enabled). */
+			for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
+				const EditPoolResistType& rt = kEditPoolResistTypes[i];
+				if(!edit_pool_resist_on_sale(rt)) {
+					continue;
+				}
+				const EditPoolField pf = edit_pool_resist_field(i);
+				Json out;
+				out["id"] = std::string("pool.") + std::string(rt.code);
+				out["kind"] = "pool";
+				out["pool_field"] = std::string(rt.code);
+				out["label"] = std::string("Res. ") + std::string(rt.label);
+				out["target"] = "character";
+				out["enabled"] = true;
+				out["step"] = portal_pool_field_step(pf);
+				out["cap"] = edit_pool_field_cap(pf);
+				{
+					const EditListinoEntry* le =
+						edit_listino_find(std::string(rt.code).c_str());
+					out["over_cap"] =
+						le != nullptr ? std::max(0, le->over_cap)
+									  : edit_listino_over_cap(std::string(rt.code).c_str());
+					out["over_step"] =
+						le != nullptr && le->over_step > 0 ? le->over_step : 1;
+				}
+				out["is_resist"] = 1;
+				out["damage_type"] = rt.bit;
+				const portal_pool_quote step_quote =
+					portal_pool_quote_paid(pf, portal_pool_field_step(pf), 1);
+				out["mxp_per_step"] = step_quote.mxp;
+				out["mxp_frac_per_step"] = step_quote.mxp_frac;
+				out["pq_per_step"] = step_quote.pq;
+				entries.push_back(out);
+			}
 			Json d;
 			d["entries"] = entries;
 			d["pq_per_mega_xp"] = kEditPoolPqPerMegaXp;
@@ -2667,6 +2762,7 @@ struct ToonInventoryEditScan {
 			}
 
 			Json resistances = Json::array();
+			Json edit_resistances = Json::array();
 			DB* db = Sql::getMysql();
 			if(db) {
 				try {
@@ -2674,7 +2770,8 @@ struct ToonInventoryEditScan {
 					auto& mc = static_cast<odb::mysql::connection&>(*cp);
 					MYSQL* h = mc.handle();
 					const std::string sql =
-						"SELECT damage_type, value FROM character_resistance WHERE toon_id = " +
+						"SELECT damage_type, value, edit_value, overedit_value "
+						"FROM character_resistance WHERE toon_id = " +
 						std::to_string(toon_id) + " ORDER BY damage_type";
 					if(mysql_query(h, sql.c_str()) == 0) {
 						MYSQL_RES* res = mysql_store_result(h);
@@ -2682,8 +2779,11 @@ struct ToonInventoryEditScan {
 							MYSQL_ROW row;
 							while((row = mysql_fetch_row(res))) {
 								Json r;
-								r["damage_type"] = row[0] ? std::atoi(row[0]) : 0;
+								const int dt = row[0] ? std::atoi(row[0]) : 0;
+								r["damage_type"] = dt;
 								r["value"] = row[1] ? std::atoi(row[1]) : 0;
+								r["edit_value"] = row[2] ? std::atoi(row[2]) : 0;
+								r["overedit_value"] = row[3] ? std::atoi(row[3]) : 0;
 								resistances.push_back(r);
 							}
 							mysql_free_result(res);
@@ -2693,6 +2793,36 @@ struct ToonInventoryEditScan {
 				catch(...) {
 					/* resistenze opzionali */
 				}
+			}
+			for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
+				const EditPoolResistType& rt = kEditPoolResistTypes[i];
+				if(!edit_pool_resist_editable(rt)) {
+					continue;
+				}
+				const EditPoolField pf = edit_pool_resist_field(i);
+				int edit_v = 0;
+				int over_v = 0;
+				(void)load_resist_edit_over(toon_id, rt.bit, edit_v, over_v);
+				Json er;
+				er["code"] = std::string(rt.code);
+				er["token"] = std::string(rt.token);
+				er["field"] = std::string(rt.field);
+				er["label"] = std::string(rt.label);
+				er["damage_type"] = rt.bit;
+				er["edit_value"] = edit_v;
+				er["overedit_value"] = over_v;
+				er["cap"] = edit_pool_field_cap(pf);
+				{
+					const EditListinoEntry* le =
+						edit_listino_find(std::string(rt.code).c_str());
+					er["over_cap"] =
+						le != nullptr ? std::max(0, le->over_cap)
+									  : edit_listino_over_cap(std::string(rt.code).c_str());
+					er["over_step"] =
+						le != nullptr && le->over_step > 0 ? le->over_step : 1;
+				}
+				er["on_sale"] = edit_pool_resist_on_sale(rt) ? 1 : 0;
+				edit_resistances.push_back(er);
 			}
 
 			/* Nessun affect permanente sul PG nel Server (vedi apply-char-affect). */
@@ -2715,6 +2845,7 @@ struct ToonInventoryEditScan {
 			d["prince_reserve_mxp"] = prince_reserve / 1000000L;
 			d["pool"] = pool_to_json(pool);
 			d["resistances"] = resistances;
+			d["edit_resistances"] = edit_resistances;
 			d["char_affects"] = char_affects;
 			d["stats_missing"] = !has_stats;
 			{
@@ -2742,24 +2873,51 @@ struct ToonInventoryEditScan {
 		if(path == "/internal/quote-pool") {
 			const unsigned long long toon_id = parse_json_toon_id(req);
 			const std::string field = req.value("field", "");
+			const bool on_over = parse_json_int(req, "on_over", 0) != 0;
 			EditPoolField pool_field {};
 			if(toon_id == 0 || !portal_pool_parse_field_key(field.c_str(), pool_field)) {
 				return json_error("toon_id e campo pool valido richiesti", 400);
 			}
-			if(!edit_system_pool_enabled(field.c_str())) {
-				return json_error("campo pool disabilitato in edit_system.json", 400);
-			}
-			if(edit_system_pool_target(field.c_str()) != EditSystemTarget::Character) {
-				return json_error("campo pool non configurato sul personaggio", 400);
+			const EditPoolResistType* res_rt = edit_pool_resist_type(pool_field);
+			if(res_rt != nullptr) {
+				if(!edit_pool_resist_on_sale(*res_rt)) {
+					return json_error(
+						"resistenza non in vendita sul personaggio (listino)", 400);
+				}
+			} else {
+				if(!edit_system_pool_enabled(field.c_str())) {
+					return json_error("campo pool disabilitato in edit_system.json", 400);
+				}
+				if(edit_system_pool_target(field.c_str()) != EditSystemTarget::Character) {
+					return json_error("campo pool non configurato sul personaggio", 400);
+				}
 			}
 
-			char_edit_pool_data pool {};
-			if(!load_edit_pool_for_toon(toon_id, pool)) {
-				return json_error("character_stats non trovato", 404);
+			int current = 0;
+			int cap = 0;
+			if(res_rt != nullptr) {
+				int edit_v = 0;
+				int over_v = 0;
+				(void)load_resist_edit_over(toon_id, res_rt->bit, edit_v, over_v);
+				current = on_over ? over_v : edit_v;
+				cap = on_over ? edit_listino_over_cap(portal_pool_listino_code(pool_field))
+							  : edit_pool_field_cap(pool_field);
+				if(on_over && cap <= 0) {
+					return json_error("questa resistenza non ha over listino", 400);
+				}
+			} else {
+				char_edit_pool_data pool {};
+				if(!load_edit_pool_for_toon(toon_id, pool)) {
+					return json_error("character_stats non trovato", 404);
+				}
+				if(on_over) {
+					return json_error(
+						"over pool (hit/mana/…) non supportato dal portale", 400);
+				}
+				current = pool_field_current(pool, pool_field);
+				cap = edit_pool_field_cap(pool_field);
 			}
 
-			const int current = pool_field_current(pool, pool_field);
-			const int cap = edit_pool_field_cap(pool_field);
 			const int requested = req.find("new_value") != req.end()
 									  ? parse_json_int(req, "new_value", current)
 									  : current + parse_json_int(req, "delta", 0);
@@ -2768,7 +2926,6 @@ struct ToonInventoryEditScan {
 					"non puoi ridurre il pool edit (solo aumentare rispetto all'attuale)",
 					400);
 			}
-			/* Come editpool: clamp al cap listino, eccesso scartato (no overedit). */
 			const int target = std::min(requested, cap);
 			const int delta = target - current;
 			const int overflow = std::max(0, requested - target);
@@ -2778,10 +2935,13 @@ struct ToonInventoryEditScan {
 
 			portal_pool_quote quote {};
 			if(delta > 0 && !free_edit) {
-				quote = portal_pool_quote_paid(pool_field, delta, n_classes);
+				quote = on_over ? portal_pool_quote_over_paid(pool_field, current, target,
+															  n_classes)
+								: portal_pool_quote_paid(pool_field, delta, n_classes);
 			}
 			Json d = quote_from_pool(quote);
 			d["field"] = field;
+			d["on_over"] = on_over ? 1 : 0;
 			d["current"] = current;
 			d["target"] = target;
 			d["requested"] = requested;
@@ -2793,7 +2953,9 @@ struct ToonInventoryEditScan {
 			d["free_edit"] = free_edit ? 1 : 0;
 			d["payment_model"] = "editpool";
 			if(overflow > 0) {
-				d["note"] = "Cap listino: eccesso scartato (come editpool, no overedit)";
+				d["note"] = on_over
+								? "Cap over listino: eccesso scartato"
+								: "Cap listino: eccesso scartato";
 			}
 			else if(free_edit && delta > 0) {
 				d["note"] = "Target livello >= 53: edit pool listino gratis (come editpool)";
@@ -3849,6 +4011,7 @@ struct ToonInventoryEditScan {
 		if(path == "/internal/apply-pool") {
 			const unsigned long long target_toon_id = parse_json_ull(req, "target_toon_id");
 			const std::string field = req.value("field", "");
+			const bool on_over = parse_json_int(req, "on_over", 0) != 0;
 			const int req_pay_xp = parse_json_int(req, "pay_xp", 0);
 			const int req_pay_rune = parse_json_int(req, "pay_rune", 0);
 
@@ -3874,13 +4037,21 @@ struct ToonInventoryEditScan {
 			if(!portal_pool_parse_field_key(field.c_str(), pool_field)) {
 				return fail_apply("campo pool non valido", 400);
 			}
-
-			if(!edit_system_pool_enabled(field.c_str())) {
-				return fail_apply("campo pool disabilitato in edit_system.json", 400);
-			}
-			if(edit_system_pool_target(field.c_str()) != EditSystemTarget::Character) {
-				return fail_apply(
-					"campo pool configurato sull'oggetto — usa apply-affect (APPLY)", 400);
+			const EditPoolResistType* res_rt = edit_pool_resist_type(pool_field);
+			if(res_rt != nullptr) {
+				if(!edit_pool_resist_on_sale(*res_rt)) {
+					return fail_apply(
+						"resistenza non in vendita sul personaggio (listino)", 400);
+				}
+			} else {
+				if(!edit_system_pool_enabled(field.c_str())) {
+					return fail_apply("campo pool disabilitato in edit_system.json", 400);
+				}
+				if(edit_system_pool_target(field.c_str()) != EditSystemTarget::Character) {
+					return fail_apply(
+						"campo pool configurato sull'oggetto — usa apply-affect (APPLY)",
+						400);
+				}
 			}
 
 			DB* db = Sql::getMysql();
@@ -3889,30 +4060,49 @@ struct ToonInventoryEditScan {
 			}
 
 			char_edit_pool_data pool {};
-			if(!load_edit_pool_for_toon(target_toon_id, pool)) {
-				return fail_apply("character_stats non trovato", 404);
-			}
-
-			/*
-			 * Invariante: niente pool misto. Se non migrato e restano delta
-			 * HIT/MANA/MOVE/regen sugli oggetti EDIT, non impostare
-			 * edit_pool_migrated=1 (nasconderebbe il residuo). Prima va
-			 * completata la migrazione login/boot (credit + strip).
-			 */
-			if(pool.migrated == 0) {
-				const ToonInventoryEditScan inv =
-					scan_toon_inventory_edits(target_toon_id, target_name);
-				if(pool_data_has_values(inv.pool_from_eq)) {
-					return fail_apply(
-						"Pool ancora sugli oggetti EDIT (migrazione incompleta). "
-						"Entra in gioco una volta: la migrazione sposta i valori "
-						"sul PG e li toglie dagli oggetti. Poi riprova dal portale.",
-						409);
+			int resist_edit = 0;
+			int resist_over = 0;
+			int current = 0;
+			int cap = 0;
+			if(res_rt != nullptr) {
+				if(!load_resist_edit_over(target_toon_id, res_rt->bit, resist_edit,
+										  resist_over)) {
+					return fail_apply("impossibile leggere character_resistance", 500);
 				}
+				current = on_over ? resist_over : resist_edit;
+				cap = on_over ? edit_listino_over_cap(portal_pool_listino_code(pool_field))
+							  : edit_pool_field_cap(pool_field);
+				if(on_over && cap <= 0) {
+					return fail_apply("questa resistenza non ha over listino", 400);
+				}
+			} else {
+				if(!load_edit_pool_for_toon(target_toon_id, pool)) {
+					return fail_apply("character_stats non trovato", 404);
+				}
+				if(on_over) {
+					return fail_apply(
+						"over pool (hit/mana/…) non supportato dal portale", 400);
+				}
+				/*
+				 * Invariante: niente pool misto. Se non migrato e restano delta
+				 * HIT/MANA/MOVE/regen sugli oggetti EDIT, non impostare
+				 * edit_pool_migrated=1 (nasconderebbe il residuo).
+				 */
+				if(pool.migrated == 0) {
+					const ToonInventoryEditScan inv =
+						scan_toon_inventory_edits(target_toon_id, target_name);
+					if(pool_data_has_values(inv.pool_from_eq)) {
+						return fail_apply(
+							"Pool ancora sugli oggetti EDIT (migrazione incompleta). "
+							"Entra in gioco una volta: la migrazione sposta i valori "
+							"sul PG e li toglie dagli oggetti. Poi riprova dal portale.",
+							409);
+					}
+				}
+				current = pool_field_current(pool, pool_field);
+				cap = edit_pool_field_cap(pool_field);
 			}
 
-			const int current = pool_field_current(pool, pool_field);
-			const int cap = edit_pool_field_cap(pool_field);
 			const int requested = req.find("new_value") != req.end()
 									  ? parse_json_int(req, "new_value", current)
 									  : current + parse_json_int(req, "delta", 0);
@@ -3921,7 +4111,6 @@ struct ToonInventoryEditScan {
 					"non puoi ridurre il pool edit (solo aumentare rispetto all'attuale)",
 					400);
 			}
-			/* Come editpool: solo fino al cap; niente spill in overedit_*. */
 			const int target = std::min(requested, cap);
 			const int delta = target - current;
 			if(delta == 0) {
@@ -3935,9 +4124,12 @@ struct ToonInventoryEditScan {
 			const int max_level = max_level_for_toon(target_toon_id);
 			const int n_classes = class_count_for_toon(target_toon_id);
 			const bool free_edit = max_level >= DIO_MINORE;
-			const portal_pool_quote quote =
-				free_edit ? portal_pool_quote {}
-						  : portal_pool_quote_paid(pool_field, delta, n_classes);
+			portal_pool_quote quote {};
+			if(!free_edit) {
+				quote = on_over ? portal_pool_quote_over_paid(pool_field, current, target,
+															  n_classes)
+								: portal_pool_quote_paid(pool_field, delta, n_classes);
+			}
 
 			int xp_cost = 0;
 			int rune_cost = 0;
@@ -3950,7 +4142,13 @@ struct ToonInventoryEditScan {
 				}
 			}
 
-			if(!portal_pool_set_absolute(&pool, pool_field, target)) {
+			if(res_rt != nullptr) {
+				if(on_over) {
+					resist_over = target;
+				} else {
+					resist_edit = target;
+				}
+			} else if(!portal_pool_set_absolute(&pool, pool_field, target)) {
 				return fail_apply("delta pool rifiutato (cap listino)", 400);
 			}
 
@@ -3958,6 +4156,25 @@ struct ToonInventoryEditScan {
 			if(!free_edit &&
 			   !deduct_payment(target_toon_id, xp_cost, rune_cost, max_level, pay_err)) {
 				return fail_apply(pay_err.c_str(), 402);
+			}
+
+			if(res_rt != nullptr) {
+				std::string sql_err;
+				if(!save_resist_edit_over(target_toon_id, res_rt->bit, resist_edit,
+										  resist_over, sql_err)) {
+					return fail_apply(sql_err.c_str(), 500);
+				}
+				Json d;
+				d["field"] = field;
+				d["on_over"] = on_over ? 1 : 0;
+				d["edit_value"] = resist_edit;
+				d["overedit_value"] = resist_over;
+				d["damage_type"] = res_rt->bit;
+				d["paid_xp"] = xp_cost;
+				d["paid_rune"] = rune_cost;
+				d["delta"] = delta;
+				d["free_edit"] = free_edit ? 1 : 0;
+				return ok_apply(d);
 			}
 
 			try {

@@ -131,16 +131,23 @@ struct portal_pool_quote {
 	long mxp_frac = 0;
 };
 
-/** Chiavi portale: hit, mana, move, hit_regen, mana_regen, move_regen.
+/** Chiavi portale: hit/mana/move/regen + resist_<tipo>|res_<tipo>|<tipo>.
  *  Spellfail sul PG non passa dal portale (resta su editpool nel MUD). */
 [[nodiscard]] bool portal_pool_parse_field_key(const char* key, EditPoolField& out) noexcept;
+/** Codice listino (hit, resist_drain, …) per un campo pool/resi. */
+[[nodiscard]] const char* portal_pool_listino_code(EditPoolField field) noexcept;
 /** Step di acquisto (buy_step del listino; default 10 hit/mana/move, 5 regen). */
 [[nodiscard]] int portal_pool_field_step(EditPoolField field) noexcept;
-/** Costo come editpool (editpool_cost_for_units_n): artifact x class_mult, xp / classi. */
+/** Costo listino normale come editpool (artifact x class_mult, xp / classi). */
 [[nodiscard]] portal_pool_quote portal_pool_quote_paid(EditPoolField field, int units,
 													   int n_classes);
+/** Costo over da from_units a to_units (assoluti, to > from). */
+[[nodiscard]] portal_pool_quote portal_pool_quote_over_paid(EditPoolField field,
+															int from_units, int to_units,
+															int n_classes);
 [[nodiscard]] double portal_pool_class_mult(int n_classes) noexcept;
-/** Imposta edit_* (0..cap) su una copia del pool letta da character_stats. */
+/** Imposta edit_* (0..cap) su una copia del pool letta da character_stats.
+ *  Non vale per le resistenze (usare SQL character_resistance). */
 bool portal_pool_set_absolute(struct char_edit_pool_data* pool, EditPoolField field,
 							  int value) noexcept;
 

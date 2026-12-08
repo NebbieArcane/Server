@@ -220,14 +220,20 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"resist_radiant", "Resistenza radiant (num)", "resist_num", 3000000L, 18, 5, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_psychic", "Resistenza psychic (num)", "resist_num", 3000000L, 18, 5, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_thunder", "Resistenza thunder (num)", "resist_num", 3000000L, 18, 5, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
-	/* drain/poison/charm: listino 0-50 (resi) + over 0-50 (immu a punto). */
-	{"resist_drain", "Resistenza drain (num)", "resist_num", 600000L, 7, 10, 1, 100, 1, 0, 1, 50, "", 50, 1, 2, 2000000L, 0L, 0, 0, 0UL, 0, "", 1, 1},
+	/*
+	 * drain/poison/charm — prezzi Nebbie (bit sito = da 0):
+	 *  drain/poison: immu 100M/100r; resi 30M/35r → over = resto 70M/65r
+	 *    listino step1 600k 7/10; over step10 (5 slot) xp=14M rune=13
+	 *  charm: solo immu 60M/60r (niente resi a listino) → 600k/0.6r su 1..100
+	 *    listino 600k 3/5; over step5 (10 slot) xp=3M rune=3
+	 */
+	{"resist_drain", "Resistenza drain (num)", "resist_num", 600000L, 7, 10, 1, 100, 1, 0, 1, 50, "", 50, 10, 13, 14000000L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_hold", "Resistenza hold (num)", "resist_num", 1500000L, 9, 5, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
-	{"resist_poison", "Resistenza veleno (num)", "resist_num", 600000L, 7, 10, 1, 100, 1, 0, 1, 50, "", 50, 1, 2, 2000000L, 0L, 0, 0, 0UL, 0, "", 1, 1},
+	{"resist_poison", "Resistenza veleno (num)", "resist_num", 600000L, 7, 10, 1, 100, 1, 0, 1, 50, "", 50, 10, 13, 14000000L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_slash", "Resistenza slash (num)", "resist_num", 3000000L, 4, 1, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_pierce", "Resistenza pierce (num)", "resist_num", 3000000L, 4, 1, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_blunt", "Resistenza blunt (num)", "resist_num", 6000000L, 8, 1, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
-	{"resist_charm", "Resistenza charm (num)", "resist_num", 600000L, 3, 5, 1, 100, 1, 0, 1, 50, "", 50, 1, 1, 1200000L, 0L, 0, 0, 0UL, 0, "", 1, 1},
+	{"resist_charm", "Resistenza charm (num)", "resist_num", 600000L, 3, 5, 1, 100, 1, 0, 1, 50, "", 50, 5, 3, 3000000L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_sleep", "Resistenza sleep (num)", "resist_num", 0L, 0, 1, 1, 100, 1, 0, 0, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 0},
 	{"resist_nonmag", "Resistenza nonmag (num)", "resist_num", 0L, 0, 1, 1, 100, 1, 0, 0, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 0},
 	{"resist_plus1", "Resistenza plus1 (num)", "resist_num", 0L, 0, 1, 1, 100, 1, 0, 0, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 0},

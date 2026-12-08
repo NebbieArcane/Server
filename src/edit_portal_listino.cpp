@@ -468,7 +468,7 @@ std::vector<PortalListinoRowStatus> portal_listino_row_status() {
 }
 
 bool portal_pool_parse_field_key(const char* key, EditPoolField& out) noexcept {
-	if(key == nullptr) {
+	if(key == nullptr || *key == '\0') {
 		return false;
 	}
 	struct Map {
@@ -491,12 +491,22 @@ bool portal_pool_parse_field_key(const char* key, EditPoolField& out) noexcept {
 			return true;
 		}
 	}
+	for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
+		const EditPoolResistType& rt = kEditPoolResistTypes[i];
+		if(std::strcmp(key, rt.code.data()) == 0 ||
+		   std::strcmp(key, rt.field.data()) == 0 ||
+		   std::strcmp(key, rt.token.data()) == 0) {
+			out = edit_pool_resist_field(i);
+			return true;
+		}
+	}
 	return false;
 }
 
-namespace {
-
-[[nodiscard]] const char* pool_listino_code(EditPoolField field) noexcept {
+const char* portal_pool_listino_code(EditPoolField field) noexcept {
+	if(const EditPoolResistType* rt = edit_pool_resist_type(field)) {
+		return rt->code.data();
+	}
 	switch(field) {
 	case EditPoolField::Hp:
 		return "hit";
@@ -516,12 +526,13 @@ namespace {
 	return "hit";
 }
 
-} // namespace
-
 int portal_pool_field_step(EditPoolField field) noexcept {
-	const EditListinoEntry* e = edit_listino_find(pool_listino_code(field));
+	const EditListinoEntry* e = edit_listino_find(portal_pool_listino_code(field));
 	if(e != nullptr && e->buy_step > 1) {
 		return e->buy_step;
+	}
+	if(edit_pool_resist_type(field) != nullptr) {
+		return 1;
 	}
 	switch(field) {
 	case EditPoolField::Hp:
@@ -547,6 +558,24 @@ portal_pool_quote portal_pool_quote_paid(EditPoolField field, int units, int n_c
 	const auto [xp, pq] = editpool_cost_for_units_n(field, units, std::max(1, n_classes));
 	q.xp_raw = std::max(0L, xp);
 	q.pq = std::max(0, pq);
+	mxp_parts_from_xp(q.xp_raw, q.mxp, q.mxp_frac);
+	return q;
+}
+
+portal_pool_quote portal_pool_quote_over_paid(EditPoolField field, int from_units,
+											  int to_units, int n_classes) {
+	portal_pool_quote q;
+	if(to_units <= from_units) {
+		return q;
+	}
+	const EditListinoCost c = edit_listino_over_cost(
+		portal_pool_listino_code(field), from_units, to_units, std::max(1, n_classes));
+	long xp = static_cast<long>(c.xp);
+	if(c.xp > static_cast<long long>(std::numeric_limits<long>::max())) {
+		xp = std::numeric_limits<long>::max();
+	}
+	q.xp_raw = std::max(0L, xp);
+	q.pq = std::max(0, c.rune);
 	mxp_parts_from_xp(q.xp_raw, q.mxp, q.mxp_frac);
 	return q;
 }
