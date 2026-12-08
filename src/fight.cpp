@@ -1914,6 +1914,12 @@ void raw_kill(struct char_data* ch,int killedbytype) {
         REMOVE_BIT(ch->specials.affected_by2,AFF2_BERSERK);
     }
 
+	/* Feeblemind: l'affect (INT/spellfail) non sopravvive alla morte.
+	 * La skill azzerata dallo spell resta (cicatrice permanente). */
+	if(affected_by_spell(ch, SPELL_FEEBLEMIND)) {
+		affect_from_char(ch, SPELL_FEEBLEMIND);
+	}
+
 	/*
 	 *   return them from polymorph
 	 */
