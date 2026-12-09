@@ -3627,7 +3627,7 @@ std::string format_edit_totals_player(const EditTotalsData& data, bool italian,
 	const char* lab_hrgn = italian ? "RIG-PF" : "HRgn";
 	const char* lab_mrgn = italian ? "RIG-PM" : "MRgn";
 	const char* lab_vrgn = italian ? "RIG-MOV" : "VRgn";
-	const char* lab_sf = italian ? "FALLIMENTO-MAGIA" : "SF";
+	const char* lab_sf = italian ? "FALL-MAGIA" : "SF";
 	const char* lab_damsp = italian ? "DANNO+POTENZA-MAGICA" : "DAMROLL+SPELLPOWER";
 	const char* lab_hr = italian ? "TIRO-PER-COLPIRE" : "HITROLL";
 
