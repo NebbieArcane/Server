@@ -3492,7 +3492,7 @@ void spell_fire_breath(byte level, struct char_data* ch,
 		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
 	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_FIRE_BREATH, hit_dam, 5);
 }
 
@@ -3520,7 +3520,7 @@ void spell_frost_breath(byte level, struct char_data* ch,
 		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
 	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_FROST_BREATH, hit_dam, 5);
 }
 
@@ -3550,7 +3550,7 @@ void spell_acid_breath(byte level, struct char_data* ch,
 		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
 	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_ACID_BREATH, hit_dam, 5);
 }
 
@@ -3578,7 +3578,7 @@ void spell_gas_breath(byte level, struct char_data* ch,
 		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
 	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_GAS_BREATH, hit_dam, 5);
 }
 
@@ -3606,7 +3606,7 @@ void spell_lightning_breath(byte level, struct char_data* ch,
 		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
 	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_LIGHTNING_BREATH, hit_dam, 5);
 
 }

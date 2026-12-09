@@ -1727,7 +1727,7 @@ void check_reboot() {
 		update_max_usage();
 		mudlog(LOG_CHECK,"Shutdown status: %d %d %d",s_shutdownLevel,s_rebootSequenceStarted,(tc-lastCheck));
 		lastCheck=tc;
-		/* REBOOT.NOW ha priorità (sequenza rapida); non marca gli slot giornalieri. */
+		/* REBOOT.NOW ha priorita' (sequenza rapida); non marca gli slot giornalieri. */
 		if((boot = fopen(kRebootNowFile, "r+"))) {
 			fclose(boot);
 			unlink(kRebootNowFile);

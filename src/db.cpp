@@ -10178,7 +10178,7 @@ void reset_char(struct char_data* ch) {
         GET_LEVEL(ch, 0) = 59;
     }
 
-    /* Montero 10-Sep-2018 db.cpp: controllo se il livello del toon è >= 58 */
+    /* Montero 10-Sep-2018 db.cpp: controllo se il livello del toon e' >= 58 */
     if ( GET_LEVEL(ch, 0) >= 58 )
     {
         /* assegno i livelli se >= 58 */

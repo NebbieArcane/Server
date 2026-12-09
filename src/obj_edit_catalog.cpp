@@ -397,7 +397,7 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 	if(!obj || !toon_name || !*toon_name) {
 		return false;
 	}
-	/* Proto / non ancora editato: nessun ED nel name né personal_owner. */
+	/* Proto / non ancora editato: nessun ED nel name ne' personal_owner. */
 	if(!object_has_owner_lock(obj)) {
 		return true;
 	}
@@ -1025,7 +1025,7 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 		if(target_modifier == 0) {
 			err = (location == APPLY_SPELL || location == APPLY_AFF2)
 					  ? "per togliere una spell usa «No, rimuovi dallo slot»"
-					  : "per togliere una resistenza/immunità usa «No, rimuovi dallo slot»";
+					  : "per togliere una resistenza/immunita' usa «No, rimuovi dallo slot»";
 			return false;
 		}
 		const int slot = find_affect_slot_for_location(obj, location);
@@ -1563,7 +1563,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 
 	/*
 	 * Listino https://www.nebbiearcane.it/listino-edits/
-	 * Resistenze (APPLY_IMMUNE) ≠ Immunità concesse (APPLY_M_IMMUNE).
+	 * Resistenze (APPLY_IMMUNE) ≠ Immunita' concesse (APPLY_M_IMMUNE).
 	 * Solo voci del listino: niente sleep/charm/nonmag come "resistenza".
 	 */
 	static const struct {
@@ -1616,7 +1616,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		entries.push_back(j);
 	}
 
-	/* Immunità Concesse — APPLY_M_IMMUNE (listino), non confondere con Res. */
+	/* Immunita' Concesse — APPLY_M_IMMUNE (listino), non confondere con Res. */
 	static const struct {
 		unsigned bit;
 		const char* slug;
@@ -1764,7 +1764,7 @@ int object_edit_display_current(const struct obj_data* obj, int location) noexce
 		return combat_spellpower_total(obj);
 	case APPLY_HITNDAM:
 		/* Solo lo slot combinato reale: hit/dam separati uguali restano distinti
-		 * finché il giocatore non conferma l'accorpamento. */
+		 * finche' il giocatore non conferma l'accorpamento. */
 		return sum_location_mod(obj, APPLY_HITNDAM);
 	case APPLY_HITNSP:
 		return sum_location_mod(obj, APPLY_HITNSP);

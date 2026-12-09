@@ -2103,7 +2103,7 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	}
 	else if(from_proto) {
 		j["origin"] = "proto";
-		j["origin_label"] = "già sul proto";
+		j["origin_label"] = "gia' sul proto";
 	}
 	else {
 		j["origin"] = "edit";

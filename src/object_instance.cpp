@@ -239,7 +239,7 @@ std::string format_item_type_name(int type_flag) {
 	return format_named_type(type_flag, item_types);
 }
 
-/* Nei value scroll/potion/wand/staff lo spell è 1-based (0 = nessuno). */
+/* Nei value scroll/potion/wand/staff lo spell e' 1-based (0 = nessuno). */
 std::string format_spell_ref(int spell_num) {
 	if(spell_num < 1) {
 		return "none";
@@ -2381,7 +2381,7 @@ count_online_for_ids(const std::unordered_set<unsigned long long>& ids) {
 
 /*
  * Inventario MySQL offline solo per gli id richiesti (PG online esclusi:
- * già in object_list → evita doppio conteggio).
+ * gia' in object_list → evita doppio conteggio).
  */
 std::unordered_map<unsigned long long, unsigned>
 count_inventory_for_ids(MYSQL* h, const std::unordered_set<unsigned long long>& ids) {

@@ -3024,7 +3024,7 @@ NANNY_FUNC(con_register) {
     // Questo imposta livelli=1, HP, mana, stats, ecc.
     init_char(d->character);
     /* roll_abilities era in do_start (solo se livello 0); con StartLevels qui
-     * do_start non parte più e le stat scelte in creazione non venivano
+     * do_start non parte piu' e le stat scelte in creazione non venivano
      * applicate */
     roll_abilities(d->character);
     /* Toon non ancora su DB: niente INSERT dello storico qui, lo semina
@@ -3041,11 +3041,11 @@ NANNY_FUNC(con_register) {
       pg->password = d->pwd;
 
       pg->title = (GET_TITLE(d->character) ? GET_TITLE(d->character) : "");
-      pg->level = GetMaxLevel(d->character);                         // Sarà 1
+      pg->level = GetMaxLevel(d->character);                         // Sara' 1
       pg->lastlogin = boost::posix_time::from_time_t(time(nullptr)); // Ora
       pg->lasthost = d->host;
 
-      // Associa l'account se l'utente è ga' loggato
+      // Associa l'account se l'utente e' ga' loggato
       if (d->AccountData.authorized) {
         pg->owner_id = d->AccountData.id;
       }
@@ -3086,7 +3086,7 @@ NANNY_FUNC(con_register) {
      * appena creato */
 
   } else if (d->AccountData.authorized) {
-    // Questa è la vecchia logica di 'con_register',
+    // Questa e' la vecchia logica di 'con_register',
     // per associare PG *esistenti* all'account.
     boost::format fmt(R"(UPDATE toon SET owner_id =%d WHERE name="%s")");
     fmt % d->AccountData.id % d->AccountData.choosen;
@@ -4023,7 +4023,7 @@ void nanny(struct descriptor_data *d, char *arg) {
       close_socket(d);
       moresteps = false;
     }
-    // Gestione account: stati messi tutti all'inizio perché poi fanno fallback
+    // Gestione account: stati messi tutti all'inizio perche' poi fanno fallback
     // sulla procedura standard
   } while (moresteps);
 }

@@ -1183,7 +1183,7 @@ void SpellWearOff(int s, struct char_data* ch) {
 		return;
 	}
 
-    /* se l'affect che sparisce è paralisi cambio momentaneamente la position */
+    /* se l'affect che sparisce e' paralisi cambio momentaneamente la position */
     if(s == SPELL_PARALYSIS || s == SPELL_ENTANGLE || s == SKILL_DAIMOKU)
     {
         GET_POS(ch) = POSITION_RESTING;

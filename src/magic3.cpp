@@ -921,7 +921,7 @@ void spell_elemental_blade_make(byte level, struct char_data* ch,
 		tmp_obj->affected[0].location = APPLY_WEAPON_SPELL;
 		tmp_obj->affected[0].modifier = SPELL_FLAMESTRIKE;
 		break;
-	/* dal liv 17 al 33 aggiungi frost alle possibilità */
+	/* dal liv 17 al 33 aggiungi frost alle possibilita' */
 	case 1:
 		tmp_obj->name = strdup("lama ghiaccio");
 		tmp_obj->short_description = strdup("una lama di $c0014ghiaccio$c0007");
@@ -929,7 +929,7 @@ void spell_elemental_blade_make(byte level, struct char_data* ch,
 		tmp_obj->affected[0].location = APPLY_WEAPON_SPELL;
 		tmp_obj->affected[0].modifier = SPELL_CHILL_TOUCH;
 		break;
-	/* dal liv 34 al 50 aggiungi thunder alle possibilità */
+	/* dal liv 34 al 50 aggiungi thunder alle possibilita' */
 	case 2:
 		tmp_obj->name = strdup("lama fascio fulmini");
 		tmp_obj->short_description = strdup("un fascio di $c0012fulmini$c0007");
@@ -937,7 +937,7 @@ void spell_elemental_blade_make(byte level, struct char_data* ch,
 		tmp_obj->affected[0].location = APPLY_WEAPON_SPELL;
 		tmp_obj->affected[0].modifier = SPELL_LIGHTNING_BOLT;
 		break;
-	/* al liv 51 aggiungi earth alle possibilità */
+	/* al liv 51 aggiungi earth alle possibilita' */
 	case 3:
 		tmp_obj->name = strdup("lama pietra");
 		tmp_obj->short_description = strdup("una lama di $c0003pietra$c0007");

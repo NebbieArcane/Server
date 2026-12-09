@@ -6,7 +6,7 @@
 #define SRC_PROCAREA_LEGACY_DROP_HPP_
 
 /* Pezza transitoria (boot): foto drop 651xx per il create event delle 34k
- * già editate staff (34868/34869). Non tocca l'eq live.
+ * gia' editate staff (34868/34869). Non tocca l'eq live.
  *
  * Dopo il migrate in produzione la foto vive in MySQL: cancellare questo
  * header, procarea_legacy_drop.cpp e la chiamata in object_instance_boot_migrate.

@@ -16,7 +16,7 @@
 
 namespace Alarmud {
 
-/** Massimali listino edits (per personaggio), unità raw come APPLY sull'eq. */
+/** Massimali listino edits (per personaggio), unita' raw come APPLY sull'eq. */
 inline constexpr int kEditPoolMaxHit = 100;
 inline constexpr int kEditPoolMaxMana = 150;
 inline constexpr int kEditPoolMaxMove = 100;

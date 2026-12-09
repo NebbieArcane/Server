@@ -1940,7 +1940,7 @@ namespace {
 	return obj_index[object->item_number].iVNum;
 }
 
-/* name NULL o rnum oltre top: sospetto UAF / oggetto già freeato.
+/* name NULL o rnum oltre top: sospetto UAF / oggetto gia' freeato.
  * item_number < 0 resta valido (obj unici / non in index). */
 [[nodiscard]] bool obj_looks_alive(const struct obj_data* object) {
 	if(object == nullptr) {

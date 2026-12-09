@@ -29,7 +29,7 @@ using Json = nlohmann::json;
 bool inventory_row_is_worn(int wearpos) noexcept;
 
 /**
- * true se l'oggetto può essere editato anche indossato.
+ * true se l'oggetto puo' essere editato anche indossato.
  * Path portale = MySQL offline: primo edit e ri-edit entrambi OK su wear_pos>0.
  */
 [[nodiscard]] bool object_portal_allows_worn_edit(const struct obj_data* obj) noexcept;
@@ -186,10 +186,10 @@ object_edit_combat_wiz_caps(const struct obj_data* obj) noexcept;
 [[nodiscard]] bool object_edit_counts_toward_combat_budget(const struct obj_data* obj,
 														  const char* toon_name) noexcept;
 
-/** true se location può cambiare il dam effettivo del pezzo. */
+/** true se location puo' cambiare il dam effettivo del pezzo. */
 [[nodiscard]] bool object_edit_location_affects_dam(int location) noexcept;
 
-/** true se location può cambiare lo spellpower effettivo del pezzo. */
+/** true se location puo' cambiare lo spellpower effettivo del pezzo. */
 [[nodiscard]] bool object_edit_location_affects_spellpower(int location) noexcept;
 
 /** true se location tocca APPLY_SPELLFAIL. */
@@ -197,7 +197,7 @@ object_edit_combat_wiz_caps(const struct obj_data* obj) noexcept;
 
 [[nodiscard]] int object_immune_current_bits(const struct obj_data* obj) noexcept;
 
-/** Bit APPLY_M_IMMUNE (immunità concesse listino: drain/charm/poison). */
+/** Bit APPLY_M_IMMUNE (immunita' concesse listino: drain/charm/poison). */
 [[nodiscard]] int object_m_immune_current_bits(const struct obj_data* obj) noexcept;
 
 [[nodiscard]] int object_susc_current_bits(const struct obj_data* obj) noexcept;

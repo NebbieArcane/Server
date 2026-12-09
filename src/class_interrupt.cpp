@@ -291,7 +291,7 @@ const InterruptDef* find_def(int id) {
 }
 
 void apply_target_lag(struct char_data* ch, struct char_data* vict, const InterruptDef& def) {
-	/* PhaseBoss: niente lag né emote di sbilanciamento (resta solo soft/hard). */
+	/* PhaseBoss: niente lag ne' emote di sbilanciamento (resta solo soft/hard). */
 	if(phase_boss_resists_crowd_control(vict)) {
 		return;
 	}

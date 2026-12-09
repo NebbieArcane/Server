@@ -2279,7 +2279,7 @@ ACTION_FUNC(do_idea_new)
 
 
 
-/* rirpristinato il comando typo, con 'checktypos' è ora possibile vedere il file */
+/* rirpristinato il comando typo, con 'checktypos' e' ora possibile vedere il file */
 ACTION_FUNC(do_typo)
 {
 	FILE* fl;

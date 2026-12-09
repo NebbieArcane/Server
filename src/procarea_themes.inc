@@ -436,7 +436,7 @@ static const ProcRoomTemplate kTheme5Corridors[] = {
 	  SECT_INSIDE, static_cast<long>(INDOORS | DARK | COLD) },
 };
 static const ProcRoomTemplate kTheme5Treasures[] = {
-	{ "Cavità Congelata",
+	{ "Cavita' Congelata",
 	  "Oggetti intrappolati nel ghiaccio luccicano debolmente.\n"
 	  "Uno strato superficiale sembra piu' fragile del resto.\n"
 	  "Odori stagnanti si mescolano a tracce di ferro e pietra.\n"
@@ -1437,7 +1437,7 @@ static const ProcRoomTemplate kTheme18Corridors[] = {
 	  SECT_INSIDE, static_cast<long>(INDOORS | DARK) },
 };
 static const ProcRoomTemplate kTheme18Treasures[] = {
-	{ "Cavità del Fulmine",
+	{ "Cavita' del Fulmine",
 	  "Metallo fuso forma strane sculture sul pavimento.\n"
 	  "Oggetti calcinati giacciono in un cumulo centrale.\n"
 	  "Il silenzio qui ha peso, come se qualcuno ascoltasse.\n"
