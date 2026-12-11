@@ -214,5 +214,22 @@ inline constexpr double kObjValueClassMultTri = 2.0;
 	return static_cast<unsigned long>(static_cast<unsigned>(mod));
 }
 
+/**
+ * Delta combat a canali (HR/DAM/SP) vs baseline: overlap su HITNDAM/HITNSP,
+ * residui anche senza location grezza (merge HR→HITNDAM = solo +DAM).
+ * Usato da stat/listino e EditAffectBroker.
+ */
+struct CombatChannelDeltas {
+	long hitndam = 0;
+	long hitnsp = 0;
+	long hitroll = 0;
+	long damroll = 0;
+	long spellpower = 0;
+};
+
+[[nodiscard]] CombatChannelDeltas ComputeObjCombatChannelDeltas(
+	const struct obj_data* edited, const struct obj_data* baseline,
+	bool credit_losses = false);
+
 } // namespace Alarmud
 #endif // __OBJ_VALUE_HPP

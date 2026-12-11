@@ -50,6 +50,9 @@ bool inventory_row_is_worn(int wearpos) noexcept;
 /** Catalogo edit oggetto (listino obj_value CheckValueObj; pool PG esclusi sull'eq). */
 [[nodiscard]] Json object_edit_catalog_json(const struct obj_data* obj);
 
+/** SAVE_ALL e APPLY_SAVING_*: polarita' come AC (negativo = meglio). */
+[[nodiscard]] bool object_edit_is_saving_apply(int location) noexcept;
+
 /**
  * true se l'edit migliora un malus listino (es. INT -3→0, AC +10→0, MOVE -30→0).
  * In quel caso il portale addebita la tariffa 2× e deve settare ITEM2_PAID_MALUS.

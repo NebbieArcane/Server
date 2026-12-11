@@ -34,7 +34,7 @@ struct EditListinoDefault {
 	long xp;
 	int rune_num;
 	int rune_den;
-	int sign; /* +1 migliore se positivo; -1 migliore se negativo (ac, spellfail) */
+	int sign; /* +1 migliore se positivo; -1 se negativo (ac, spellfail, saving) */
 	int cap_obj;
 	int step; /* listino normale: unita' per slot (default 1). AC: 10 */
 	int on_obj;

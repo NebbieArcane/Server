@@ -52,12 +52,13 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"char_height", "Altezza", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_CHAR_HEIGHT, 0UL, 0, "", 1, 0},
 	{"gold", "Oro", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_GOLD, 0UL, 0, "", 1, 0},
 	{"exp", "Esperienza", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_EXP, 0UL, 0, "", 1, 0},
-	{"saving_para", "Saving para", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_PARA, 0UL, 0, "", 1, 0},
-	{"saving_rod", "Saving rod", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_ROD, 0UL, 0, "", 1, 0},
-	{"saving_petri", "Saving petri", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_PETRI, 0UL, 0, "", 1, 0},
-	{"saving_breath", "Saving breath", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_BREATH, 0UL, 0, "", 1, 0},
-	{"saving_spell", "Saving spell", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_SPELL, 0UL, 0, "", 1, 0},
-	{"save_all", "Saving tutti", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVE_ALL, 0UL, 0, "", 1, 0},
+	/* sign -1: come AC, negativo = meglio (handler: negatives make saving better). */
+	{"saving_para", "Saving para", "unused", 0L, 0, 1, -1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_PARA, 0UL, 0, "", 1, 0},
+	{"saving_rod", "Saving rod", "unused", 0L, 0, 1, -1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_ROD, 0UL, 0, "", 1, 0},
+	{"saving_petri", "Saving petri", "unused", 0L, 0, 1, -1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_PETRI, 0UL, 0, "", 1, 0},
+	{"saving_breath", "Saving breath", "unused", 0L, 0, 1, -1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_BREATH, 0UL, 0, "", 1, 0},
+	{"saving_spell", "Saving spell", "unused", 0L, 0, 1, -1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVING_SPELL, 0UL, 0, "", 1, 0},
+	{"save_all", "Saving tutti", "unused", 0L, 0, 1, -1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_SAVE_ALL, 0UL, 0, "", 1, 0},
 	{"eat_spell", "Eat spell", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_EAT_SPELL, 0UL, 0, "", 1, 0},
 	{"backstab", "Backstab", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_BACKSTAB, 0UL, 0, "", 1, 0},
 	{"kick", "Kick", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_KICK, 0UL, 0, "", 1, 0},
@@ -412,8 +413,11 @@ namespace {
 
 		const long cur = a.count(loc) ? a.at(loc) : 0;
 		const long base = b.count(loc) ? b.at(loc) : 0;
-		/* AC / spellfail: piu' basso = meglio (anche pool SF con PAID_MALUS). */
-		if(loc == APPLY_AC || loc == APPLY_SPELLFAIL) {
+		/* AC / spellfail / saving: piu' basso = meglio. */
+		if(loc == APPLY_AC || loc == APPLY_SPELLFAIL || loc == APPLY_SAVE_ALL ||
+		   loc == APPLY_SAVING_PARA || loc == APPLY_SAVING_ROD ||
+		   loc == APPLY_SAVING_PETRI || loc == APPLY_SAVING_BREATH ||
+		   loc == APPLY_SAVING_SPELL) {
 			if(cur < base) {
 				valore +=
 					AffectSlotValue(loc, static_cast<int>(cur - base), paid_malus);
@@ -660,28 +664,68 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 		   loc == APPLY_HITNDAM || loc == APPLY_HITNSP;
 }
 
+[[nodiscard]] long CombatMapGet(const std::map<int, long>& m, int loc) {
+	const auto it = m.find(loc);
+	return it == m.end() ? 0 : it->second;
+}
+
 [[nodiscard]] long CombatEffHr(const std::map<int, long>& m) {
-	const auto get = [&](int loc) -> long {
-		const auto it = m.find(loc);
-		return it == m.end() ? 0 : it->second;
-	};
-	return get(APPLY_HITROLL) + get(APPLY_HITNDAM) + get(APPLY_HITNSP);
+	return CombatMapGet(m, APPLY_HITROLL) + CombatMapGet(m, APPLY_HITNDAM) +
+		   CombatMapGet(m, APPLY_HITNSP);
 }
 
 [[nodiscard]] long CombatEffDam(const std::map<int, long>& m) {
-	const auto get = [&](int loc) -> long {
-		const auto it = m.find(loc);
-		return it == m.end() ? 0 : it->second;
-	};
-	return get(APPLY_DAMROLL) + get(APPLY_HITNDAM);
+	return CombatMapGet(m, APPLY_DAMROLL) + CombatMapGet(m, APPLY_HITNDAM);
 }
 
 [[nodiscard]] long CombatEffSp(const std::map<int, long>& m) {
-	const auto get = [&](int loc) -> long {
-		const auto it = m.find(loc);
-		return it == m.end() ? 0 : it->second;
-	};
-	return get(APPLY_SPELLPOWER) + get(APPLY_HITNSP);
+	return CombatMapGet(m, APPLY_SPELLPOWER) + CombatMapGet(m, APPLY_HITNSP);
+}
+
+[[nodiscard]] CombatChannelDeltas ComputeCombatChannelDeltas(
+	const std::map<int, long>& edited, const std::map<int, long>& baseline,
+	bool credit_losses) {
+	CombatChannelDeltas out;
+	long d_hr = CombatEffHr(edited) - CombatEffHr(baseline);
+	long d_dam = CombatEffDam(edited) - CombatEffDam(baseline);
+	long d_sp = CombatEffSp(edited) - CombatEffSp(baseline);
+	const long hd_raw =
+		std::max(0L, CombatMapGet(edited, APPLY_HITNDAM) -
+						 CombatMapGet(baseline, APPLY_HITNDAM));
+	const long hs_raw =
+		std::max(0L, CombatMapGet(edited, APPLY_HITNSP) -
+						 CombatMapGet(baseline, APPLY_HITNSP));
+
+	const long hd = std::min({std::max(0L, d_hr), std::max(0L, d_dam), hd_raw});
+	out.hitndam = hd;
+	d_hr -= hd;
+	d_dam -= hd;
+
+	const long hs = std::min({std::max(0L, d_hr), std::max(0L, d_sp), hs_raw});
+	out.hitnsp = hs;
+	d_hr -= hs;
+	d_sp -= hs;
+
+	/* Residui di canale: non limitare alle location grezze (merge HR→HITNDAM). */
+	out.hitroll = std::max(0L, d_hr);
+	out.damroll = std::max(0L, d_dam);
+	out.spellpower = std::max(0L, d_sp);
+	d_hr -= out.hitroll;
+	d_dam -= out.damroll;
+	d_sp -= out.spellpower;
+
+	if(credit_losses) {
+		if(d_hr < 0) {
+			out.hitroll += d_hr;
+		}
+		if(d_dam < 0) {
+			out.damroll += d_dam;
+		}
+		if(d_sp < 0) {
+			out.spellpower += d_sp;
+		}
+	}
+	return out;
 }
 
 [[nodiscard]] std::string DescribeStructuralDiff(const struct obj_data* edited,
@@ -732,63 +776,26 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	}
 
 	/*
-	 * Combat: solo differenza sui canali effective (HITNDAM in HR+DAM, HITNSP in HR+SP).
-	 * Evita di mostrare +2 HR e +4 DAM quando il proto aveva gia' HIT-N-DAM +2.
+	 * Combat: canali effettivi (HITNDAM in HR+DAM, HITNSP in HR+SP).
+	 * Stesso helper del listino: residui di canale anche senza location grezza
+	 * (merge HR→HITNDAM = solo +DAM).
 	 */
 	{
-		long d_hr = CombatEffHr(a) - CombatEffHr(b);
-		long d_dam = CombatEffDam(a) - CombatEffDam(b);
-		long d_sp = CombatEffSp(a) - CombatEffSp(b);
-		const auto get = [](const std::map<int, long>& m, int loc) -> long {
-			const auto it = m.find(loc);
-			return it == m.end() ? 0 : it->second;
+		const CombatChannelDeltas c = ComputeCombatChannelDeltas(a, b, true);
+		const auto emit = [&](int loc, long delta) {
+			if(delta > 0) {
+				AppendAffectDeltaLines(out, loc, delta, iid);
+			}
+			else if(delta < 0) {
+				AppendLine(out, "- " + TypeName(loc, apply_types) + " by " +
+									std::to_string(-delta) + " [delta]");
+			}
 		};
-		const long hd_raw = std::max(0L, get(a, APPLY_HITNDAM) - get(b, APPLY_HITNDAM));
-		const long hs_raw = std::max(0L, get(a, APPLY_HITNSP) - get(b, APPLY_HITNSP));
-		const long hr_raw = std::max(0L, get(a, APPLY_HITROLL) - get(b, APPLY_HITROLL));
-		const long dam_raw = std::max(0L, get(a, APPLY_DAMROLL) - get(b, APPLY_DAMROLL));
-		const long sp_raw = std::max(0L, get(a, APPLY_SPELLPOWER) - get(b, APPLY_SPELLPOWER));
-
-		const long hd = std::min({std::max(0L, d_hr), std::max(0L, d_dam), hd_raw});
-		if(hd > 0) {
-			AppendAffectDeltaLines(out, APPLY_HITNDAM, hd, iid);
-			d_hr -= hd;
-			d_dam -= hd;
-		}
-		const long hs = std::min({std::max(0L, d_hr), std::max(0L, d_sp), hs_raw});
-		if(hs > 0) {
-			AppendAffectDeltaLines(out, APPLY_HITNSP, hs, iid);
-			d_hr -= hs;
-			d_sp -= hs;
-		}
-		const long hr_pos = std::min(std::max(0L, d_hr), hr_raw);
-		if(hr_pos > 0) {
-			AppendAffectDeltaLines(out, APPLY_HITROLL, hr_pos, iid);
-			d_hr -= hr_pos;
-		}
-		const long dam_pos = std::min(std::max(0L, d_dam), dam_raw);
-		if(dam_pos > 0) {
-			AppendAffectDeltaLines(out, APPLY_DAMROLL, dam_pos, iid);
-			d_dam -= dam_pos;
-		}
-		const long sp_pos = std::min(std::max(0L, d_sp), sp_raw);
-		if(sp_pos > 0) {
-			AppendAffectDeltaLines(out, APPLY_SPELLPOWER, sp_pos, iid);
-			d_sp -= sp_pos;
-		}
-		/* Residui negativi di canale (raro): segnala come rimozione. */
-		if(d_hr < 0) {
-			AppendLine(out, "- " + TypeName(APPLY_HITROLL, apply_types) + " by " +
-								std::to_string(-d_hr) + " [delta]");
-		}
-		if(d_dam < 0) {
-			AppendLine(out, "- " + TypeName(APPLY_DAMROLL, apply_types) + " by " +
-								std::to_string(-d_dam) + " [delta]");
-		}
-		if(d_sp < 0) {
-			AppendLine(out, "- " + TypeName(APPLY_SPELLPOWER, apply_types) + " by " +
-								std::to_string(-d_sp) + " [delta]");
-		}
+		emit(APPLY_HITNDAM, c.hitndam);
+		emit(APPLY_HITNSP, c.hitnsp);
+		emit(APPLY_HITROLL, c.hitroll);
+		emit(APPLY_DAMROLL, c.damroll);
+		emit(APPLY_SPELLPOWER, c.spellpower);
 	}
 
 	AppendFlagDelta(out, edited->obj_flags.extra_flags, original->obj_flags.extra_flags,
@@ -958,6 +965,8 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
  * - recupero malus verso 0 (solo con PAID_MALUS): x malus_mult su xp e rune;
  * - bonus oltre 0: 1x; malus che passa a bonus = malus->0 a 2x + 0->bonus a 1x;
  * - class_mult solo sugli xp, artifact_mult su xp e rune.
+ * - combat (HR/DAM/SP/HITNDAM/HITNSP): canali effettivi via
+ *   ComputeCombatChannelDeltas (non per location grezza).
  * Senza PAID_MALUS i malus della baseline non costano (contano da 0); in
  * modalita' staff incrementale AC/SF recuperati restano a 1x come prima.
  * Solo fuori dalla modalita' incrementale: bonus scesi/bit tolti danno quote
@@ -1044,7 +1053,7 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 
 	for(const auto& lk : locs) {
 		const int loc = lk.first;
-		if(loc == APPLY_WEAPON_SPELL) {
+		if(loc == APPLY_WEAPON_SPELL || IsCombatChannelApply(loc)) {
 			continue;
 		}
 		if(is_bitfield_apply(loc)) {
@@ -1095,6 +1104,33 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 		}
 	}
 
+	/*
+	 * Combat: prezzo sui canali effettivi (come DescribeStructuralDiff), non
+	 * sulla location grezza. Merge HR→HITNDAM addebita solo il +DAM.
+	 */
+	{
+		const auto a_full = SumAffectsByLocation(obj);
+		const auto b_full = SumAffectsByLocation(baseline);
+		const CombatChannelDeltas c =
+			ComputeCombatChannelDeltas(a_full, b_full, !incremental);
+		const auto add_combat = [&](int loc, long delta) {
+			if(delta == 0) {
+				return;
+			}
+			if(delta > 0) {
+				add(loc, delta, false, 1);
+			}
+			else {
+				add(loc, -delta, false, -1);
+			}
+		};
+		add_combat(APPLY_HITNDAM, c.hitndam);
+		add_combat(APPLY_HITNSP, c.hitnsp);
+		add_combat(APPLY_HITROLL, c.hitroll);
+		add_combat(APPLY_DAMROLL, c.damroll);
+		add_combat(APPLY_SPELLPOWER, c.spellpower);
+	}
+
 	for(const auto& kv : acc) {
 		if(kv.second.xp != 0 || kv.second.rune != 0) {
 			out.push_back(kv.second);
@@ -1142,6 +1178,15 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 }
 
 } // namespace
+
+CombatChannelDeltas ComputeObjCombatChannelDeltas(const struct obj_data* edited,
+												  const struct obj_data* baseline,
+												  bool credit_losses) {
+	static const std::map<int, long> kEmpty;
+	const auto a = edited ? SumAffectsByLocation(edited) : kEmpty;
+	const auto b = baseline ? SumAffectsByLocation(baseline) : kEmpty;
+	return ComputeCombatChannelDeltas(a, b, credit_losses);
+}
 
 std::string FormatListinoXpAmount(long xp_total, int n_classes) {
 	const int n = std::max(1, n_classes);

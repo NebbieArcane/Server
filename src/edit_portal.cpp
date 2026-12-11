@@ -2220,6 +2220,9 @@ struct ToonInventoryEditScan {
 				s.dam_contributors.push_back(std::move(c));
 			}
 
+			/* Proto mondo: resi proto vs edit. Pool residuali: edit baseline
+			 * (create-baseline premi / PAID_MALUS) cosi' HIT/MANA nativi reward
+			 * non contano come migrazione incompleta. */
 			struct obj_data* proto = nullptr;
 			const int pv = object_edit_prototype_vnum(o);
 			if(pv > 0) {
@@ -2249,8 +2252,9 @@ struct ToonInventoryEditScan {
 			note_res(static_cast<int>(IMM_BLUNT), s.res_blunt, s.blunt_proto,
 					 s.blunt_edit);
 
+			struct obj_data* pool_baseline = object_edit_load_baseline(o);
 			const char_edit_pool_data before = s.pool_from_eq;
-			edit_pool_accumulate_obj_delta(o, proto, &s.pool_from_eq);
+			edit_pool_accumulate_obj_delta(o, pool_baseline, &s.pool_from_eq);
 			const int d_hit = s.pool_from_eq.edit_hp - before.edit_hp;
 			const int d_mana = s.pool_from_eq.edit_mana - before.edit_mana;
 			const int d_move = s.pool_from_eq.edit_move - before.edit_move;
@@ -2272,6 +2276,9 @@ struct ToonInventoryEditScan {
 				piece.mana_regen = d_mr;
 				piece.move_regen = d_vr;
 				s.pool_residuals.push_back(std::move(piece));
+			}
+			if(pool_baseline) {
+				extract_obj(pool_baseline);
 			}
 			if(proto) {
 				extract_obj(proto);
@@ -3657,7 +3664,8 @@ struct ToonInventoryEditScan {
 			 * in apply_target_modifier / object_edit_recovers_listino_malus.
 			 */
 			const bool allow_pool_obj_path =
-				(edit_pool_is_pool_apply(location) || location == APPLY_SAVE_ALL) &&
+				(edit_pool_is_pool_apply(location) ||
+				 object_edit_is_saving_apply(location)) &&
 				(clear_slot || target_modifier == 0);
 			if(flag.empty() &&
 			   edit_system_blocked_on_object(location, target_modifier) &&

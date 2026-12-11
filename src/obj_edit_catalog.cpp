@@ -29,9 +29,6 @@
 
 namespace Alarmud {
 
-static void catalog_apply_listino_bit_prices(Json& j, int location, unsigned long bit,
-											 long mxp_fallback, long rune_fallback);
-
 /**
  * Copia di lavoro per quote/apply portal: a differenza di clone_obj() (solo
  * proto + name/short/long), conserva affect, flags, valori e char_vnum dello
@@ -863,8 +860,22 @@ static void wipe_affect_slot(struct obj_data* obj, int slot) noexcept {
 	return true;
 }
 
+/** AC, spellfail e saving: piu' basso = meglio (come in handler). */
+[[nodiscard]] static bool listino_lower_is_better(int location) noexcept {
+	return location == APPLY_AC || location == APPLY_SPELLFAIL ||
+		   location == APPLY_SAVE_ALL || location == APPLY_SAVING_PARA ||
+		   location == APPLY_SAVING_ROD || location == APPLY_SAVING_PETRI ||
+		   location == APPLY_SAVING_BREATH || location == APPLY_SAVING_SPELL;
+}
+
+bool object_edit_is_saving_apply(int location) noexcept {
+	return location == APPLY_SAVE_ALL || location == APPLY_SAVING_PARA ||
+		   location == APPLY_SAVING_ROD || location == APPLY_SAVING_PETRI ||
+		   location == APPLY_SAVING_BREATH || location == APPLY_SAVING_SPELL;
+}
+
 [[nodiscard]] static bool listino_current_is_malus(int location, int current) noexcept {
-	if(location == APPLY_AC || location == APPLY_SPELLFAIL) {
+	if(listino_lower_is_better(location)) {
 		return current > 0;
 	}
 	return current < 0;
@@ -900,8 +911,8 @@ bool object_edit_recovers_listino_malus(const struct obj_data* obj, int location
 	if(pc_pool) {
 		return target_modifier == 0;
 	}
-	if(location == APPLY_AC || location == APPLY_SPELLFAIL) {
-		/* Piu' basso = meglio (meno malus AC/spellfail). */
+	if(listino_lower_is_better(location)) {
+		/* Piu' basso = meglio (AC/spellfail/saving). */
 		return target_modifier < cur;
 	}
 	/* Stats/combat: -3 → 0 / +1 migliora. */
@@ -913,7 +924,7 @@ bool object_edit_malus_crosses_to_bonus(int location, int current,
 	if(!listino_current_is_malus(location, current)) {
 		return false;
 	}
-	if(location == APPLY_AC || location == APPLY_SPELLFAIL) {
+	if(listino_lower_is_better(location)) {
 		/* Malus >0, bonus <0: attraversa lo zero. */
 		return target < 0;
 	}
@@ -929,7 +940,7 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 
 [[nodiscard]] static bool listino_current_is_positive_effect(int location,
 															int current) noexcept {
-	if(location == APPLY_AC || location == APPLY_SPELLFAIL) {
+	if(listino_lower_is_better(location)) {
 		return current < 0;
 	}
 	return current > 0;
@@ -941,8 +952,8 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 	if(!listino_current_is_positive_effect(location, current)) {
 		return false;
 	}
-	if(location == APPLY_AC || location == APPLY_SPELLFAIL) {
-		/* Piu' alto = peggio (meno armor / piu' spellfail). */
+	if(listino_lower_is_better(location)) {
+		/* Piu' alto = peggio (meno armor / piu' spellfail / save peggiori). */
 		return target > current;
 	}
 	return target < current;
@@ -964,7 +975,7 @@ static void portal_force_paid_malus(struct obj_data* obj) noexcept {
 	ObjEditListinoSpec pc_pool_spec {};
 	const bool has_pc_pool_price = obj_edit_listino_pc_pool_spec(location, pc_pool_spec);
 	const bool is_pool_or_save =
-		edit_pool_is_pool_apply(location) || location == APPLY_SAVE_ALL;
+		edit_pool_is_pool_apply(location) || object_edit_is_saving_apply(location);
 	const int pool_cur =
 		is_pool_or_save ? object_edit_display_current(obj, location) : 0;
 	const bool pool_malus_now =
@@ -1467,8 +1478,9 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 	}
 
 	/*
-	 * HIT/MANA/MOVE/regen/SPELLFAIL/SAVE_ALL sul pezzo: fuori listino oggetto
+	 * HIT/MANA/MOVE/regen/SPELLFAIL/saving sul pezzo: fuori listino oggetto
 	 * (pool PG). Malus → recupero a 0 (2×). Bonus → «Rimuovi slot» gratis.
+	 * Saving: polarita' come AC (negativo = meglio).
 	 */
 	{
 		static const struct {
@@ -1494,6 +1506,16 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 			 "Spellfail (nativo Dimensione)", "Spellfail (nativo pezzo)"},
 			{APPLY_SAVE_ALL, "reward.save_all", "native.save_all",
 			 "Save all (nativo Dimensione)", "Save all (nativo pezzo)"},
+			{APPLY_SAVING_PARA, "reward.saving_para", "native.saving_para",
+			 "Save para (nativo Dimensione)", "Save para (nativo pezzo)"},
+			{APPLY_SAVING_ROD, "reward.saving_rod", "native.saving_rod",
+			 "Save rod (nativo Dimensione)", "Save rod (nativo pezzo)"},
+			{APPLY_SAVING_PETRI, "reward.saving_petri", "native.saving_petri",
+			 "Save petri (nativo Dimensione)", "Save petri (nativo pezzo)"},
+			{APPLY_SAVING_BREATH, "reward.saving_breath", "native.saving_breath",
+			 "Save breath (nativo Dimensione)", "Save breath (nativo pezzo)"},
+			{APPLY_SAVING_SPELL, "reward.saving_spell", "native.saving_spell",
+			 "Save spell (nativo Dimensione)", "Save spell (nativo pezzo)"},
 		};
 		for(const auto& rc : native_clearables) {
 			const int occupied_slot = find_affect_slot_for_location(obj, rc.location);
@@ -1546,7 +1568,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 						  "(gratis), non modificarlo qui";
 			}
 			else {
-				/* Ne' malus listino ne' bonus (es. SAVE_ALL senza prezzo): solo info. */
+				/* Ne' malus listino ne' bonus (es. saving senza prezzo): solo info. */
 				j["step"] = 1;
 				j["min"] = current_total;
 				j["max"] = current_total;
@@ -1562,42 +1584,39 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 	}
 
 	/*
-	 * Listino https://www.nebbiearcane.it/listino-edits/
-	 * Resistenze (APPLY_IMMUNE) ≠ Immunita' concesse (APPLY_M_IMMUNE).
-	 * Solo voci del listino: niente sleep/charm/nonmag come "resistenza".
+	 * Resistenze (APPLY_IMMUNE) ≠ Immunita' (APPLY_M_IMMUNE).
+	 * Non in vendita sull'eq (editpool PG); sotto solo clear se presenti.
 	 */
 	static const struct {
 		unsigned bit;
 		const char* slug;
 		const char* label;
-		long mxp;
-		long rune;
 	} listino_resists[] = {
 		/* Spell resistances */
-		{IMM_ACID, "acid", "Acid Resistance", 75, 90},
-		{IMM_ELEC, "elec", "Lightning Resistance", 150, 180},
-		{IMM_FIRE, "fire", "Fire Resistance", 100, 120},
-		{IMM_COLD, "cold", "Cold Resistance", 75, 90},
-		{IMM_ENERGY, "energy", "Force Resistance", 150, 180},
-		{IMM_DRAIN, "drain", "Necrotic Resistance", 30, 35},
-		{IMM_HOLD, "hold", "Hold Resistance", 75, 90},
-		{IMM_POISON, "poison", "Poison Resistance", 30, 35},
+		{IMM_ACID, "acid", "Acid Resistance"},
+		{IMM_ELEC, "elec", "Lightning Resistance"},
+		{IMM_FIRE, "fire", "Fire Resistance"},
+		{IMM_COLD, "cold", "Cold Resistance"},
+		{IMM_ENERGY, "energy", "Force Resistance"},
+		{IMM_DRAIN, "drain", "Necrotic Resistance"},
+		{IMM_HOLD, "hold", "Hold Resistance"},
+		{IMM_POISON, "poison", "Poison Resistance"},
 		/* Physical resistances */
-		{IMM_SLASH, "slash", "Slashing Resistance", 150, 200},
-		{IMM_PIERCE, "pierce", "Piercing Resistance", 150, 200},
-		{IMM_BLUNT, "blunt", "Bludgeoning Resistance", 300, 400},
+		{IMM_SLASH, "slash", "Slashing Resistance"},
+		{IMM_PIERCE, "pierce", "Piercing Resistance"},
+		{IMM_BLUNT, "blunt", "Bludgeoning Resistance"},
 	};
+	/*
+	 * Resistenze/immunita': non piu' in vendita sull'eq (editpool sul PG).
+	 * Solo bit gia' presenti → clear gratis (apply consente clear_slot).
+	 */
 	for(const auto& r : listino_resists) {
-		if(!edit_system_resistance_enabled(r.bit)) {
-			continue;
-		}
-		if(edit_system_resistance_target(r.bit) != EditSystemTarget::Object) {
-			continue;
-		}
 		const int immune_bits = object_immune_current_bits(obj);
 		const bool has_affect = (immune_bits & static_cast<int>(r.bit)) != 0;
+		if(!has_affect) {
+			continue;
+		}
 		const int imm_slot = find_affect_slot_for_location(obj, APPLY_IMMUNE);
-		const bool can_add = !has_affect && (imm_slot >= 0 || free_slots > 0);
 		Json j;
 		j["id"] = std::string("resist.") + r.slug;
 		j["label"] = r.label;
@@ -1605,34 +1624,38 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["immune_bit"] = r.bit;
 		j["kind"] = "immune";
 		j["listino_group"] = "resistance";
-		j["has_affect"] = has_affect;
-		j["current"] = has_affect ? 1 : 0;
+		j["has_affect"] = true;
+		j["current"] = 1;
 		j["occupied_slot"] = imm_slot;
-		j["can_add"] = can_add;
-		j["can_edit"] = has_affect || can_add;
-		/* Resistenza presente: rimozione gratis (stesso listino dei bonus). */
-		j["can_clear_slot"] = has_affect;
-		catalog_apply_listino_bit_prices(j, APPLY_IMMUNE, r.bit, r.mxp, r.rune);
+		j["can_add"] = false;
+		j["can_edit"] = true;
+		j["can_clear_slot"] = true;
+		j["clear_only"] = true;
+		j["mxp_per_step"] = 0;
+		j["rune_per_step"] = 0;
+		j["hint"] =
+			"Resistenza sull'eq: solo rimozione gratis; nuove resistenze si "
+			"comprano sul personaggio (editpool)";
 		entries.push_back(j);
 	}
 
-	/* Immunita' Concesse — APPLY_M_IMMUNE (listino), non confondere con Res. */
+	/* Immunita' Concesse — solo clear se gia' presenti (niente vendita su eq). */
 	static const struct {
 		unsigned bit;
 		const char* slug;
 		const char* label;
-		long mxp;
-		long rune;
 	} listino_immunities[] = {
-		{IMM_DRAIN, "drain", "Necrotic Immunity", 100, 100},
-		{IMM_CHARM, "charm", "Charm Immunity", 60, 60},
-		{IMM_POISON, "poison", "Poison Immunity", 100, 100},
+		{IMM_DRAIN, "drain", "Necrotic Immunity"},
+		{IMM_CHARM, "charm", "Charm Immunity"},
+		{IMM_POISON, "poison", "Poison Immunity"},
 	};
 	for(const auto& r : listino_immunities) {
 		const int bits = object_m_immune_current_bits(obj);
 		const bool has_affect = (bits & static_cast<int>(r.bit)) != 0;
+		if(!has_affect) {
+			continue;
+		}
 		const int slot = find_affect_slot_for_location(obj, APPLY_M_IMMUNE);
-		const bool can_add = !has_affect && (slot >= 0 || free_slots > 0);
 		Json j;
 		j["id"] = std::string("immunity.") + r.slug;
 		j["label"] = r.label;
@@ -1640,13 +1663,18 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["immune_bit"] = r.bit;
 		j["kind"] = "m_immune";
 		j["listino_group"] = "immunity";
-		j["has_affect"] = has_affect;
-		j["current"] = has_affect ? 1 : 0;
+		j["has_affect"] = true;
+		j["current"] = 1;
 		j["occupied_slot"] = slot;
-		j["can_add"] = can_add;
-		j["can_edit"] = has_affect || can_add;
-		j["can_clear_slot"] = has_affect;
-		catalog_apply_listino_bit_prices(j, APPLY_M_IMMUNE, r.bit, r.mxp, r.rune);
+		j["can_add"] = false;
+		j["can_edit"] = true;
+		j["can_clear_slot"] = true;
+		j["clear_only"] = true;
+		j["mxp_per_step"] = 0;
+		j["rune_per_step"] = 0;
+		j["hint"] =
+			"Immunita' sull'eq: solo rimozione gratis; nuove immunita'/resi "
+			"si comprano sul personaggio (editpool)";
 		entries.push_back(j);
 	}
 
@@ -1770,36 +1798,6 @@ int object_edit_display_current(const struct obj_data* obj, int location) noexce
 		return sum_location_mod(obj, APPLY_HITNSP);
 	default:
 		return sum_location_mod(obj, location);
-	}
-}
-
-static void catalog_apply_listino_bit_prices(Json& j, int location, unsigned long bit,
-											 long mxp_fallback, long rune_fallback) {
-	j["mxp_per_step"] = mxp_fallback;
-	j["rune_per_step"] = rune_fallback;
-	if(!portal_listino_ready()) {
-		return;
-	}
-	ObjEditListinoSpec spec {};
-	if(!portal_listino_affect_by_bit(location, bit, spec) || spec.positive_unit_raw <= 0) {
-		return;
-	}
-	const double scale = portal_listino_param("storage_scale",
-										  static_cast<double>(kObjValueStorageScale));
-	const long xp = static_cast<long>(
-		std::llround(static_cast<double>(spec.positive_unit_raw) * scale));
-	{
-		long mxp_w = 0;
-		long mxp_f = 0;
-		mxp_parts_from_xp(xp, mxp_w, mxp_f);
-		j["mxp_per_step"] = mxp_w;
-		j["mxp_frac_per_step"] = mxp_f;
-	}
-	int rn = 0;
-	int rd = 1;
-	if(portal_listino_affect_rune_bit(location, bit, rn, rd) && rn > 0 && rd > 0) {
-		j["rune_per_step"] =
-			static_cast<long>(std::llround(static_cast<double>(rn) / static_cast<double>(rd)));
 	}
 }
 

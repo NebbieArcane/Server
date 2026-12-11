@@ -22,8 +22,9 @@
  * Persist transfer: TX unica A+B + broker_xfer_applied; XP/done via reconcile
  * (stesso path boot + login). Pending wizard: sweep tick + cleanup su extract.
  *
- * Delta combat: differenza sui canali effective (non slot-per-slot).
- * Es. proto HIT-N-DAM+2, edit HR+2 DAM+4 → trasferibile solo DAM+2.
+ * Delta combat: canali effective vs proto (ComputeObjCombatChannelDeltas, come
+ * stat/listino). Residui anche dopo merge portale HR→HITNDAM (solo +DAM).
+ * Es. proto HITROLL+2, pezzo HITNDAM+2 → trasferibile DAMROLL+2.
  * Tetti pezzo destinazione (edit e broker separati, sommati una sola volta ciascuno):
  * - HR effective (HITROLL+HITNDAM+HITNSP): edit <= +2, broker <= +2
  * - DAM effective (DAMROLL+HITNDAM):       edit <= +2, broker <= +2
@@ -2636,30 +2637,158 @@ struct CombatEffective {
 	return d;
 }
 
-/** Quanto si puo' trasferire da quella location, limitato al delta effective. */
+/**
+ * Quanto si puo' trasferire da quella location (stesso cervello di stat/listino:
+ * canali vs proto, residui anche dopo merge HR→HITNDAM).
+ */
 [[nodiscard]] int combat_transferable_amount(const struct obj_data* obj,
 											 const struct obj_data* proto, int loc) {
 	if(!obj || !proto || !is_combat_channel_location(loc)) {
 		return 0;
 	}
-	const CombatEffective d = combat_effective_delta(obj, proto);
-	const long raw_loc = std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, loc)));
+	const CombatChannelDeltas c = ComputeObjCombatChannelDeltas(obj, proto, false);
 	if(loc == APPLY_HITNDAM) {
-		return static_cast<int>(std::min({d.hr, d.dam, raw_loc}));
+		return static_cast<int>(std::max(0L, c.hitndam));
 	}
 	if(loc == APPLY_HITNSP) {
-		return static_cast<int>(std::min({d.hr, d.sp, raw_loc}));
+		return static_cast<int>(std::max(0L, c.hitnsp));
 	}
 	if(loc == APPLY_HITROLL) {
-		return static_cast<int>(std::min(d.hr, raw_loc));
+		return static_cast<int>(std::max(0L, c.hitroll));
 	}
 	if(loc == APPLY_DAMROLL) {
-		return static_cast<int>(std::min(d.dam, raw_loc));
+		return static_cast<int>(std::max(0L, c.damroll));
 	}
 	if(loc == APPLY_SPELLPOWER) {
-		return static_cast<int>(std::min(d.sp, raw_loc));
+		return static_cast<int>(std::max(0L, c.spellpower));
 	}
 	return 0;
+}
+
+[[nodiscard]] int find_free_affect_slot(const struct obj_data* obj);
+
+/**
+ * Riscrive totali combat effettivi preservando gli altri affect.
+ * Accorpa in HITNDAM/HITNSP solo se i canali positivi coincidono.
+ */
+[[nodiscard]] bool rewrite_broker_combat_totals(struct obj_data* obj, int hitroll,
+												int damroll, int spellpower) {
+	if(!obj) {
+		return false;
+	}
+	hitroll = std::max(0, hitroll);
+	damroll = std::max(0, damroll);
+	spellpower = std::max(0, spellpower);
+
+	struct SavedAffect {
+		int location;
+		int modifier;
+	};
+	SavedAffect saved[MAX_OBJ_AFFECT];
+	int saved_count = 0;
+
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		const int loc = obj->affected[i].location;
+		const int mod = obj->affected[i].modifier;
+		obj->affected[i].location = APPLY_NONE;
+		obj->affected[i].modifier = 0;
+		switch(loc) {
+		case APPLY_HITROLL:
+		case APPLY_DAMROLL:
+		case APPLY_HITNDAM:
+		case APPLY_SPELLPOWER:
+		case APPLY_HITNSP:
+		case APPLY_NONE:
+		case APPLY_SKIP:
+			break;
+		default:
+			if(mod != 0 && saved_count < MAX_OBJ_AFFECT) {
+				saved[saved_count].location = loc;
+				saved[saved_count].modifier = mod;
+				++saved_count;
+			}
+			break;
+		}
+	}
+
+	auto place = [&](int location, int modifier) -> bool {
+		if(modifier == 0) {
+			return true;
+		}
+		const int slot = find_free_affect_slot(obj);
+		if(slot < 0) {
+			return false;
+		}
+		obj->affected[slot].location = static_cast<short>(location);
+		obj->affected[slot].modifier = modifier;
+		return true;
+	};
+
+	int hr = hitroll;
+	int dr = damroll;
+	int sp = spellpower;
+	if(hr > 0 && hr == dr) {
+		if(!place(APPLY_HITNDAM, hr)) {
+			return false;
+		}
+		hr = 0;
+		dr = 0;
+	}
+	if(hr > 0 && hr == sp && dr == 0) {
+		if(!place(APPLY_HITNSP, hr)) {
+			return false;
+		}
+		hr = 0;
+		sp = 0;
+	}
+	if(!place(APPLY_HITROLL, hr) || !place(APPLY_DAMROLL, dr) ||
+	   !place(APPLY_SPELLPOWER, sp)) {
+		return false;
+	}
+	for(int i = 0; i < saved_count; ++i) {
+		if(!place(saved[i].location, saved[i].modifier)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** +/- su un canale combat (o compound); riscrive gli slot. */
+[[nodiscard]] bool apply_broker_combat_channel_delta(struct obj_data* obj, int loc,
+													 int signed_delta) {
+	if(!obj || signed_delta == 0 || !is_combat_channel_location(loc)) {
+		return signed_delta == 0;
+	}
+	const CombatEffective cur = combat_effective_sums(obj);
+	long hr = cur.hr;
+	long dam = cur.dam;
+	long sp = cur.sp;
+	switch(loc) {
+	case APPLY_HITROLL:
+		hr += signed_delta;
+		break;
+	case APPLY_DAMROLL:
+		dam += signed_delta;
+		break;
+	case APPLY_SPELLPOWER:
+		sp += signed_delta;
+		break;
+	case APPLY_HITNDAM:
+		hr += signed_delta;
+		dam += signed_delta;
+		break;
+	case APPLY_HITNSP:
+		hr += signed_delta;
+		sp += signed_delta;
+		break;
+	default:
+		return false;
+	}
+	if(hr < 0 || dam < 0 || sp < 0) {
+		return false;
+	}
+	return rewrite_broker_combat_totals(obj, static_cast<int>(hr), static_cast<int>(dam),
+										static_cast<int>(sp));
 }
 
 [[nodiscard]] int broker_delta_clamped(unsigned long long iid, int loc, int total_delta) {
@@ -3676,45 +3805,22 @@ struct BrokerTransferSnap {
 	}
 
 	/*
-	 * Combat: differenza sui canali effective, poi etichette in base agli slot
-	 * davvero presenti (HIT-N-DAM se c'e' overlap HR+DAM, altrimenti singoli).
-	 * Con PAID-MALUS i raw rispettano obj_delta_vs_proto (no recupero malus).
+	 * Combat: stesso modello di stat/listino (ComputeObjCombatChannelDeltas).
+	 * Residui di canale anche senza location grezza (merge HR→HITNDAM = +DAM).
 	 */
 	{
-		CombatEffective d = combat_effective_delta(obj, proto);
-		const long hd_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_HITNDAM)));
-		const long hs_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_HITNSP)));
-		const long hr_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_HITROLL)));
-		const long dam_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_DAMROLL)));
-		const long sp_raw = std::max(
-			0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_SPELLPOWER)));
-
+		const CombatChannelDeltas c = ComputeObjCombatChannelDeltas(obj, proto, false);
 		auto push_by = [&](int loc, long amt) {
 			if(amt > 0) {
 				push_pick(loc, static_cast<int>(amt),
 						  apply_display_name(loc) + " by " + std::to_string(amt));
 			}
 		};
-
-		const long hd = std::min({d.hr, d.dam, hd_raw});
-		if(hd > 0) {
-			push_by(APPLY_HITNDAM, hd);
-			d.hr -= hd;
-			d.dam -= hd;
-		}
-		const long hs = std::min({d.hr, d.sp, hs_raw});
-		if(hs > 0) {
-			push_by(APPLY_HITNSP, hs);
-			d.hr -= hs;
-			d.sp -= hs;
-		}
-		push_by(APPLY_HITROLL, std::min(d.hr, hr_raw));
-		push_by(APPLY_DAMROLL, std::min(d.dam, dam_raw));
-		push_by(APPLY_SPELLPOWER, std::min(d.sp, sp_raw));
+		push_by(APPLY_HITNDAM, c.hitndam);
+		push_by(APPLY_HITNSP, c.hitnsp);
+		push_by(APPLY_HITROLL, c.hitroll);
+		push_by(APPLY_DAMROLL, c.damroll);
+		push_by(APPLY_SPELLPOWER, c.spellpower);
 	}
 
 	extract_obj(proto);
@@ -4926,6 +5032,25 @@ void execute_transfer(struct char_data* ch, struct char_data* mob, const Transfe
 				"Operazione fallita. Sul pezzo di destinazione non c'e' piu' uno slot "
 				"libero.",
 				"race no slot B bit");
+			return;
+		}
+	}
+	else if(is_combat_channel_location(plan.pick.location)) {
+		/* Canali vs slot grezzi: pezza HITNDAM dopo merge portale, ecc. */
+		if(!apply_broker_combat_channel_delta(plan.obj_a, plan.pick.location,
+											  -plan.pick.delta)) {
+			abort_transfer(
+				"Operazione fallita. Sul pezzo di partenza non riesco a staccare "
+				"quell'effetto combat.",
+				"combat remove A fail");
+			return;
+		}
+		if(!apply_broker_combat_channel_delta(plan.obj_b, plan.pick.location,
+											  plan.pick.delta)) {
+			abort_transfer(
+				"Operazione fallita. Sul pezzo di destinazione non c'e' spazio per "
+				"quell'effetto combat (slot affect pieni).",
+				"combat add B fail");
 			return;
 		}
 	}
