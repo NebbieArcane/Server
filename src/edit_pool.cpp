@@ -1689,7 +1689,6 @@ void edit_pool_boot_migrate() {
 	}
 	catch(const odb::exception& e) {
 		mudlog(LOG_SYSERR, "edit_pool_boot_migrate: %s", e.what());
-		return;
 	}
 
 	{
@@ -1698,6 +1697,40 @@ void edit_pool_boot_migrate() {
 			<< stripped << " affect slots, owners " << by_owner.size() << ", events "
 			<< events;
 		mudlog(LOG_CHECK, "%s", msg.str().c_str());
+	}
+
+	/*
+	 * Heal: pool gia' su character_stats ma flag 0 (es. editpool in game senza
+	 * migrazione EQ→PG). Overview portale usa migrated per scegliere PG vs eq.
+	 */
+	try {
+		odb::connection_ptr cp(db->connection());
+		auto& mc = static_cast<odb::mysql::connection&>(*cp);
+		MYSQL* h = mc.handle();
+		const char* heal_sql =
+			"UPDATE character_stats SET edit_pool_migrated = 1 "
+			"WHERE edit_pool_migrated = 0 AND ("
+			"edit_hp <> 0 OR edit_mana <> 0 OR edit_move <> 0 OR "
+			"edit_hp_regen <> 0 OR edit_mana_regen <> 0 OR edit_move_regen <> 0 OR "
+			"overedit_hp <> 0 OR overedit_mana <> 0 OR overedit_move <> 0 OR "
+			"overedit_hp_regen <> 0 OR overedit_mana_regen <> 0 OR "
+			"overedit_move_regen <> 0 OR "
+			"edit_spellfail <> 0 OR overedit_spellfail <> 0)";
+		if(mysql_query(h, heal_sql) != 0) {
+			mudlog(LOG_SYSERR, "edit_pool_boot_migrate: heal migrated flag failed: %s",
+				   mysql_error(h));
+		} else {
+			const my_ulonglong n = mysql_affected_rows(h);
+			if(n > 0) {
+				mudlog(LOG_CHECK,
+					   "edit_pool_boot_migrate: heal edit_pool_migrated=1 for %llu "
+					   "row(s) with pool but flag 0",
+					   static_cast<unsigned long long>(n));
+			}
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "edit_pool_boot_migrate: heal migrated: %s", e.what());
 	}
 #endif
 }

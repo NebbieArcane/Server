@@ -9370,6 +9370,11 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 		return;
 	}
 
+	/* Pool sul PG: overview/portale richiedono migrated=1 (heal anche a caldo). */
+	if(vict->edit_pool.migrated == 0) {
+		vict->edit_pool.migrated = 1;
+	}
+
 	edit_pool_apply_to_char(vict);
 	bool ok = edit_pool_persist_char(vict);
 	const EditPoolResistType* res_type = edit_pool_resist_type(p.field);
