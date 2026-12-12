@@ -1547,6 +1547,41 @@ int find_name(char *name) {
 }
 
 /**
+ * Prima riga su CON_NME che non e' un nome/email ma un probe HTTP/scanner.
+ * Chiude subito senza parse_name (Deepfield GET /login, Shodan NXSH, ...).
+ * Non tratta MSSP-REQUEST: i crawler directory restano ammessi.
+ */
+[[nodiscard]] bool is_login_probe(std::string_view line) {
+	while(!line.empty() &&
+		  (line.front() == ' ' || line.front() == '\t' || line.front() == '\r')) {
+		line.remove_prefix(1);
+	}
+	if(line.empty()) {
+		return false;
+	}
+	static constexpr const char* methods[] = {
+		"GET ", "POST ", "HEAD ", "PUT ", "OPTIONS ", "PATCH ", "DELETE "};
+	for(const char* m : methods) {
+		if(boost::istarts_with(line, m)) {
+			return true;
+		}
+	}
+	static constexpr const char* headers[] = {
+		"Host:", "User-Agent:", "Accept:", "Connection:", "Content-Type:",
+		"Content-Length:"};
+	for(const char* h : headers) {
+		if(boost::istarts_with(line, h)) {
+			return true;
+		}
+	}
+	/* Banner grab Shodan (log: NXSH-5.6.7). */
+	if(boost::istarts_with(line, "NXSH-")) {
+		return true;
+	}
+	return false;
+}
+
+/**
  * @return unsigned long long
  * 0 = standard login with pg name (name contains the standardized version)
  * 1 = invalid data
@@ -2842,6 +2877,12 @@ NANNY_FUNC(con_slct) {
 }
 NANNY_FUNC(con_nme) {
   oldarg(true);
+  if(is_login_probe(arg)) {
+    mudlog(LOG_CONNECT, "Login probe dropped from [HOST:%s]: %.80s", d->host,
+           arg);
+    close_socket(d);
+    return false;
+  }
   char tmp_name[100];
   unsigned long long rc = parse_name(arg, tmp_name);
   mudlog(LOG_CONNECT, "Parsename result for %s: %d", arg, rc);
