@@ -27,6 +27,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -38,7 +39,10 @@
 #include "utils.hpp"
 /***************************  Local    include ************************************/
 #include "utility.hpp"
+#include "edit_pool.hpp"
+#include "dispel_balance.hpp"
 #include "act.info.hpp"
+#include "act.move.hpp"
 #include "act.off.hpp"
 #include "act.other.hpp"
 #include "aree.hpp"
@@ -61,6 +65,7 @@
 #include "trap.hpp"
 #include "weather.hpp"
 #include "procarea.hpp"
+#include "zone_slots.hpp"
 
 namespace Alarmud {
 
@@ -796,98 +801,159 @@ int SaveZoneFile(FILE* fp, int start_room, int end_room) {
 }
 
 
-int LoadZoneFile(FILE* fl, int zon) {
-	int cmd_no = 0, expand, tmp, cc = 22;
-	char buf[81];
-
-	if(zone_table[zon].cmd) {
-		free(zone_table[zon].cmd);
-		zone_table[zon].cmd = NULL;
-	}
-
-	/* read the command table */
-	cmd_no = 0;
-	for(expand = 1; !feof(fl);) {
-		if(expand) {
-			if(!cmd_no) {
-				CREATE(zone_table[zon].cmd, struct reset_com, cc);
-			}
-			else if(cmd_no >= cc) {
-				cc += 5;
-				if(!(zone_table[zon].cmd =
-							(struct reset_com*) realloc(zone_table[zon].cmd,
-														(cc * sizeof(struct reset_com)))))  {
-					mudlog(LOG_ERROR,"%s:%s","reset command load",strerror(errno));
-					assert(0);
-				}
-			}
-		}
-
-		expand = 1;
-
-		fscanf(fl, " "); /* skip blanks */
-		fscanf(fl, "%c", &zone_table[zon].cmd[cmd_no].command);
-
-		if(zone_table[zon].cmd[cmd_no].command == 'S') {
+std::vector<int> parse_leading_ints(std::string_view text, const std::size_t max_count) {
+	constexpr std::string_view kBlanks = " \t\r\n\v\f";
+	std::vector<int> values;
+	while(values.size() < max_count) {
+		const std::size_t first = text.find_first_not_of(kBlanks);
+		if(first == std::string_view::npos) {
 			break;
 		}
+		text.remove_prefix(first);
+		if(text.front() == '+') { /* come %d */
+			text.remove_prefix(1);
+		}
+		int value = 0;
+		const std::from_chars_result res =
+			std::from_chars(text.data(), text.data() + text.size(), value);
+		if(res.ec != std::errc()) {
+			break;
+		}
+		values.push_back(value);
+		text.remove_prefix(static_cast<std::size_t>(res.ptr - text.data()));
+	}
+	return values;
+}
 
-		if(zone_table[zon].cmd[cmd_no].command == '*')   {
-			expand = 0;
-			fgets(buf, 80, fl); /* skip command */
+namespace {
+
+/** Una riga del file zona, senza '\n'; false a fine file. */
+[[nodiscard]] bool read_zone_line(FILE* const fl, std::string& line) {
+	line.clear();
+	for(int c = std::fgetc(fl); c != EOF; c = std::fgetc(fl)) {
+		if(c == '\n') {
+			return true;
+		}
+		line.push_back(static_cast<char>(c));
+	}
+	return !line.empty();
+}
+
+/** Comandi con il terzo argomento (stanza, posizione, contenitore...). */
+[[nodiscard]] bool zone_cmd_has_arg3(const char command) {
+	return std::string_view("MOCEPD").find(command) != std::string_view::npos;
+}
+
+/** Comandi con il sesto campo facoltativo: tetto per stanza. */
+[[nodiscard]] bool zone_cmd_has_arg4(const char command) {
+	return std::string_view("MOC").find(command) != std::string_view::npos;
+}
+
+} // namespace
+
+int LoadZoneFile(FILE* fl, int zon) {
+	zone_data& zone = zone_table[zon];
+	if(zone.cmd != nullptr) {
+		/* i gruppi dei punti di spawn puntano a questa tabella */
+		zone_slots::forget_zone(zon);
+		std::free(zone.cmd);
+		zone.cmd = nullptr;
+	}
+
+	/* una riga per comando: "<c> if_flag arg1 arg2 [arg3] [arg4] commento" */
+	std::vector<reset_com> cmds;
+	std::string line;
+	while(read_zone_line(fl, line)) {
+		std::string_view text(line);
+		const std::size_t first = text.find_first_not_of(" \t\r\v\f");
+		if(first == std::string_view::npos) {
 			continue;
 		}
-
-		fscanf(fl, " %d %d %d",
-			   &tmp,
-			   &zone_table[zon].cmd[cmd_no].arg1,
-			   &zone_table[zon].cmd[cmd_no].arg2);
-		zone_table[zon].cmd[cmd_no].if_flag=tmp;
-
-		switch(zone_table[zon].cmd[cmd_no].command) {
-		case 'M':
-		case 'O':
-		case 'C':
-		case 'E':
-		case 'P':
-		case 'D':
-			fscanf(fl, " %d", &zone_table[zon].cmd[cmd_no].arg3);
+		text.remove_prefix(first);
+		const char command = text.front();
+		if(command == 'S') {
 			break;
 		}
-		fgets(buf, 80, fl);       /* read comment */
-		cmd_no++;
+		if(command == '*') {
+			continue;
+		}
+		text.remove_prefix(1);
+		const bool has_arg3 = zone_cmd_has_arg3(command);
+		const bool has_arg4 = has_arg3 && zone_cmd_has_arg4(command);
+		const std::size_t wanted = 3 + (has_arg3 ? 1 : 0) + (has_arg4 ? 1 : 0);
+		const std::vector<int> args = parse_leading_ints(text, wanted);
+		const auto arg_at = [&args](const std::size_t i) { return i < args.size() ? args[i] : 0; };
+
+		reset_com cmd{};
+		cmd.command = command;
+		cmd.if_flag = arg_at(0) != 0;
+		cmd.arg1 = arg_at(1);
+		cmd.arg2 = arg_at(2);
+		cmd.arg3 = has_arg3 ? arg_at(3) : 0;
+		cmd.arg4 = has_arg4 ? arg_at(4) : 0;
+		cmds.push_back(cmd);
 	}
+	reset_com terminator{};
+	terminator.command = 'S';
+	cmds.push_back(terminator);
+
+	/* la tabella resta di calloc: altrove si libera con free() */
+	void* const table = std::calloc(cmds.size(), sizeof(reset_com));
+	if(table == nullptr) {
+		mudlog(LOG_SYSERR, "%s", "LoadZoneFile: out of memory for the reset command table");
+		return 0;
+	}
+	std::memcpy(table, cmds.data(), cmds.size() * sizeof(reset_com));
+	zone.cmd = static_cast<reset_com*>(table);
 	return 1;
 }
 
-void CleanZone(int zone) {
-	struct room_data* rp;
-	struct char_data* vict, *next_v;
-	struct obj_data* obj, *next_o;
-	int start, end, i;
+namespace {
+/** Cadavere di un PC: corpo (IS_CORPSE) con il nome del proprietario in oldfilename. */
+[[nodiscard]] bool is_pc_corpse(const obj_data* obj) {
+	return IS_CORPSE(obj) && obj->oldfilename[0] != '\0';
+}
 
-	start=zone?(zone_table[zone-1].top+1):0;
-	end=zone_table[zone].top;
+/** NPC legato a un PC: pet, charmato o seguace con master PC, o cavalcatura montata da un PC. */
+[[nodiscard]] bool is_pc_owned_npc(const char_data* vict) {
+	const char_data* const master = vict->master;
+	const char_data* const rider = vict->specials.ridden_by;
+	return (master != nullptr && IS_PC(master)) || (rider != nullptr && IS_PC(rider));
+}
+} // namespace
 
-	for(i=start; i<=end; i++) {
-		rp=real_roomp(i);
-		if(!rp) {
+void CleanZone(const int zone) {
+	if(zone < 0 || zone > top_of_zone_table) {
+		return;
+	}
+	const int first_room = zone != 0 ? zone_table[zone - 1].top + 1 : 0;
+	const int last_room = zone_table[zone].top;
+
+	for(int room = first_room; room <= last_room; ++room) {
+		room_data* rp = real_roomp(room);
+		if(rp == nullptr) {
 			continue;
 		}
 
-		for(vict = rp->people; vict; vict=next_v) {
-			next_v=vict->next_in_room;
-			if(IS_NPC(vict) && (!IS_SET(vict->specials.act, ACT_POLYSELF))) {
-				extract_char(vict);
+		for(char_data* vict = rp->people; vict != nullptr;) {
+			char_data* const next = vict->next_in_room;
+			if(IS_NPC(vict) && !IS_SET(vict->specials.act, ACT_POLYSELF)) {
+				if(!is_pc_owned_npc(vict)) {
+					extract_char(vict);
+				}
 			}
 			else {
-				send_to_char("\r\n\r\nSwirling winds of Chaos reform reality around you!\r\n\r\n",vict);
+				send_to_char("\r\n\r\n$c0013Venti vorticosi di Caos rimodellano la realta' intorno a te!$c0007\r\n\r\n", vict);
 			}
+			vict = next;
 		}
 
-		for(obj = rp->contents; obj; obj = next_o) {
-			next_o=obj->next_content;
-			extract_obj(obj);
+		for(obj_data* obj = rp->contents; obj != nullptr;) {
+			obj_data* const next = obj->next_content;
+			if(!is_pc_corpse(obj)) {
+				extract_obj(obj);
+			}
+			obj = next;
 		}
 	}
 }
@@ -937,16 +1003,7 @@ FILE* OpenZoneFile(struct char_data* c, int zone) {
 }
 
 int WeaponImmune(struct char_data* ch) {
-
-	if(IS_SET(IMM_NONMAG, ch->M_immune) ||
-			IS_SET(IMM_PLUS1, ch->M_immune) ||
-			IS_SET(IMM_PLUS2, ch->M_immune) ||
-			IS_SET(IMM_PLUS3, ch->M_immune) ||
-			IS_SET(IMM_PLUS4, ch->M_immune)) {
-		return(TRUE);
-	}
-	return(FALSE);
-
+	return GetWeaponImmunityLevel(ch) >= 0 ? TRUE : FALSE;
 }
 
 void apply_wait_state(struct char_data* ch, int cycle) {
@@ -3148,6 +3205,93 @@ void RemAllAffects(struct char_data* ch) {
 
 }
 
+bool wants_italian_labels(const struct char_data* ch) {
+	return ch != nullptr && IS_PC(ch) &&
+		   IS_SET(ch->player.user_flags, SHOW_LABELS_IT);
+}
+
+bool wants_short_en_phys_labels(const struct char_data* ch) {
+	/* Solo con labels EN: account storico che preferisce i token corti. */
+	if(ch == nullptr || !IS_PC(ch) || wants_italian_labels(ch) ||
+	   ch->desc == nullptr) {
+		return false;
+	}
+	const std::string& email = ch->desc->AccountData.email;
+	return strcasecmp(email.c_str(), "wizmorgan@gmail.com") == 0;
+}
+
+namespace {
+
+/* Copia di immunity_names con BLUNT/PIERCE/SLASH (eccezione account EN). */
+const char* immunity_names_short_phys[] = {
+	"FIRE",
+	"COLD",
+	"LIGHTNING",
+	"FORCE",
+	"BLUNT",
+	"PIERCE",
+	"SLASH",
+	"ACID",
+	"POISON",
+	"NECROTIC",
+	"SLEEP",
+	"CHARM",
+	"HOLD",
+	"NON-MAGIC",
+	"+1",
+	"+2",
+	"+3",
+	"+4",
+	"RADIANT",
+	"PSYCHIC",
+	"THUNDER",
+	"\n"
+};
+
+} // namespace
+
+const char** immunity_names_for(const struct char_data* ch) {
+	if(wants_italian_labels(ch)) {
+		return immunity_names_ita;
+	}
+	if(wants_short_en_phys_labels(ch)) {
+		return immunity_names_short_phys;
+	}
+	return immunity_names;
+}
+
+const char** item_types_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? item_types_ita : item_types;
+}
+
+const char** wear_bits_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? wear_bits_ita : wear_bits;
+}
+
+const char** extra_bits_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? extra_bits_ita : extra_bits;
+}
+
+const char** extra_bits2_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? extra_bits2_ita : extra_bits2;
+}
+
+const char** apply_types_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? apply_types_ita : apply_types;
+}
+
+const char** affected_bits_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? affected_bits_ita : affected_bits;
+}
+
+const char** affected_bits2_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? affected_bits2_ita : affected_bits2;
+}
+
+const char** spells_for(const struct char_data* ch) {
+	return wants_italian_labels(ch) ? spells_ita : spells;
+}
+
 int CheckForBlockedMove
 (struct char_data* ch, int cmd, const char* arg, int room, int dir, int iClass) {
 
@@ -3204,6 +3348,9 @@ void TeleportPulseStuff(unsigned long localPulse) {
 		tick = 3;
 	}
 
+	/* i mob identici che vagano insieme in questo giro diventano una riga
+	 * contata ("Tre lamie vanno a sud."), vedi act.move.cpp */
+	begin_mob_move_batch();
 	for(ch = character_list; ch; ch = next) {
 		next = ch->next;
 		if(IS_NPC(ch)) {
@@ -3213,6 +3360,7 @@ void TeleportPulseStuff(unsigned long localPulse) {
 			}
 		}
 	}
+	end_mob_move_batch();
 
 	/* Non posso tenere uniti i due loop, perche' dopo mobile_activity ch
 	 * potrebbe non essere piu' valido */
@@ -4126,62 +4274,98 @@ void ApplyRaceChange(char_data* ch) {
 
 namespace {
 
-void apply_immunity_loc(char_data* ch, int loc, int mod) {
+/** Somma per-slot (clamp intermedio largo; il tetto vero e' in SyncImmunities). */
+void resist_add_profile(ResistanceProfile& dst, const ResistanceProfile& src) {
+	for(std::size_t i = 0; i < dst.v.size(); ++i) {
+		const int sum = static_cast<int>(dst.v[i]) + static_cast<int>(src.v[i]);
+		dst.v[i] = static_cast<short>(std::clamp(sum, -200, 200));
+	}
+}
+
+/**
+ * Cap superiore per PG/poly su un bit:
+ * 1) classe con +100 sul bit → +100 (batte tutto)
+ * 2) Poison/Drain/Charm → +100
+ * 3) contributo razziale == +100 → +80
+ * 4) default → +50
+ * Mob: sempre +100 (chiamante).
+ */
+[[nodiscard]] short resist_pc_cap_hi(short race_v, short class_v,
+									 unsigned bit) noexcept {
+	if(class_v >= kResistImmValue) {
+		return kResistCapPcSpecial;
+	}
+	if((bit & kResistPcSpecialBits) != 0u) {
+		return kResistCapPcSpecial;
+	}
+	if(race_v == kResistImmValue) {
+		return kResistCapPcRacialImm;
+	}
+	return kResistCapPcDefault;
+}
+
+void resist_or_loc_bits(unsigned& immune, unsigned& m_immune, unsigned& susc, int loc,
+						int mod) {
 	const auto bits = static_cast<unsigned>(mod);
 	switch(loc) {
 	case APPLY_IMMUNE:
-		ch->immune |= bits;
+		immune |= bits;
 		break;
 	case APPLY_M_IMMUNE:
-		ch->M_immune |= bits;
+		m_immune |= bits;
 		break;
 	case APPLY_SUSC:
-		ch->susc |= bits;
+		susc |= bits;
 		break;
 	default:
 		break;
 	}
 }
 
-void apply_eq_and_affect_immunities(char_data* ch) {
+void collect_eq_and_affect_bits(const char_data* ch, unsigned& immune, unsigned& m_immune,
+								unsigned& susc) {
 	for(obj_data* obj : ch->equipment) {
 		if(obj == nullptr) {
 			continue;
 		}
 		for(const auto& oa : obj->affected) {
-			apply_immunity_loc(ch, oa.location, oa.modifier);
+			resist_or_loc_bits(immune, m_immune, susc, oa.location, oa.modifier);
 		}
 	}
-
 	for(affected_type* af = ch->affected; af != nullptr; af = af->next) {
-		apply_immunity_loc(ch, af->location, af->modifier);
+		resist_or_loc_bits(immune, m_immune, susc, af->location, af->modifier);
 	}
 }
 
-} // namespace
-
-void ApplyRaceImmunities(char_data* ch) {
-	if(ch == nullptr) {
-		return;
+/** Bit OR-ati -> profilo numerico (una sola conversione, come l'OR legacy). */
+[[nodiscard]] ResistanceProfile resist_profile_from_bits(unsigned immune, unsigned m_immune,
+														 unsigned susc) {
+	ResistanceProfile p {};
+	for(std::size_t i = 0; i < p.v.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(m_immune & bit) {
+			p.v[i] = kResistImmValue;
+		}
+		else if(immune & bit) {
+			p.v[i] = kResistResiValue;
+		}
+		else if(susc & bit) {
+			p.v[i] = kResistSuscValue;
+		}
 	}
-	const auto bits = race_immunity_bits(GET_RACE(ch));
-	ch->immune |= bits.immune;
-	ch->M_immune |= bits.M_immune;
-	ch->susc |= bits.susc;
+	return p;
 }
 
-void ApplyClassImmunities(char_data* ch) {
+void apply_class_to_profile(ResistanceProfile& out, char_data* ch) {
 	if(ch == nullptr) {
 		return;
 	}
-
-	/* Stessa precedenza di prima: monk esclude le soglie druido. */
+	/* HasClass/OnlyClass non sono const-correct nel codice legacy. */
 	const unsigned prefer = HasClass(ch, CLASS_MONK) ? CLASS_MONK
 		: (HasClass(ch, CLASS_DRUID) ? CLASS_DRUID : 0u);
 	if(prefer == 0u) {
 		return;
 	}
-
 	for(const auto& row : kClassImmunities) {
 		if(row.class_bits != prefer) {
 			continue;
@@ -4192,15 +4376,116 @@ void ApplyClassImmunities(char_data* ch) {
 		if(row.only_class && !OnlyClass(ch, row.class_bits)) {
 			continue;
 		}
-		ch->immune |= row.immune;
-		ch->M_immune |= row.M_immune;
-		ch->susc |= row.susc;
+		resist_add_profile(out, row.resist);
 	}
 }
 
+/** Bit soglia armi: +1..+4 (nonmag e' a parte). Resist +50 non ha senso qui. */
+constexpr unsigned kWeaponPlusBits =
+	IMM_PLUS1 | IMM_PLUS2 | IMM_PLUS3 | IMM_PLUS4;
+
+/** Ponte resistance[] -> bit legacy per combat / IsImmune / IsResist / IsSusc. */
+void resistance_bridge_to_bits(char_data* ch) {
+	ch->immune = 0;
+	ch->M_immune = 0;
+	ch->susc = 0;
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const short x = ch->resistance[i];
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(x >= kResistImmValue) {
+			ch->M_immune |= bit;
+		}
+		else if(x >= kResistResiValue && (bit & kWeaponPlusBits) == 0u) {
+			/* +50 resist: non per le plus (WeaponCheck vuole solo +100). */
+			ch->immune |= bit;
+		}
+		else if(x <= kResistSuscValue / 2) {
+			/* <= -50: susc (bit susc = -100; soglia a meta' per i valori misti). */
+			ch->susc |= bit;
+		}
+	}
+}
+
+/** Plus: niente valori 1..99; un solo livello immune (il piu' alto). Susc resta. */
+void normalize_weapon_plus_resistance(char_data* ch) {
+	int best_level = -1;
+	std::size_t best_idx = 0;
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & kWeaponPlusBits) == 0u) {
+			continue;
+		}
+		short& v = ch->resistance[i];
+		if(v > 0 && v < kResistImmValue) {
+			v = 0;
+		}
+		if(v >= kResistImmValue) {
+			int level = 0;
+			if(bit == IMM_PLUS1) {
+				level = 1;
+			}
+			else if(bit == IMM_PLUS2) {
+				level = 2;
+			}
+			else if(bit == IMM_PLUS3) {
+				level = 3;
+			}
+			else if(bit == IMM_PLUS4) {
+				level = 4;
+			}
+			if(level >= best_level) {
+				best_level = level;
+				best_idx = i;
+			}
+		}
+	}
+	if(best_level < 0) {
+		return;
+	}
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & kWeaponPlusBits) == 0u || i == best_idx) {
+			continue;
+		}
+		if(ch->resistance[i] > 0) {
+			ch->resistance[i] = 0;
+		}
+	}
+}
+
+} // namespace
+
+/** Quantizza base_resistance -> base_* bit (persistenza file mob legacy). */
+static void base_bits_from_resistance(char_data* ch) {
+	ch->base_immune = 0;
+	ch->base_M_immune = 0;
+	ch->base_susc = 0;
+	for(std::size_t i = 0; i < ch->base_resistance.size(); ++i) {
+		const short x = ch->base_resistance[i];
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(x >= kResistImmValue) {
+			ch->base_M_immune |= bit;
+		}
+		else if(x >= kResistResiValue && (bit & kWeaponPlusBits) == 0u) {
+			ch->base_immune |= bit;
+		}
+		else if(x <= kResistSuscValue / 2) {
+			ch->base_susc |= bit;
+		}
+	}
+}
+
+void ApplyRaceImmunities(char_data* ch) {
+	/* Rebuild completo: niente ponte parziale che azzera eq/proto. */
+	SyncImmunities(ch);
+}
+
+void ApplyClassImmunities(char_data* ch) {
+	SyncImmunities(ch);
+}
+
 void ApplyInnateImmunities(char_data* ch) {
-	ApplyRaceImmunities(ch);
-	ApplyClassImmunities(ch);
+	SyncImmunities(ch);
 }
 
 void CaptureImmunityBase(char_data* ch) {
@@ -4210,28 +4495,92 @@ void CaptureImmunityBase(char_data* ch) {
 	ch->base_immune = ch->immune;
 	ch->base_M_immune = ch->M_immune;
 	ch->base_susc = ch->susc;
+	for(std::size_t i = 0; i < ch->base_resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if(ch->base_M_immune & bit) {
+			ch->base_resistance[i] = kResistImmValue;
+		}
+		else if(ch->base_immune & bit) {
+			/* Plus: il vecchio bit "resist" non bloccava le armi → ignora. */
+			ch->base_resistance[i] =
+				((bit & kWeaponPlusBits) != 0u) ? 0 : kResistResiValue;
+		}
+		else if(ch->base_susc & bit) {
+			ch->base_resistance[i] = kResistSuscValue;
+		}
+		else {
+			ch->base_resistance[i] = 0;
+		}
+	}
 }
 
 void StripRaceImmunityBase(char_data* ch, int /*race*/) {
 	if(ch == nullptr || !IS_NPC(ch) || IS_SET(ch->specials.act, ACT_POLYSELF)) {
 		return;
 	}
-	/* Toglie dalla base ogni bit presente in kRaceImmunities (qualsiasi razza),
+	/* Toglie dalla base ogni bit presente in kRaceResists (qualsiasi razza),
 	 * cosi' @race non lascia residui se base_* era stata catturata male. */
 	for(int r = 0; r < E_RACES_COUNT; ++r) {
-		const auto bits = race_immunity_bits(r);
-		ch->base_immune &= ~bits.immune;
-		ch->base_M_immune &= ~bits.M_immune;
-		ch->base_susc &= ~bits.susc;
+		const unsigned bits = resist_profile_bits(kRaceResists[r]);
+		ch->base_immune &= ~bits;
+		ch->base_M_immune &= ~bits;
+		ch->base_susc &= ~bits;
+		for(std::size_t i = 0; i < ch->base_resistance.size(); ++i) {
+			if((bits & (1u << static_cast<unsigned>(i))) != 0u) {
+				ch->base_resistance[i] = 0;
+			}
+		}
 	}
+}
+
+void SetMobBaseResistance(char_data* ch, int resist_index, short value) {
+	if(ch == nullptr || resist_index < 0 ||
+	   static_cast<std::size_t>(resist_index) >= ch->base_resistance.size()) {
+		return;
+	}
+	value = static_cast<short>(
+		std::clamp(static_cast<int>(value), static_cast<int>(kResistSuscValue),
+				   static_cast<int>(kResistImmValue)));
+	const unsigned bit = immunity_bit_at(resist_index);
+	/* +1..+4: solo 0 / +100 / susc; 1..99 diventa immune (+100). Un livello. */
+	if((bit & kWeaponPlusBits) != 0u) {
+		if(value > 0 && value < kResistImmValue) {
+			value = kResistImmValue;
+		}
+		if(value != 0) {
+			for(int pi = 0; pi < immunity_flag_count(); ++pi) {
+				const unsigned pb = immunity_bit_at(pi);
+				if((pb & kWeaponPlusBits) != 0u) {
+					ch->base_resistance[static_cast<std::size_t>(pi)] = 0;
+				}
+			}
+		}
+	}
+	ch->base_resistance[static_cast<std::size_t>(resist_index)] = value;
+	base_bits_from_resistance(ch);
+	SyncImmunities(ch);
 }
 
 void OrObjectImmunities(char_data* ch, const obj_data* obj) {
 	if(ch == nullptr || obj == nullptr) {
 		return;
 	}
+	/* Golem/hireling: OR bit su immune* correnti, poi Sync ricostruisce i numeri. */
 	for(const auto& oa : obj->affected) {
-		apply_immunity_loc(ch, oa.location, oa.modifier);
+		const auto bits = static_cast<unsigned>(oa.modifier);
+		switch(oa.location) {
+		case APPLY_IMMUNE:
+			ch->immune |= bits;
+			break;
+		case APPLY_M_IMMUNE:
+			ch->M_immune |= bits;
+			break;
+		case APPLY_SUSC:
+			ch->susc |= bits;
+			break;
+		default:
+			break;
+		}
 	}
 }
 
@@ -4240,24 +4589,96 @@ void SyncImmunities(char_data* ch) {
 		return;
 	}
 
-	ch->immune = 0;
-	ch->M_immune = 0;
-	ch->susc = 0;
+	/*
+	 * Strati (somma + clamp):
+	 * 1) razza numerica
+	 * 2) classe numerica
+	 * 3) NPC: base_resistance (proto/medit); PC: 0
+	 * 4) eq/affect bit OR-ati e convertiti
+	 * 5) PG: resistenze comprate con editpool (edit + overedit)
+	 * Cap: mob ±100; PG/poly +50 / +80 se razza +100 / +100 poison-drain-charm;
+	 *      classe +100 sul bit batte il cap. Floor sempre -100.
+	 */
+	const ResistanceProfile& race = race_resistance_profile(GET_RACE(ch));
+	ResistanceProfile klass {};
+	apply_class_to_profile(klass, ch);
 
-	if(IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF)) {
-		/* base_* = file/proto (+ bonus espliciti tipo hireling/golem), senza
-		 * dipendere dalla razza corrente: la razza si applica sempre qui cosi'
-		 * @race aggiorna le resist senza dover ricatturare la base. */
-		ch->immune = ch->base_immune;
-		ch->M_immune = ch->base_M_immune;
-		ch->susc = ch->base_susc;
-		ApplyInnateImmunities(ch);
-	}
-	else {
-		ApplyInnateImmunities(ch);
-	}
+	unsigned immune = 0;
+	unsigned m_immune = 0;
+	unsigned susc = 0;
+	collect_eq_and_affect_bits(ch, immune, m_immune, susc);
+	const ResistanceProfile from_eq = resist_profile_from_bits(immune, m_immune, susc);
 
-	apply_eq_and_affect_immunities(ch);
+	const bool npc_proto = IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF);
+	const bool pc_caps = IS_PC(ch);
+	/* Poly: il corpo e' un mob, gli edit restano sul PG originale. */
+	const bool pc_edits = !IS_NPC(ch);
+	if(pc_edits) {
+		for(std::size_t i = 0; i < ch->edit_resistance.size(); ++i) {
+			const unsigned bit = 1u << static_cast<unsigned>(i);
+			int e = static_cast<int>(ch->edit_resistance[i]);
+			int o = static_cast<int>(ch->overedit_resistance[i]);
+			edit_pool_normalize_resist_edit_over(e, o, bit);
+			ch->edit_resistance[i] = static_cast<sh_int>(e);
+			ch->overedit_resistance[i] = static_cast<sh_int>(o);
+		}
+	}
+	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		const int proto = npc_proto ? static_cast<int>(ch->base_resistance[i]) : 0;
+		const int edits = pc_edits
+			? static_cast<int>(ch->edit_resistance[i]) +
+				static_cast<int>(ch->overedit_resistance[i])
+			: 0;
+		const int sum = static_cast<int>(race.v[i]) + static_cast<int>(klass.v[i]) +
+			proto + static_cast<int>(from_eq.v[i]) + edits;
+		const short hi = pc_caps
+			? resist_pc_cap_hi(race.v[i], klass.v[i], bit)
+			: kResistImmValue;
+		ch->resistance[i] = static_cast<short>(
+			std::clamp(sum, static_cast<int>(kResistSuscValue), static_cast<int>(hi)));
+	}
+	normalize_weapon_plus_resistance(ch);
+	resistance_bridge_to_bits(ch);
+}
+
+int GetEffectiveResistance(const char_data* ch, unsigned imm_bit) noexcept {
+	if(ch == nullptr || imm_bit == 0u || (imm_bit & (imm_bit - 1u)) != 0u) {
+		return 0;
+	}
+	std::size_t index = 0;
+	unsigned b = imm_bit;
+	while(b > 1u) {
+		b >>= 1;
+		++index;
+	}
+	if(index >= ch->resistance.size()) {
+		return 0;
+	}
+	return ch->resistance[index];
+}
+
+int GetWeaponImmunityLevel(const char_data* ch) noexcept {
+	if(ch == nullptr) {
+		return -1;
+	}
+	int level = -1;
+	if(GetEffectiveResistance(ch, IMM_NONMAG) >= kResistImmValue) {
+		level = 0;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS1) >= kResistImmValue) {
+		level = 1;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS2) >= kResistImmValue) {
+		level = 2;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS3) >= kResistImmValue) {
+		level = 3;
+	}
+	if(GetEffectiveResistance(ch, IMM_PLUS4) >= kResistImmValue) {
+		level = 4;
+	}
+	return level;
 }
 
 void SetRacialStuff(struct char_data* mob) {
@@ -4335,10 +4756,11 @@ void SetRacialStuff(struct char_data* mob) {
 		break;
 	}
 
-	/* Immunita' razza/classe: SyncImmunities (via SyncInnateAffects).
+	/* Affect AFF innate + resistenze numeriche (ponte bit per combat).
 	 * NPC base_* = solo file/proto (Capture a create in db, o hireling/golem);
 	 * non catturare qui: a @race ricopierebbe i bit della razza vecchia. */
 	SyncInnateAffects(mob);
+	SyncImmunities(mob);
 
 	/* height and weight      / Hatred Foes! / */
 	if(IS_NPC(mob)) {
@@ -5716,27 +6138,54 @@ int SpellpowerDispelLevelBonus(struct char_data* ch) {
 	if(!SpellpowerDispelEligible(ch)) {
 		return 0;
 	}
-	/* Il bonus di livello e' solo per i caster mono-classe; i multiclasse (es. cl/mu)
-	 * hanno soltanto il bonus percentuale dopo il save. */
+	/* Solo mono, e solo se mono_band e' off (soglia auto legacy).
+	 * Con mono_band le fasce gestiscono l'auto; la seconda chance non usa questo bonus. */
 	if(HowManyClasses(ch) > 1) {
 		return 0;
 	}
-	const int over = SpellpowerTotal(ch) - 10;
-	return over > 0 ? over / 10 : 0;
-}
-
-int SpellpowerDispelPctBonus(struct char_data* ch) {
-	if(!SpellpowerDispelEligible(ch)) {
+	const DispelBalanceConfig& cfg = dispel_balance_config();
+	if(cfg.mono_band) {
 		return 0;
 	}
-	int bonus = SpellpowerTotal(ch) - 10;
-	if(bonus < 0) {
-		bonus = 0;
+	const int over = SpellpowerTotal(ch) - cfg.sp_baseline;
+	if(over <= 0) {
+		return 0;
 	}
-	if(bonus > 50) {
-		bonus = 50;
+	const int bonus = over / 10;
+	return bonus > cfg.level_bonus_cap ? cfg.level_bonus_cap : bonus;
+}
+
+int SpellpowerDispelPctBonus(struct char_data* ch, struct char_data* victim) {
+	if(!SpellpowerDispelEligible(ch) || victim == nullptr) {
+		return 0;
 	}
-	return bonus;
+	/* Stessa formula per mono e cl/mu: niente bonus fasce nel diff. */
+	const DispelBalanceConfig& cfg = dispel_balance_config();
+	const int over = SpellpowerTotal(ch) - cfg.sp_baseline;
+	if(over <= 0) {
+		return 0;
+	}
+	const int diff = GetMaxLevel(victim) - GetMaxLevel(ch);
+	int div = 1;
+	if(cfg.soft) {
+		div = diff / 2 + 1;
+	} else {
+		div = diff;
+	}
+	if(div < 1) {
+		div = 1;
+	}
+	int pct = over / div;
+	if(pct > cfg.pct_cap) {
+		pct = cfg.pct_cap;
+	}
+	if(pct < 0) {
+		pct = 0;
+	}
+	if(GetMaxLevel(victim) >= cfg.high_level) {
+		pct = (pct * cfg.high_level_pct) / 100;
+	}
+	return pct;
 }
 
 bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool auto_dispel) {
@@ -5746,10 +6195,15 @@ bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool 
 	if(auto_dispel) {
 		return true;
 	}
+	/* Mono a fasce: niente 1d20, solo seconda chance. */
+	if(DispelMonoBandPath(ch)) {
+		const int pct = SpellpowerDispelPctBonus(ch, victim);
+		return pct > 0 && number(1, 100) <= pct;
+	}
 	if(!saves_spell(victim, SAVING_SPELL)) {
 		return true;
 	}
-	const int pct = SpellpowerDispelPctBonus(ch);
+	const int pct = SpellpowerDispelPctBonus(ch, victim);
 	return pct > 0 && number(1, 100) <= pct;
 }
 
@@ -6131,11 +6585,22 @@ int IsBadSide(struct char_data* ch) {
 	return(FALSE);
 }
 
+/* Se PG polimorfato con originale raggiungibile, il PC reale; altrimenti ch. */
+char_data* real_pc(char_data* ch) {
+	if(ch != nullptr && IS_POLY(ch) && ch->desc != nullptr &&
+	   ch->desc->original != nullptr) {
+		return ch->desc->original;
+	}
+	return ch;
+}
+
 /* good side can fight bad side people pc to pc fighting only, not used */
 /* for NPC fighting to pc fighting */
 int CanFightEachOther(struct char_data* ch,struct char_data* ch2) {
+	char_data* const a = real_pc(ch);
+	char_data* const b = real_pc(ch2);
 
-	if(!IS_PC(ch) || !IS_PC(ch2)) {
+	if(!IS_PC(a) || !IS_PC(b)) {
 		return TRUE;
 	}
 
@@ -6143,13 +6608,13 @@ int CanFightEachOther(struct char_data* ch,struct char_data* ch2) {
 		return FALSE;
 	}
 
-    if(in_clan(ch, ch2))
-    {
-        return FALSE;
-    }
+	if(in_clan(a, b))
+	{
+		return FALSE;
+	}
 
-	if(IS_SET(ch->player.user_flags,RACE_WAR) &&
-			IS_SET(ch2->player.user_flags,RACE_WAR) /* &&
+	if(IS_SET(a->player.user_flags,RACE_WAR) &&
+			IS_SET(b->player.user_flags,RACE_WAR) /* &&
       real_roomp(ch->in_room)->sector_type!=SECT_INSIDE &&
       real_roomp(ch->in_room)->sector_type!=SECT_CITY &&
       real_roomp(ch->in_room)->sector_type!=SECT_WATER_SWIM */
@@ -6670,6 +7135,29 @@ std::optional<long long> parse_amount(std::string_view s) {
 	if(s.empty()) {
 		return std::nullopt;
 	}
+	bool neg = false;
+	if(s.front() == '-') {
+		neg = true;
+		s.remove_prefix(1);
+	}
+	else if(s.front() == '+') {
+		s.remove_prefix(1);
+	}
+	long long mul = 1;
+	if(!s.empty()) {
+		const char last = s.back();
+		if(last == 'k' || last == 'K') {
+			mul = 1000;
+			s.remove_suffix(1);
+		}
+		else if(last == 'm' || last == 'M') {
+			mul = 1000000;
+			s.remove_suffix(1);
+		}
+	}
+	if(s.empty()) {
+		return std::nullopt;
+	}
 	std::string digits;
 	digits.reserve(s.size());
 	std::size_t group = 0;  /* cifre nel gruppo corrente */
@@ -6699,6 +7187,23 @@ std::optional<long long> parse_amount(std::string_view s) {
 	const auto [ptr, ec] = std::from_chars(first, last, value);
 	if(ec != std::errc() || ptr != last) {
 		return std::nullopt;
+	}
+	if(mul != 1) {
+		if(value > (std::numeric_limits<long long>::max() / mul)) {
+			return std::nullopt;
+		}
+		value *= mul;
+	}
+	if(neg) {
+		if(value == 0) {
+			return 0;
+		}
+		if(value > 0 &&
+		   static_cast<unsigned long long>(value) >
+			   0ULL - static_cast<unsigned long long>(std::numeric_limits<long long>::min())) {
+			return std::nullopt;
+		}
+		value = -value;
 	}
 	return value;
 }

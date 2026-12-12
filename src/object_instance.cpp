@@ -28,6 +28,7 @@
 #include "reception.hpp"
 #include "modify.hpp"
 #include "edit_pool.hpp"
+#include "edit_listino.hpp"
 #include "procarea_legacy_drop.hpp"
 
 #include <boost/date_time/posix_time/posix_time.hpp>
@@ -37,6 +38,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -237,7 +239,7 @@ std::string format_item_type_name(int type_flag) {
 	return format_named_type(type_flag, item_types);
 }
 
-/* Nei value scroll/potion/wand/staff lo spell è 1-based (0 = nessuno). */
+/* Nei value scroll/potion/wand/staff lo spell e' 1-based (0 = nessuno). */
 std::string format_spell_ref(int spell_num) {
 	if(spell_num < 1) {
 		return "none";
@@ -1762,6 +1764,121 @@ obj_data* object_instance_materialize_create_baseline(unsigned long long instanc
 	return obj;
 }
 
+bool object_instance_rebase_create_baseline(struct obj_data* obj,
+											const char* system_actor) {
+	if(!obj || obj->db_instance_id == 0) {
+		return false;
+	}
+	DB* db = Sql::getMysql();
+	if(!db) {
+		return false;
+	}
+	int base = object_instance_resolve_base_vnum(obj);
+	if(base <= 0) {
+		base = (obj->item_number >= 0) ? obj_index[obj->item_number].iVNum : 0;
+	}
+	if(base <= 0) {
+		return false;
+	}
+
+	object_instance row {};
+	fill_instance_from_obj(row, obj, base, nullptr, true, system_actor);
+	const std::string detail =
+		build_instance_diff(nullptr, row, nullptr, nullptr, obj);
+	if(detail.empty()) {
+		return false;
+	}
+
+	constexpr const char* kPaidMalusTag = "paid_malus_baseline";
+	const unsigned long long instance_id = obj->db_instance_id;
+	try {
+		const bool ok = with_odb_tx(db, [&]() {
+			using EvQ = odb::query<object_instance_event>;
+			object_instance_event create_ev {};
+			bool found = false;
+			for(const auto& ev :
+				db->query<object_instance_event>(EvQ::instance_id == instance_id)) {
+				if(ev.kind != "create") {
+					continue;
+				}
+				if(!found || ev.at < create_ev.at) {
+					create_ev = ev;
+					found = true;
+				}
+			}
+			char note_buf[128];
+			snprintf(note_buf, sizeof(note_buf), "base=%d %s", base, kPaidMalusTag);
+			if(found) {
+				create_ev.detail = detail;
+				create_ev.note = note_buf;
+				db->update(create_ev);
+			}
+			else {
+				append_instance_event_tx(db, instance_id, nullptr, "create", note_buf,
+										 detail.c_str(), system_actor);
+			}
+			return true;
+		});
+		if(ok) {
+			mudlog(LOG_CHECK,
+				   "paid_malus_baseline: rebased create of instance %llu base %d",
+				   static_cast<unsigned long long>(instance_id), base);
+		}
+		return ok;
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "object_instance_rebase_create_baseline(%llu): %s",
+			   static_cast<unsigned long long>(instance_id), e.what());
+		return false;
+	}
+}
+
+obj_data* object_edit_load_baseline(const struct obj_data* obj) {
+	if(!obj) {
+		return nullptr;
+	}
+
+	auto load_world_proto = [](const struct obj_data* o) -> struct obj_data* {
+		int iVNum = object_instance_resolve_base_vnum(o);
+		if(iVNum <= 0) {
+			iVNum = (o->item_number >= 0) ? obj_index[o->item_number].iVNum : 0;
+		}
+		const int rNum = real_object(iVNum);
+		if(rNum < 0) {
+			return nullptr;
+		}
+		return read_object(rNum, REAL);
+	};
+
+	/* Dopo recupero malus: create-baseline = stato post-wipe (niente ripagamento). */
+	if(IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS) && obj->db_instance_id != 0) {
+		if(struct obj_data* baseline =
+			   object_instance_materialize_create_baseline(obj->db_instance_id)) {
+			return baseline;
+		}
+	}
+
+	if(procarea_obj_is_reward(obj)) {
+		if(obj->db_instance_id != 0) {
+			if(struct obj_data* baseline =
+				   object_instance_materialize_create_baseline(obj->db_instance_id)) {
+				return baseline;
+			}
+		}
+		/* Premio senza create usabile: baseline sospesa = affect vivi. */
+		struct obj_data* proto = load_world_proto(obj);
+		if(!proto) {
+			return nullptr;
+		}
+		for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+			proto->affected[i].location = obj->affected[i].location;
+			proto->affected[i].modifier = obj->affected[i].modifier;
+		}
+		return proto;
+	}
+	return load_world_proto(obj);
+}
+
 bool object_instance_sync(struct obj_data* obj, char_data* actor) {
 	if(!obj || obj->db_instance_id == 0) {
 		return false;
@@ -2264,7 +2381,7 @@ count_online_for_ids(const std::unordered_set<unsigned long long>& ids) {
 
 /*
  * Inventario MySQL offline solo per gli id richiesti (PG online esclusi:
- * già in object_list → evita doppio conteggio).
+ * gia' in object_list → evita doppio conteggio).
  */
 std::unordered_map<unsigned long long, unsigned>
 count_inventory_for_ids(MYSQL* h, const std::unordered_set<unsigned long long>& ids) {
@@ -2803,10 +2920,6 @@ constexpr int kListinoPerPieceArmor = -40;
 constexpr int kListinoPerPieceStat = 3;
 constexpr int kListinoMaxHitroll = kListinoPerPieceHr * kListinoMaxPieces;
 
-constexpr unsigned long kListinoResiBits =
-	IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_BLUNT | IMM_PIERCE |
-	IMM_SLASH | IMM_ACID | IMM_POISON | IMM_DRAIN | IMM_HOLD;
-constexpr unsigned long kListinoImmuneBits = IMM_DRAIN | IMM_CHARM | IMM_POISON;
 constexpr unsigned long kListinoSpellBits =
 	AFF_TELEPATHY | AFF_GLOBE_DARKNESS | AFF_WATERBREATH | AFF_TRUE_SIGHT |
 	AFF_INVISIBLE | AFF_SENSE_LIFE | AFF_SCRYING | AFF_PROTECT_FROM_EVIL |
@@ -2824,35 +2937,80 @@ constexpr unsigned long kListinoSpell2Bits = AFF2_DANGER_SENSE;
 	return it == m.end() ? 0ul : it->second;
 }
 
+/* Nomi listino solo per show edits / edits: non tocca affected_bits globale.
+ * Remap solo sulla tabella EN; la tabella IT ha gia' i nomi display. */
+[[nodiscard]] const char* listino_bit_display_name(const char* name,
+												   bool italian) noexcept {
+	if(!name) {
+		return "";
+	}
+	if(italian) {
+		return name;
+	}
+	if(std::strcmp(name, "SENCE-LIFE") == 0) {
+		return "SENSE-LIFE";
+	}
+	if(std::strcmp(name, "TRUE SIGHT") == 0) {
+		return "TRUE-SIGHT";
+	}
+	if(std::strcmp(name, "DARKNESS") == 0) {
+		return "GLOBE-DARKNESS";
+	}
+	return name;
+}
+
 void append_bit_names_filtered(std::ostringstream& out, unsigned long bits,
-							   const char* names[], unsigned long mask) {
+							   const char* names[], unsigned long mask,
+							   const char* color, bool italian) {
 	bool first = true;
 	unsigned long b = bits & mask;
+	const char* col = (color && *color) ? color : "";
+	const char* reset = (color && *color) ? "$c0007" : "";
 	for(int i = 0; b && names && names[i] && names[i][0] != '\n'; ++i) {
 		const unsigned long bit = 1ul << i;
 		if(b & bit) {
 			if(!first) {
 				out << ' ';
 			}
-			out << names[i];
+			out << col << listino_bit_display_name(names[i], italian) << reset;
 			first = false;
 			b &= ~bit;
 		}
 	}
 	if(first) {
-		out << '-';
+		out << "$c0008-$c0007";
 	}
 }
 
-std::string strip_color_codes(std::string s) {
-	for(;;) {
-		const auto p = s.find("$c");
-		if(p == std::string::npos || p + 5 > s.size()) {
-			break;
+/* Toglie $cNNNN e $$cNNNN solo se dopo la c ci sono 4 cifre.
+ * color_code_at / ParseAnsiColors non richiedono le cifre, quindi
+ * un helper locale: evito di mangiare testi tipo $corazza$. */
+std::string strip_color_codes(const std::string& s) {
+	std::string out;
+	out.reserve(s.size());
+	for(std::size_t i = 0; i < s.size();) {
+		if(s[i] == '$') {
+			std::size_t digits = 0;
+			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
+				digits = i + 2;
+			}
+			else if(i + 2 < s.size() && s[i + 1] == '$' &&
+					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
+				digits = i + 3;
+			}
+			if(digits != 0 && digits + 3 < s.size() &&
+			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
+				i = digits + 4;
+				continue;
+			}
 		}
-		s.erase(p, 6);
+		out.push_back(s[i]);
+		++i;
 	}
-	return s;
+	return out;
 }
 
 std::string short_label(const std::string& short_desc) {
@@ -2867,42 +3025,83 @@ std::string short_label(const std::string& short_desc) {
 	return s.empty() ? "?" : s;
 }
 
-void append_ratio(std::ostringstream& out, const char* label, long long cur,
-				  long long maxv) {
-	out << label << ' ' << cur << '/' << maxv;
+/* Pieno verde, parziale giallo, oltre il cap rosso, zero neutro.
+ * I colori stanno intorno al testo, cosi' non spostano allineamenti. */
+[[nodiscard]] const char* ratio_color(long long cur, long long maxv) noexcept {
+	if(maxv > 0 && cur > maxv) {
+		return "$c0009";
+	}
+	if(maxv > 0 && cur == maxv) {
+		return "$c0010";
+	}
+	if(cur > 0) {
+		return "$c0011";
+	}
+	return "$c0007";
 }
 
-} // namespace
+void append_ratio(std::ostringstream& out, const char* label, long long cur,
+				  long long maxv) {
+	out << "$c0014" << label << "$c0007 " << ratio_color(cur, maxv) << cur << '/'
+		<< maxv << "$c0007";
+}
 
-void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
+struct EditTotalsData {
+	std::string canon;
+	unsigned long long toon_id{0};
+	char_edit_pool_data pool {};
+	short edit_spellfail{0};
+	short overedit_spellfail{0};
+	/* Resistenze editpool (indice = posizione bit IMM_*). */
+	std::array<short, kMaxResistTypes> edit_resist {};
+	std::array<short, kMaxResistTypes> overedit_resist {};
+	bool have_pool{false};
+	unsigned n_instances{0};
+	unsigned n_clan_symbols{0}; /* simbolo clan tenuto (non conta nel cap pezzi) */
+	std::map<short, long long> numeric_totals;
+	std::map<short, unsigned long> bit_added;
+	std::map<short, unsigned long> bit_removed;
+	unsigned long spell_present{0}; /* OR attuale APPLY_SPELL sui pezzi */
+	unsigned long aff2_present{0}; /* OR attuale APPLY_AFF2 sui pezzi */
+	std::vector<std::string> piece_warn;
+};
+
+[[nodiscard]] unsigned count_held_clan_symbols(struct char_data* ch) {
 	if(!ch) {
-		return;
+		return 0;
 	}
+	unsigned n = 0;
+	for(int i = 0; i < MAX_WEAR; ++i) {
+		if(clan_symbol_is_obj(ch->equipment[i])) {
+			++n;
+		}
+	}
+	for(struct obj_data* obj = ch->carrying; obj; obj = obj->next_content) {
+		if(clan_symbol_is_obj(obj)) {
+			++n;
+		}
+		for(struct obj_data* in = obj->contains; in; in = in->next_content) {
+			if(clan_symbol_is_obj(in)) {
+				++n;
+			}
+		}
+	}
+	return n;
+}
+
+enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
+
+[[nodiscard]] EditTotalsStatus collect_edit_totals(const char* name,
+												   EditTotalsData& data) {
+	data = {};
 	if(!name || !*name) {
-		send_to_char("Uso: show edits <nome>\n\r", ch);
-		return;
-	}
-	if(isdigit(static_cast<unsigned char>(*name))) {
-		send_to_char("Uso: show edits <nome>  (non un numero; per la lista: show db)\n\r",
-					 ch);
-		return;
+		return EditTotalsStatus::NotFound;
 	}
 
 	DB* db = Sql::getMysql();
 	if(!db) {
-		send_to_char("Nessuna connessione MySQL.\n\r", ch);
-		return;
+		return EditTotalsStatus::NoDb;
 	}
-
-	std::string canon;
-	unsigned long long toon_id = 0;
-	char_edit_pool_data pool {};
-	bool have_pool = false;
-	unsigned n_instances = 0;
-	std::map<short, long long> numeric_totals;
-	std::map<short, unsigned long> bit_added;
-	std::map<short, unsigned long> bit_removed;
-	std::vector<std::string> piece_warn;
 
 	try {
 		odb::connection_ptr cp(db->connection());
@@ -2923,31 +3122,38 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 				if(res) {
 					if(MYSQL_ROW row = mysql_fetch_row(res)) {
 						if(row[0]) {
-							toon_id = strtoull(row[0], nullptr, 10);
+							data.toon_id = strtoull(row[0], nullptr, 10);
 						}
 						if(row[1]) {
-							canon = row[1];
+							data.canon = row[1];
 						}
 					}
 					mysql_free_result(res);
 				}
 			}
 		}
-		if(canon.empty()) {
-			canon = name;
+		if(data.canon.empty()) {
+			data.canon = name;
 		}
 
-		if(struct char_data* online = find_online_pc_ci(canon.c_str())) {
-			pool = online->edit_pool;
-			have_pool = true;
+		if(struct char_data* online = find_online_pc_ci(data.canon.c_str())) {
+			data.pool = online->edit_pool;
+			data.edit_spellfail = online->edit_spellfail;
+			data.overedit_spellfail = online->overedit_spellfail;
+			for(std::size_t i = 0; i < data.edit_resist.size(); ++i) {
+				data.edit_resist[i] = online->edit_resistance[i];
+				data.overedit_resist[i] = online->overedit_resistance[i];
+			}
+			data.have_pool = true;
 		}
-		else if(toon_id != 0) {
+		else if(data.toon_id != 0) {
 			std::ostringstream sql;
 			sql << "SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, "
 				   "edit_mana_regen, edit_move_regen, overedit_hp, overedit_mana, "
 				   "overedit_move, overedit_hp_regen, overedit_mana_regen, "
-				   "overedit_move_regen FROM character_stats WHERE toon_id="
-				<< toon_id << " LIMIT 1";
+				   "overedit_move_regen, edit_spellfail, overedit_spellfail "
+				   "FROM character_stats WHERE toon_id="
+				<< data.toon_id << " LIMIT 1";
 			if(mysql_query(h, sql.str().c_str()) == 0) {
 				MYSQL_RES* res = mysql_store_result(h);
 				if(res) {
@@ -2955,19 +3161,47 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 						auto as_short = [](const char* s) -> short {
 							return s ? static_cast<short>(atoi(s)) : 0;
 						};
-						pool.edit_hp = as_short(row[0]);
-						pool.edit_mana = as_short(row[1]);
-						pool.edit_move = as_short(row[2]);
-						pool.edit_hp_regen = as_short(row[3]);
-						pool.edit_mana_regen = as_short(row[4]);
-						pool.edit_move_regen = as_short(row[5]);
-						pool.overedit_hp = as_short(row[6]);
-						pool.overedit_mana = as_short(row[7]);
-						pool.overedit_move = as_short(row[8]);
-						pool.overedit_hp_regen = as_short(row[9]);
-						pool.overedit_mana_regen = as_short(row[10]);
-						pool.overedit_move_regen = as_short(row[11]);
-						have_pool = true;
+						data.pool.edit_hp = as_short(row[0]);
+						data.pool.edit_mana = as_short(row[1]);
+						data.pool.edit_move = as_short(row[2]);
+						data.pool.edit_hp_regen = as_short(row[3]);
+						data.pool.edit_mana_regen = as_short(row[4]);
+						data.pool.edit_move_regen = as_short(row[5]);
+						data.pool.overedit_hp = as_short(row[6]);
+						data.pool.overedit_mana = as_short(row[7]);
+						data.pool.overedit_move = as_short(row[8]);
+						data.pool.overedit_hp_regen = as_short(row[9]);
+						data.pool.overedit_mana_regen = as_short(row[10]);
+						data.pool.overedit_move_regen = as_short(row[11]);
+						data.edit_spellfail = as_short(row[12]);
+						data.overedit_spellfail = as_short(row[13]);
+						data.have_pool = true;
+					}
+					mysql_free_result(res);
+				}
+			}
+		}
+
+		if(!find_online_pc_ci(data.canon.c_str()) && data.toon_id != 0) {
+			std::ostringstream rsql;
+			rsql << "SELECT damage_type, edit_value, overedit_value "
+					"FROM character_resistance WHERE toon_id="
+				 << data.toon_id
+				 << " AND (edit_value <> 0 OR overedit_value <> 0)";
+			if(mysql_query(h, rsql.str().c_str()) == 0) {
+				if(MYSQL_RES* res = mysql_store_result(h)) {
+					while(MYSQL_ROW row = mysql_fetch_row(res)) {
+						const unsigned bit =
+							row[0] ? static_cast<unsigned>(strtoul(row[0], nullptr, 10)) : 0u;
+						const int slot = edit_pool_resist_slot(bit);
+						if(slot < 0) {
+							continue;
+						}
+						const auto idx = static_cast<std::size_t>(slot);
+						data.edit_resist[idx] =
+							row[1] ? static_cast<short>(atoi(row[1])) : 0;
+						data.overedit_resist[idx] =
+							row[2] ? static_cast<short>(atoi(row[2])) : 0;
 					}
 					mysql_free_result(res);
 				}
@@ -2980,8 +3214,8 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 			   "(oi.deleted = 0 OR oi.deleted IS NULL) "
 			   "AND (oi.source IS NULL OR oi.source <> '"
 			<< kObjInstSourceClanSymbol << "') AND (";
-		if(toon_id != 0) {
-			sql << "oi.owner_toon_id=" << toon_id << " OR ";
+		if(data.toon_id != 0) {
+			sql << "oi.owner_toon_id=" << data.toon_id << " OR ";
 		}
 		sql << "LOWER(oi.owner_name)=LOWER('" << esc << "'))";
 
@@ -3016,7 +3250,7 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 				mysql_free_result(res);
 			}
 		}
-		n_instances = static_cast<unsigned>(instances.size());
+		data.n_instances = static_cast<unsigned>(instances.size());
 
 		std::map<unsigned, AffectTotals> proto_cache;
 		std::map<unsigned long long, AffectTotals> create_cache;
@@ -3025,11 +3259,14 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 			if(!load_instance_affects(h, inst.id, edited)) {
 				continue;
 			}
+			data.spell_present |= affect_bits(edited, APPLY_SPELL);
+			data.aff2_present |= affect_bits(edited, APPLY_AFF2);
 			const bool use_create =
 				instance_uses_create_baseline(inst.source, inst.extra_flags2);
 			const AffectTotals& baseline = baseline_affects_for_instance(
 				inst.id, inst.base_vnum, use_create, create_cache, proto_cache);
-			add_edit_deltas(edited, baseline, numeric_totals, bit_added, bit_removed);
+			add_edit_deltas(edited, baseline, data.numeric_totals, data.bit_added,
+							data.bit_removed);
 
 			/* Delta combat = differenza sui canali effective, non slot-per-slot. */
 			const long long piece_hr =
@@ -3076,53 +3313,225 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 				}
 			}
 			if(any_w) {
-				piece_warn.push_back(short_label(inst.short_desc) + " (" + w.str() + ")");
+				data.piece_warn.push_back(short_label(inst.short_desc) + " (" + w.str() +
+										  ")");
 			}
 		}
 	}
 	catch(const odb::exception& e) {
-		mudlog(LOG_SYSERR, "object_instance_show_edit_totals: %s", e.what());
-		send_to_char("Errore lettura edit del personaggio.\n\r", ch);
-		return;
+		mudlog(LOG_SYSERR, "collect_edit_totals: %s", e.what());
+		return EditTotalsStatus::DbError;
 	}
 
-	if(!have_pool && n_instances == 0 && toon_id == 0) {
-		send_to_char("Nessun personaggio o edit trovato con quel nome.\n\r", ch);
+	if(!data.have_pool && data.n_instances == 0 && data.toon_id == 0) {
+		return EditTotalsStatus::NotFound;
+	}
+	return EditTotalsStatus::Ok;
+}
+
+void combat_totals_from_edits(const EditTotalsData& data, long long& tot_hr,
+							  long long& tot_dam, long long& tot_sp,
+							  long long& tot_dam_sp, long long& tot_sf,
+							  long long& tot_ac) {
+	tot_hr = map_num(data.numeric_totals, APPLY_HITROLL) +
+			 map_num(data.numeric_totals, APPLY_HITNDAM) +
+			 map_num(data.numeric_totals, APPLY_HITNSP);
+	tot_dam = map_num(data.numeric_totals, APPLY_DAMROLL) +
+			  map_num(data.numeric_totals, APPLY_HITNDAM);
+	tot_sp = map_num(data.numeric_totals, APPLY_SPELLPOWER) +
+			 map_num(data.numeric_totals, APPLY_HITNSP);
+	tot_dam_sp = tot_dam + tot_sp;
+	tot_sf = map_num(data.numeric_totals, APPLY_SPELLFAIL);
+	tot_ac = map_num(data.numeric_totals, APPLY_AC);
+}
+
+void append_stats_line(std::ostringstream& out, const EditTotalsData& data,
+					   bool italian) {
+	out << "$c0014Stats:$c0007";
+	const char** apply_names = italian ? apply_types_ita : apply_types;
+	bool any = false;
+	for(short st : {static_cast<short>(APPLY_STR), static_cast<short>(APPLY_DEX),
+					static_cast<short>(APPLY_CON), static_cast<short>(APPLY_INT),
+					static_cast<short>(APPLY_WIS), static_cast<short>(APPLY_CHR)}) {
+		const long long v = map_num(data.numeric_totals, st);
+		if(!v) {
+			continue;
+		}
+		const char* loc_name =
+			(st >= 0 && apply_names[st] && apply_names[st][0] != '\n') ?
+				apply_names[st] :
+				"loc";
+		out << " $c0014" << loc_name << "$c0007";
+		if(v > 0) {
+			out << '+';
+		}
+		out << v;
+		any = true;
+	}
+	if(!any) {
+		out << " $c0008-$c0007";
+	}
+	out << "$c0007\n\r";
+}
+
+/* Spell listino: APPLY_SPELL (kListinoSpellBits) + DANGER-SENSE su AFF2.
+ * Evita il trattino se c'e' solo danger-sense. */
+void append_listino_spells(std::ostringstream& out, unsigned long spl,
+						   unsigned long sp2, const char* color, bool italian) {
+	const bool has_ds = (sp2 & kListinoSpell2Bits) != 0;
+	const unsigned long shown = spl & kListinoSpellBits;
+	const char** bit_names = italian ? affected_bits_ita : affected_bits;
+	if(shown == 0 && !has_ds) {
+		out << "$c0008-$c0007";
 		return;
 	}
+	if(shown != 0) {
+		append_bit_names_filtered(out, shown, bit_names, kListinoSpellBits, color,
+								  italian);
+	}
+	if(has_ds) {
+		if(shown != 0) {
+			out << ' ';
+		}
+		const char* ds = italian ? "SENSO-PERICOLO" : "DANGER-SENSE";
+		if(color && *color) {
+			out << color << ds << "$c0007";
+		}
+		else {
+			out << ds;
+		}
+	}
+}
 
-	/* Cap combat: equivalent a somma (effective_cur - effective_base) per pezzo. */
-	const long long tot_hr = map_num(numeric_totals, APPLY_HITROLL) +
-							 map_num(numeric_totals, APPLY_HITNDAM) +
-							 map_num(numeric_totals, APPLY_HITNSP);
-	const long long tot_dam = map_num(numeric_totals, APPLY_DAMROLL) +
-							  map_num(numeric_totals, APPLY_HITNDAM);
-	const long long tot_sp = map_num(numeric_totals, APPLY_SPELLPOWER) +
-							 map_num(numeric_totals, APPLY_HITNSP);
-	const long long tot_dam_sp = tot_dam + tot_sp;
-	const long long tot_sf = map_num(numeric_totals, APPLY_SPELLFAIL);
-	const long long tot_ac = map_num(numeric_totals, APPLY_AC);
+void append_spell_edit_lines(std::ostringstream& out, const EditTotalsData& data,
+							 bool italian) {
+	const unsigned long spl_edit = map_bits(data.bit_added, APPLY_SPELL);
+	const unsigned long sp2_edit = map_bits(data.bit_added, APPLY_AFF2);
+	out << "$c0014Spell totali:$c0007 ";
+	append_listino_spells(out, data.spell_present, data.aff2_present, "$c0010",
+						  italian);
+	out << " | $c0014mancano:$c0007 ";
+	append_listino_spells(out, kListinoSpellBits & ~data.spell_present,
+						  kListinoSpell2Bits & ~data.aff2_present, "$c0009", italian);
+	out << "$c0007\n\r$c0014Spell da edit:$c0007 ";
+	append_listino_spells(out, spl_edit, sp2_edit, "$c0010", italian);
+	out << "$c0007\n\r";
+}
 
+/** Resistenze editpool: tutte le editabili (anche 0); Magiche su 2 righe.
+ *  Titoli gruppo sempre IT; nomi tipo da label/label_en (non immunity_names). */
+void append_resist_edit_groups(std::ostringstream& out, const EditTotalsData& data,
+							   std::string_view title, std::string_view group_indent,
+							   bool italian, bool short_en_phys = false) {
+	constexpr unsigned long kResistPhysical = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+	constexpr unsigned long kResistMagicDmg =
+		IMM_FIRE | IMM_COLD | IMM_ELEC | IMM_ENERGY | IMM_ACID | IMM_RADIANT |
+		IMM_PSYCHIC | IMM_THUNDER;
+	constexpr unsigned long kResistMagicStatus = IMM_POISON | IMM_DRAIN;
+	constexpr unsigned long kResistGrouped =
+		kResistPhysical | kResistMagicDmg | kResistMagicStatus;
+
+	struct Group {
+		const char* label;
+		unsigned long mask;
+		bool other;
+	};
+	const Group groups[] = {
+		{"Fisiche", kResistPhysical, false},
+		{"Magiche", kResistMagicDmg, false},
+		{"Status", kResistMagicStatus, false},
+		{"Altro", 0UL, true},
+	};
+
+	std::ostringstream body;
+	bool any_group = false;
+	for(const Group& g : groups) {
+		std::ostringstream line;
+		bool any = false;
+		for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+			if(!edit_pool_resist_editable(rt)) {
+				continue;
+			}
+			if(g.other) {
+				if((rt.bit & kResistGrouped) != 0u) {
+					continue;
+				}
+			}
+			else if((rt.bit & g.mask) == 0u) {
+				continue;
+			}
+			const int slot = edit_pool_resist_slot(rt.bit);
+			if(slot < 0) {
+				continue;
+			}
+			const auto idx = static_cast<std::size_t>(slot);
+			int edit = data.edit_resist[idx];
+			int over = data.overedit_resist[idx];
+			edit_pool_normalize_resist_edit_over(edit, over, rt.bit);
+			if(any) {
+				line << "  ";
+			}
+			any = true;
+			const int cap = edit_listino_cap_pc(std::string(rt.code).c_str());
+			const int ocap = edit_listino_over_cap(std::string(rt.code).c_str());
+			line << "$c0014"
+				 << edit_pool_resist_display_label(rt, italian, short_en_phys)
+				 << "$c0007 " << ratio_color(edit, cap) << edit << '/' << cap
+				 << "$c0007";
+			if(ocap > 0) {
+				/* Over listino: (over/over_cap), stesso schema del pezzo edit. */
+				line << " " << ratio_color(over, ocap) << '(' << over << '/' << ocap
+					 << ")$c0007";
+			}
+		}
+		if(!any) {
+			continue;
+		}
+		any_group = true;
+		body << group_indent << "$c0014" << g.label << ":$c0007 " << line.str()
+			 << "$c0007\n\r";
+	}
+	if(!any_group) {
+		return;
+	}
+	out << title << "\n\r" << body.str();
+}
+
+std::string format_edit_totals_staff(const EditTotalsData& data, bool italian,
+									 bool short_en_phys = false) {
+	long long tot_hr = 0;
+	long long tot_dam = 0;
+	long long tot_sp = 0;
+	long long tot_dam_sp = 0;
+	long long tot_sf = 0;
+	long long tot_ac = 0;
+	combat_totals_from_edits(data, tot_hr, tot_dam, tot_sp, tot_dam_sp, tot_sf, tot_ac);
+
+	const auto& pool = data.pool;
 	std::ostringstream out;
-	out << "Edit " << canon << " — pezzi " << n_instances << '/' << kListinoMaxPieces
-		<< "\n\r";
-	out << "Pool: ";
-	append_ratio(out, "HIT", pool.edit_hp, kEditPoolMaxHit);
+	out << "$c0015Edit " << data.canon << "$c0007 — $c0014pezzi$c0007 "
+		<< ratio_color(data.n_instances, kListinoMaxPieces) << data.n_instances
+		<< '/' << kListinoMaxPieces << "$c0007\n\r";
+	out << "$c0014Pool:$c0007 ";
+	append_ratio(out, italian ? "PUNTI-FERITA" : "HIT", pool.edit_hp, kEditPoolMaxHit);
 	out << ' ';
-	append_ratio(out, "MANA", pool.edit_mana, kEditPoolMaxMana);
+	append_ratio(out, italian ? "PUNTI-MAGIA" : "MANA", pool.edit_mana, kEditPoolMaxMana);
 	out << ' ';
-	append_ratio(out, "MOVE", pool.edit_move, kEditPoolMaxMove);
+	append_ratio(out, italian ? "MOV" : "MOVE", pool.edit_move, kEditPoolMaxMove);
 	out << " | ";
-	append_ratio(out, "HRgn", pool.edit_hp_regen, kEditPoolMaxHitRegen);
+	append_ratio(out, italian ? "RIG-PF" : "HRgn", pool.edit_hp_regen, kEditPoolMaxHitRegen);
 	out << ' ';
-	append_ratio(out, "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
+	append_ratio(out, italian ? "RIG-PM" : "MRgn", pool.edit_mana_regen, kEditPoolMaxManaRegen);
 	out << ' ';
-	append_ratio(out, "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	append_ratio(out, italian ? "RIG-MOV" : "VRgn", pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	out << ' ';
+	append_ratio(out, italian ? "FALL-MAGIA" : "SF", data.edit_spellfail,
+				 edit_listino_cap_pc("spellfail"));
 	out << "\n\r";
 	if(pool.overedit_hp || pool.overedit_mana || pool.overedit_move ||
-	   pool.overedit_hp_regen || pool.overedit_mana_regen ||
+	   pool.overedit_hp_regen || pool.overedit_mana_regen || data.overedit_spellfail ||
 	   pool.overedit_move_regen) {
-		out << "Over: ";
+		out << "$c0014Over:$c0007 ";
 		bool first = true;
 		auto ov = [&](const char* lab, short v) {
 			if(!v) {
@@ -3132,86 +3541,232 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 				out << ' ';
 			}
 			first = false;
-			out << lab << '+';
-			out << v;
+			out << "$c0009" << lab << '+' << v << "$c0007";
 		};
-		ov("HIT", pool.overedit_hp);
-		ov("MANA", pool.overedit_mana);
-		ov("MOVE", pool.overedit_move);
-		ov("HRgn", pool.overedit_hp_regen);
-		ov("MRgn", pool.overedit_mana_regen);
-		ov("VRgn", pool.overedit_move_regen);
-		out << "\n\r";
+		ov(italian ? "PUNTI-FERITA" : "HIT", pool.overedit_hp);
+		ov(italian ? "PUNTI-MAGIA" : "MANA", pool.overedit_mana);
+		ov(italian ? "MOV" : "MOVE", pool.overedit_move);
+		ov(italian ? "RIG-PF" : "HRgn", pool.overedit_hp_regen);
+		ov(italian ? "RIG-PM" : "MRgn", pool.overedit_mana_regen);
+		ov(italian ? "RIG-MOV" : "VRgn", pool.overedit_move_regen);
+		ov(italian ? "FALL-MAGIA" : "SF", data.overedit_spellfail);
+		out << "$c0007\n\r";
 	}
+	append_resist_edit_groups(out, data, "$c0014Resistenze PG:$c0007", "  ", italian,
+							  short_en_phys);
 
-	out << "Cap: ";
-	append_ratio(out, "DAM+SP", tot_dam_sp, kListinoMaxDamSp);
-	out << " (d" << tot_dam << "+sp" << tot_sp << ") ";
-	append_ratio(out, "HR", tot_hr, kListinoMaxHitroll);
-	out << " SF " << tot_sf << " AC " << tot_ac << "\n\r";
+	out << "$c0014Cap:$c0007 ";
+	append_ratio(out, italian ? "DANNO+PM" : "DAM+SP", tot_dam_sp, kListinoMaxDamSp);
+	out << " $c0008(d" << tot_dam << "+sp" << tot_sp << ")$c0007 ";
+	append_ratio(out, italian ? "TPC" : "HR", tot_hr, kListinoMaxHitroll);
+	out << " $c0014AC$c0007 " << tot_ac << "$c0007\n\r";
+	(void)tot_sf;
 
-	{
-		out << "Stats:";
-		bool any = false;
-		for(short st : {static_cast<short>(APPLY_STR), static_cast<short>(APPLY_DEX),
-						static_cast<short>(APPLY_CON), static_cast<short>(APPLY_INT),
-						static_cast<short>(APPLY_WIS), static_cast<short>(APPLY_CHR)}) {
-			const long long v = map_num(numeric_totals, st);
-			if(!v) {
-				continue;
-			}
-			out << ' ' << apply_loc_name(st);
-			if(v > 0) {
-				out << '+';
-			}
-			out << v;
-			any = true;
-		}
-		if(!any) {
-			out << " -";
-		}
-		out << "\n\r";
-	}
+	append_stats_line(out, data, italian);
+	append_spell_edit_lines(out, data, italian);
 
-	{
-		const unsigned long resi = map_bits(bit_added, APPLY_IMMUNE);
-		const unsigned long imm = map_bits(bit_added, APPLY_M_IMMUNE);
-		const unsigned long spl = map_bits(bit_added, APPLY_SPELL);
-		const unsigned long sp2 = map_bits(bit_added, APPLY_AFF2);
-		out << "Resi: ";
-		append_bit_names_filtered(out, resi, immunity_names, kListinoResiBits);
-		out << " | mancano: ";
-		append_bit_names_filtered(out, kListinoResiBits & ~resi, immunity_names,
-								  kListinoResiBits);
-		out << "\n\rImm: ";
-		append_bit_names_filtered(out, imm, immunity_names, kListinoImmuneBits);
-		out << " | Spell: ";
-		append_bit_names_filtered(out, spl, affected_bits, kListinoSpellBits);
-		if(sp2 & kListinoSpell2Bits) {
-			out << " DANGER-SENSE";
-		}
-		out << "\n\r";
-	}
-
-	(void)bit_removed;
-	if(!piece_warn.empty()) {
-		out << "Warn:";
+	(void)data.bit_removed;
+	if(!data.piece_warn.empty()) {
+		out << "$c0009Warn:$c0007";
 		const size_t max_show = 5;
-		for(size_t i = 0; i < piece_warn.size() && i < max_show; ++i) {
-			out << ' ' << piece_warn[i] << ';';
+		for(size_t i = 0; i < data.piece_warn.size() && i < max_show; ++i) {
+			const std::string& w = data.piece_warn[i];
+			const auto paren = w.find(" (");
+			out << ' ';
+			if(paren != std::string::npos) {
+				out << "$c0007" << w.substr(0, paren) << "$c0009" << w.substr(paren)
+					<< "$c0007;";
+			}
+			else {
+				out << "$c0007" << w << "$c0007;";
+			}
 		}
-		if(piece_warn.size() > max_show) {
-			out << " +" << (piece_warn.size() - max_show) << " altri";
+		if(data.piece_warn.size() > max_show) {
+			out << " $c0009+" << (data.piece_warn.size() - max_show) << " altri$c0007";
 		}
-		out << "\n\r";
+		out << "$c0007\n\r";
 	}
+	return out.str();
+}
 
+std::string format_edit_totals_player(const EditTotalsData& data, bool italian,
+									  bool short_en_phys = false) {
+	long long tot_hr = 0;
+	long long tot_dam = 0;
+	long long tot_sp = 0;
+	long long tot_dam_sp = 0;
+	long long tot_sf = 0;
+	long long tot_ac = 0;
+	combat_totals_from_edits(data, tot_hr, tot_dam, tot_sp, tot_dam_sp, tot_sf, tot_ac);
+	(void)tot_sf;
+	(void)tot_ac;
+
+	const auto& pool = data.pool;
+	auto lab4 = [](const char* lab) -> std::string {
+		std::string s(lab ? lab : "");
+		while(s.size() < 4) {
+			s.push_back(' ');
+		}
+		return s;
+	};
+	auto ratio7 = [](long long cur, long long maxv) -> std::string {
+		char buf[16];
+		std::snprintf(buf, sizeof(buf), "%3lld/%-3lld", cur, maxv);
+		return buf;
+	};
+	auto pool_cell = [&](std::ostringstream& o, const char* lab, long long cur,
+						 long long maxv) {
+		/* lab4 e ratio7 sul testo grezzo, colori intorno. */
+		o << "$c0014" << lab4(lab) << "$c0007 " << ratio_color(cur, maxv)
+		  << ratio7(cur, maxv) << "$c0007";
+	};
+
+	const char* lab_hit = italian ? "PUNTI-FERITA" : "HIT";
+	const char* lab_mana = italian ? "PUNTI-MAGIA" : "MANA";
+	const char* lab_move = italian ? "MOV" : "MOVE";
+	const char* lab_hrgn = italian ? "RIG-PF" : "HRgn";
+	const char* lab_mrgn = italian ? "RIG-PM" : "MRgn";
+	const char* lab_vrgn = italian ? "RIG-MOV" : "VRgn";
+	const char* lab_sf = italian ? "FALL-MAGIA" : "SF";
+	const char* lab_damsp = italian ? "DANNO+POTENZA-MAGICA" : "DAMROLL+SPELLPOWER";
+	const char* lab_hr = italian ? "TIRO-PER-COLPIRE" : "HITROLL";
+
+	std::ostringstream out;
+	out << "$c0015Hai editato sul personaggio:$c0007\n\r  ";
+	pool_cell(out, lab_hit, pool.edit_hp, kEditPoolMaxHit);
+	out << "   ";
+	pool_cell(out, lab_mana, pool.edit_mana, kEditPoolMaxMana);
+	out << "   ";
+	pool_cell(out, lab_move, pool.edit_move, kEditPoolMaxMove);
+	out << "\n\r  ";
+	pool_cell(out, lab_hrgn, pool.edit_hp_regen, kEditPoolMaxHitRegen);
+	out << "   ";
+	pool_cell(out, lab_mrgn, pool.edit_mana_regen, kEditPoolMaxManaRegen);
+	out << "   ";
+	pool_cell(out, lab_vrgn, pool.edit_move_regen, kEditPoolMaxMoveRegen);
+	out << "\n\r  ";
+	pool_cell(out, lab_sf, data.edit_spellfail, edit_listino_cap_pc("spellfail"));
+	if(data.overedit_spellfail > 0) {
+		out << "   $c0014Over " << lab_sf << "$c0007  $c0009+" << data.overedit_spellfail
+			<< "/"
+			<< edit_listino_over_cap("spellfail")
+			<< "$c0007";
+	}
+	out << "\n\r";
+	append_resist_edit_groups(out, data, "  $c0015Resistenze:$c0007", "    ", italian,
+							  short_en_phys);
+	out << "\n\r";
+
+	out << "$c0015Hai editato sull'equipaggiamento:$c0007\n\r";
+	out << "  $c0014Pezzi$c0007   " << ratio_color(data.n_instances, kListinoMaxPieces)
+		<< data.n_instances << '/' << kListinoMaxPieces << "$c0007";
+	if(data.n_clan_symbols > 0) {
+		out << " $c0008(+$c0007" << data.n_clan_symbols << "$c0008 simbolo"
+			<< (data.n_clan_symbols == 1 ? "" : "i") << ")$c0007";
+	}
+	out << "$c0007\n\r";
+	out << "  $c0014" << lab_damsp << "$c0007  "
+		<< ratio_color(tot_dam_sp, kListinoMaxDamSp) << tot_dam_sp << '/'
+		<< kListinoMaxDamSp << "$c0007  $c0008("
+		<< (italian ? "DANNO " : "DAM ") << tot_dam
+		<< (italian ? " + PM " : " + SP ") << tot_sp
+		<< ")$c0007\n\r";
+	out << "  $c0014" << lab_hr << "$c0007  " << ratio_color(tot_hr, kListinoMaxHitroll)
+		<< tot_hr << '/' << kListinoMaxHitroll << "$c0007\n\r\n\r";
+
+	append_stats_line(out, data, italian);
+	append_spell_edit_lines(out, data, italian);
+	return out.str();
+}
+
+void send_edit_totals_page(struct char_data* ch, const std::string& text) {
+	if(!ch) {
+		return;
+	}
 	if(ch->desc) {
-		page_string(ch->desc, out.str().c_str(), true);
+		page_string(ch->desc, text.c_str(), true);
 	}
 	else {
-		send_to_char(out.str().c_str(), ch);
+		send_to_char(text.c_str(), ch);
 	}
+}
+
+} // namespace
+
+void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
+	if(!ch) {
+		return;
+	}
+	if(!name || !*name) {
+		send_to_char("Uso: show edits <nome>\n\r", ch);
+		return;
+	}
+	if(isdigit(static_cast<unsigned char>(*name))) {
+		send_to_char("Uso: show edits <nome>  (non un numero; per la lista: show db)\n\r",
+					 ch);
+		return;
+	}
+
+	EditTotalsData data;
+	switch(collect_edit_totals(name, data)) {
+	case EditTotalsStatus::NoDb:
+		send_to_char("Nessuna connessione MySQL.\n\r", ch);
+		return;
+	case EditTotalsStatus::DbError:
+		send_to_char("Errore lettura edit del personaggio.\n\r", ch);
+		return;
+	case EditTotalsStatus::NotFound:
+		send_to_char("Nessun personaggio o edit trovato con quel nome.\n\r", ch);
+		return;
+	case EditTotalsStatus::Ok:
+		break;
+	}
+
+	send_edit_totals_page(
+		ch, format_edit_totals_staff(data, wants_italian_labels(ch),
+									 wants_short_en_phys_labels(ch)));
+}
+
+void object_instance_show_own_edits(struct char_data* ch) {
+	if(!ch) {
+		return;
+	}
+
+	struct char_data* pc = procarea_real_pc(ch);
+	if(!pc || !IS_PC(pc)) {
+		send_to_char("Solo i personaggi giocanti possono usare edits.\n\r", ch);
+		return;
+	}
+	const char* name = GET_NAME(pc);
+	if(!name || !*name) {
+		send_to_char("Nome personaggio non valido.\n\r", ch);
+		return;
+	}
+
+	EditTotalsData data;
+	switch(collect_edit_totals(name, data)) {
+	case EditTotalsStatus::NoDb:
+		send_to_char("Nessuna connessione MySQL.\n\r", ch);
+		return;
+	case EditTotalsStatus::DbError:
+		send_to_char("Errore lettura edit del personaggio.\n\r", ch);
+		return;
+	case EditTotalsStatus::NotFound:
+		/* PG online: mostra almeno il pool live anche senza righe DB. */
+		data.canon = name;
+		data.pool = pc->edit_pool;
+		data.have_pool = true;
+		break;
+	case EditTotalsStatus::Ok:
+		data.pool = pc->edit_pool;
+		data.have_pool = true;
+		break;
+	}
+	data.n_clan_symbols = count_held_clan_symbols(pc);
+
+	send_edit_totals_page(
+		ch, format_edit_totals_player(data, wants_italian_labels(ch),
+									  wants_short_en_phys_labels(ch)));
 }
 
 bool object_instance_owner_dam_sp_totals(const char* owner_name, ObjInstDamSpTotals& out) {
@@ -3584,6 +4139,223 @@ unsigned object_instance_broker_reconcile(const char* actor_name, bool notify_pl
 		}
 	}
 	return closed;
+}
+
+namespace {
+
+struct BrokerResistRefund {
+	unsigned long long done_ev = 0;
+	unsigned long long applied_ev = 0;
+	unsigned long long inst = 0;
+	std::string xfer_id;
+	std::string actor;
+	long payment = 0;
+	long location = 0;
+};
+
+void broker_refund_send(char_data* ch, const std::string& text) {
+	if(ch == nullptr) {
+		return;
+	}
+	if(ch->desc != nullptr) {
+		page_string(ch->desc, text.c_str(), 1);
+	} else {
+		send_to_char(text.c_str(), ch);
+	}
+}
+
+[[nodiscard]] std::string broker_refund_detail(const BrokerResistRefund& r, const char* by) {
+	std::ostringstream d;
+	d << "xfer_id=" << r.xfer_id << " toon=" << r.actor << " xp=" << r.payment
+	  << " location=" << r.location << " done_ev=" << r.done_ev
+	  << " applied_ev=" << r.applied_ev << " by=" << (by ? by : "system");
+	return d.str();
+}
+
+} // namespace
+
+void object_instance_broker_resist_refund(char_data* ch, bool apply) {
+	const char* mode = apply ? "apply" : "sim";
+	const char* by = (ch && GET_NAME(ch)) ? GET_NAME(ch) : "system";
+	DB* db = Sql::getMysql();
+	if(!db) {
+		broker_refund_send(ch, "broker_refund: MySQL non disponibile.\n\r");
+		return;
+	}
+	std::vector<BrokerResistRefund> todo;
+	int already = 0;
+	try {
+		with_odb_tx(db, [&]() {
+			using EvQ = odb::query<object_instance_event>;
+			std::unordered_set<std::string> refunded;
+			for(const auto& ev : db->query<object_instance_event>(EvQ::kind == "broker_refund")) {
+				if(!ev.note.null()) {
+					refunded.insert(ev.note.get());
+				}
+			}
+			std::unordered_map<std::string, unsigned long long> applied;
+			for(const auto& ev :
+				db->query<object_instance_event>(EvQ::kind == "broker_xfer_applied")) {
+				if(!ev.note.null()) {
+					applied[ev.note.get()] = ev.id;
+				}
+			}
+			std::unordered_set<std::string> seen;
+			for(const auto& ev :
+				db->query<object_instance_event>(EvQ::kind == "broker_xfer_done")) {
+				if(ev.note.null() || ev.note.get().empty() || ev.detail.null()) {
+					continue;
+				}
+				const std::string& detail = ev.detail.get();
+				BrokerResistRefund r;
+				if(!parse_detail_long(detail, "location", r.location) ||
+				   (r.location != APPLY_IMMUNE && r.location != APPLY_M_IMMUNE)) {
+					continue; /* solo resistenze (26/28); susc 27 escluso */
+				}
+				r.xfer_id = ev.note.get();
+				if(!seen.insert(r.xfer_id).second) {
+					continue;
+				}
+				if(refunded.count(r.xfer_id) != 0) {
+					++already;
+					continue;
+				}
+				(void)parse_detail_long(detail, "payment_xp", r.payment);
+				(void)parse_detail_token(detail, "actor", r.actor);
+				r.done_ev = ev.id;
+				r.inst = ev.instance_id;
+				const auto ap = applied.find(r.xfer_id);
+				r.applied_ev = ap != applied.end() ? ap->second : 0;
+				todo.push_back(std::move(r));
+			}
+			return true;
+		});
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "broker_resist_refund scan: %s", e.what());
+		broker_refund_send(ch, "broker_refund: errore DB in lettura (vedi log).\n\r");
+		return;
+	}
+
+	std::map<std::string, std::pair<int, long long>> per_actor;
+	long long total = 0;
+	std::ostringstream rep;
+	rep << "$c0014broker_refund " << mode << "$c0007: " << todo.size()
+		<< " trasferimenti di resistenze da rimborsare, " << already
+		<< " gia' rimborsati.\n\r";
+	for(const auto& r : todo) {
+		auto& pa = per_actor[r.actor.empty() ? std::string("?") : r.actor];
+		++pa.first;
+		pa.second += r.payment;
+		total += r.payment;
+		mudlog(LOG_CHECK, "broker_resist_refund %s: xfer=%s actor=%s xp=%ld location=%ld inst=%llu",
+			   mode, r.xfer_id.c_str(), r.actor.c_str(), r.payment, r.location, r.inst);
+	}
+	for(const auto& [name, pa] : per_actor) {
+		rep << "  $c0015" << name << "$c0007: " << pa.first << " trasferimenti, "
+			<< pa.second << " xp\n\r";
+	}
+	rep << "Totale: " << total << " xp.\n\r";
+	if(!apply) {
+		rep << "Per applicare: configure editpool broker_refund apply\n\r";
+		broker_refund_send(ch, rep.str());
+		return;
+	}
+
+	int done = 0;
+	int failed = 0;
+	for(const auto& r : todo) {
+		if(r.actor.empty() || r.payment <= 0) {
+			++failed;
+			mudlog(LOG_SYSERR, "broker_resist_refund: skip xfer=%s (actor/payment missing)",
+				   r.xfer_id.c_str());
+			continue;
+		}
+		const std::string detail = broker_refund_detail(r, by);
+		char_data* online = nullptr;
+		for(char_data* c = character_list; c; c = c->next) {
+			if(!IS_NPC(c) && GET_NAME(c) && str_cmp(GET_NAME(c), r.actor.c_str()) == 0) {
+				online = c;
+				break;
+			}
+		}
+		for(descriptor_data* d = descriptor_list; d && online == nullptr; d = d->next) {
+			/* polato: il PG vero e' desc->original */
+			if(d->original && GET_NAME(d->original) &&
+			   str_cmp(GET_NAME(d->original), r.actor.c_str()) == 0) {
+				online = d->original;
+			}
+		}
+		if(online != nullptr) {
+			/* Online: XP in memoria + save, poi evento; se l'evento fallisce si torna indietro. */
+			const long long cur = static_cast<long long>(GET_EXP(online));
+			GET_EXP(online) = static_cast<int>(
+				std::min(cur + static_cast<long long>(r.payment), static_cast<long long>(MAX_XP)));
+			if(!broker_persist_online_xp(online, r.actor)) {
+				GET_EXP(online) = static_cast<int>(cur);
+				++failed;
+				continue;
+			}
+			bool ok = false;
+			try {
+				ok = with_odb_tx(db, [&]() {
+					append_instance_event_tx(db, r.inst, ch, "broker_refund", r.xfer_id.c_str(),
+											 detail.c_str(), "broker_refund");
+					return true;
+				});
+			}
+			catch(const odb::exception& e) {
+				mudlog(LOG_SYSERR, "broker_resist_refund event %s: %s", r.xfer_id.c_str(), e.what());
+			}
+			if(!ok) {
+				GET_EXP(online) = static_cast<int>(cur);
+				(void)broker_persist_online_xp(online, r.actor);
+				++failed;
+				continue;
+			}
+			std::ostringstream msg;
+			msg << "$c0011[rimborso]$c0007 Ti sono stati rimborsati " << r.payment
+				<< " XP di un trasferimento di resistenze fatto dal gioielliere.\n\r";
+			send_to_char(msg.str().c_str(), online);
+		} else {
+			try {
+				odb::transaction t(db->begin());
+				t.tracer(logTracer);
+				const unsigned long long tid = lookup_toon_id_tx(db, r.actor);
+				if(tid == 0) {
+					mudlog(LOG_SYSERR, "broker_resist_refund: no toon for %s", r.actor.c_str());
+					++failed;
+					continue;
+				}
+				character_stats stats {};
+				db->load<character_stats>(tid, stats);
+				const long long next =
+					std::min(static_cast<long long>(stats.exp) + static_cast<long long>(r.payment),
+							 static_cast<long long>(MAX_XP));
+				stats.exp = static_cast<int>(next);
+				db->update(stats);
+				append_instance_event_tx(db, r.inst, ch, "broker_refund", r.xfer_id.c_str(),
+										 detail.c_str(), "broker_refund");
+				t.commit();
+				body_digest_invalidate(r.actor);
+			}
+			catch(const odb::exception& e) {
+				mudlog(LOG_SYSERR, "broker_resist_refund offline %s xfer=%s: %s", r.actor.c_str(),
+					   r.xfer_id.c_str(), e.what());
+				++failed;
+				continue;
+			}
+		}
+		++done;
+		mudlog(LOG_PLAYERS, "broker_resist_refund: refunded %ld xp to %s (%s) xfer=%s by %s",
+			   r.payment, r.actor.c_str(), online ? "online" : "offline", r.xfer_id.c_str(), by);
+	}
+	rep << "$c0010Applicato$c0007: " << done << " rimborsi scritti";
+	if(failed > 0) {
+		rep << ", $c0009" << failed << " falliti$c0007 (vedi log; rilancia apply per riprovare)";
+	}
+	rep << ".\n\r";
+	broker_refund_send(ch, rep.str());
 }
 
 long object_instance_sum_broker_delta(unsigned long long instance_id, int location) {
@@ -4527,6 +5299,8 @@ void object_instance_boot_migrate() {
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
 #include "autoenums.hpp"
 #include "comm.hpp"
 #include "db.hpp"
@@ -4701,9 +5475,145 @@ std::string object_instance_strip_ed_tokens(const char* keywords) {
 	return out;
 }
 
+namespace {
+
+[[nodiscard]] std::string edit_desc_strip_colors(const std::string& s) {
+	std::string out;
+	out.reserve(s.size());
+	for(std::size_t i = 0; i < s.size();) {
+		if(s[i] == '$') {
+			std::size_t digits = 0;
+			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
+				digits = i + 2;
+			}
+			else if(i + 2 < s.size() && s[i + 1] == '$' &&
+					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
+				digits = i + 3;
+			}
+			if(digits != 0 && digits + 3 < s.size() &&
+			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
+			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
+				i = digits + 4;
+				continue;
+			}
+		}
+		out.push_back(s[i]);
+		++i;
+	}
+	return out;
+}
+
+[[nodiscard]] std::vector<std::string> edit_desc_words(std::string_view plain) {
+	std::vector<std::string> words;
+	std::string cur;
+	for(const char c : plain) {
+		const unsigned char uc = static_cast<unsigned char>(c);
+		if(std::isalpha(uc) || c == '\'') {
+			cur.push_back(static_cast<char>(std::tolower(uc)));
+		}
+		else if(!cur.empty()) {
+			words.push_back(cur);
+			cur.clear();
+		}
+	}
+	if(!cur.empty()) {
+		words.push_back(cur);
+	}
+	return words;
+}
+
+[[nodiscard]] bool edit_desc_states_place(std::string_view plain) {
+	static constexpr std::string_view kSingle[] = {
+		"qui", "qua", "li'", "la'", "giace", "giacciono", "riposa", "riposano",
+	};
+	static constexpr std::string_view kPrefix[] = {
+		"abbandonat", "smarrit", "dimenticat",
+	};
+	static constexpr std::string_view kPairs[][2] = {
+		{"per", "terra"}, {"a", "terra"}, {"sul", "pavimento"},
+		{"sul", "terreno"}, {"al", "suolo"},
+	};
+	const auto words = edit_desc_words(plain);
+	for(std::size_t i = 0; i < words.size(); ++i) {
+		const std::string_view w = words[i];
+		for(const auto cue : kSingle) {
+			if(w == cue) {
+				return true;
+			}
+		}
+		for(const auto pre : kPrefix) {
+			if(w.size() > pre.size() && w.compare(0, pre.size(), pre) == 0) {
+				return true;
+			}
+		}
+		if(i + 1 < words.size()) {
+			for(const auto& pair : kPairs) {
+				if(w == pair[0] && words[i + 1] == pair[1]) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+void edit_desc_capitalize_first_visible(std::string& text) {
+	std::size_t i = 0;
+	while(i < text.size()) {
+		if(text[i] == '$') {
+			std::size_t j = i + 1;
+			if(j < text.size() && text[j] == '$') {
+				++j;
+			}
+			if(j < text.size() && (text[j] == 'c' || text[j] == 'C') &&
+			   j + 5 <= text.size()) {
+				i = j + 5;
+				continue;
+			}
+		}
+		const unsigned char uc = static_cast<unsigned char>(text[i]);
+		if(std::isalpha(uc)) {
+			text[i] = static_cast<char>(std::toupper(uc));
+			return;
+		}
+		if(!std::isspace(uc)) {
+			return;
+		}
+		++i;
+	}
+}
+
+} // namespace
+
+std::string object_edit_finalize_description(const std::string& body,
+											 std::string_view plain) {
+	std::string out = body;
+	edit_desc_capitalize_first_visible(out);
+	std::string plain_buf;
+	if(plain.empty()) {
+		plain_buf = edit_desc_strip_colors(body);
+		plain = plain_buf;
+	}
+	while(!plain.empty() &&
+		  std::isspace(static_cast<unsigned char>(plain.back()))) {
+		plain.remove_suffix(1);
+	}
+	if(!plain.empty() &&
+	   (plain.back() == '.' || plain.back() == '!' || plain.back() == '?')) {
+		return out;
+	}
+	if(edit_desc_states_place(plain)) {
+		return out + ".";
+	}
+	return out + kObjEditGroundSuffix;
+}
+
 } // namespace Alarmud
 
 #if !USE_MYSQL
+#include "comm.hpp"
 #include "db.hpp"
 #include "structs.hpp"
 
@@ -4715,6 +5625,19 @@ obj_data* object_instance_load_stored(int item_number, unsigned long long instan
 		return read_object(item_number, VIRTUAL);
 	}
 	return nullptr;
+}
+
+void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
+	(void)name;
+	if(ch) {
+		send_to_char("MySQL non abilitato.\n\r", ch);
+	}
+}
+
+void object_instance_show_own_edits(struct char_data* ch) {
+	if(ch) {
+		send_to_char("MySQL non abilitato.\n\r", ch);
+	}
 }
 
 } // namespace Alarmud

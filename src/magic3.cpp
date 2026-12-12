@@ -260,7 +260,7 @@ void spell_chain_lightn(byte level, struct char_data* ch,
 	bool area_skipped = false; /* Blocco minimo: intoccabili saltati, il ciclo continua */
 	for(t = real_roomp(ch->in_room)->people; t; t=next) {
 		next = t->next_in_room;
-		if(area_target_untouchable(ch, t)) {
+		if(area_spell_untouchable(ch, t)) {
 			area_skipped = true;
 			continue;
 		}
@@ -489,8 +489,12 @@ void spell_holyword(byte level, struct char_data* ch,
 	bool area_skipped = false; /* Blocco minimo: intoccabili saltati, il ciclo continua */
 	for(t = real_roomp(ch->in_room)->people; t; t=next) {
 		next = t->next_in_room;
-		if(area_target_untouchable(ch, t)) {
+		if(area_spell_untouchable(ch, t)) {
 			area_skipped = true;
+			continue;
+		}
+		/* Non colpire se stessi ne' il gruppo (come cono di freddo / tempesta). */
+		if(t == ch || in_group(ch, t)) {
 			continue;
 		}
 		if(!IS_IMMORTAL(t) && !IS_AFFECTED(t, AFF_SILENCE)) {
@@ -734,7 +738,8 @@ void spell_feeblemind(byte level, struct char_data* ch,
 					victim->skills[i].flags = 0;
 					if(i > 0 && spells[i - 1] != nullptr && *spells[i - 1] != '\n') {
 						const std::string msg =
-							"Dimentichi $c0011" + std::string(spells[i - 1]) +
+							"Dimentichi $c0011" +
+							spell_display_name(i, wants_italian_labels(victim)) +
 							"$c0007!\n\r";
 						send_to_char(msg.c_str(), victim);
 					}
@@ -916,7 +921,7 @@ void spell_elemental_blade_make(byte level, struct char_data* ch,
 		tmp_obj->affected[0].location = APPLY_WEAPON_SPELL;
 		tmp_obj->affected[0].modifier = SPELL_FLAMESTRIKE;
 		break;
-	/* dal liv 17 al 33 aggiungi frost alle possibilità */
+	/* dal liv 17 al 33 aggiungi frost alle possibilita' */
 	case 1:
 		tmp_obj->name = strdup("lama ghiaccio");
 		tmp_obj->short_description = strdup("una lama di $c0014ghiaccio$c0007");
@@ -924,7 +929,7 @@ void spell_elemental_blade_make(byte level, struct char_data* ch,
 		tmp_obj->affected[0].location = APPLY_WEAPON_SPELL;
 		tmp_obj->affected[0].modifier = SPELL_CHILL_TOUCH;
 		break;
-	/* dal liv 34 al 50 aggiungi thunder alle possibilità */
+	/* dal liv 34 al 50 aggiungi thunder alle possibilita' */
 	case 2:
 		tmp_obj->name = strdup("lama fascio fulmini");
 		tmp_obj->short_description = strdup("un fascio di $c0012fulmini$c0007");
@@ -932,7 +937,7 @@ void spell_elemental_blade_make(byte level, struct char_data* ch,
 		tmp_obj->affected[0].location = APPLY_WEAPON_SPELL;
 		tmp_obj->affected[0].modifier = SPELL_LIGHTNING_BOLT;
 		break;
-	/* al liv 51 aggiungi earth alle possibilità */
+	/* al liv 51 aggiungi earth alle possibilita' */
 	case 3:
 		tmp_obj->name = strdup("lama pietra");
 		tmp_obj->short_description = strdup("una lama di $c0003pietra$c0007");
@@ -2138,7 +2143,7 @@ void spell_snare(byte level, struct char_data* ch,
 		act("Alcune $c0003radici$c0007 e $c0010liane$c0007 vengono fuori dal $c0003terreno$c0007 e si arrotolano "
 			"intorno ai tuoi piedi!", FALSE, victim, 0,0, TO_CHAR);
 		act("Alcune $c0003radici$c0007 e $c0010liane$c0007 vengono fuori dal $c0003terreno$c0007 e si arrotolano "
-			"intorno ai piedi di $n!", FALSE, victim, 0,0, TO_CHAR);
+			"intorno ai piedi di $n!", FALSE, victim, 0,0, TO_ROOM);
 		GET_MOVE(victim)=0;
 	}
 	else {
@@ -2171,7 +2176,7 @@ void spell_entangle(byte level, struct char_data* ch,
 		act("Alcune $c0003radici$c0007 e $c0010liane$c0007 vengono fuori dal $c0003terreno$c0007 e ti avvolgono.",
 			FALSE, victim, 0,0, TO_CHAR);
 		act("Alcune $c0003radici$c0007 e $c0010liane$c0007 vengono fuori dal $c0003terreno$c0007 e avvolgono $n.",
-			FALSE, victim, 0,0, TO_CHAR);
+			FALSE, victim, 0,0, TO_ROOM);
 
 		af.type      = SPELL_ENTANGLE;
 		af.duration  = 1;
@@ -2279,7 +2284,7 @@ void spell_gust_of_wind(byte level, struct char_data* ch,
 	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
 			tmp_victim = temp) {
 		temp = tmp_victim->next_in_room;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
@@ -2522,7 +2527,7 @@ void spell_sunray(byte level, struct char_data* ch,
 	bool area_skipped = false; /* Blocco minimo: intoccabili saltati, il ciclo continua */
 	for(t= real_roomp(ch->in_room)->people; t; t=n) {
 		n = t->next_in_room;
-		if(area_target_untouchable(ch, t)) {
+		if(area_spell_untouchable(ch, t)) {
 			area_skipped = true;
 			continue;
 		}
@@ -2669,7 +2674,7 @@ void spell_firestorm(byte level, struct char_data* ch,
 	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
 			tmp_victim = temp) {
 		temp = tmp_victim->next_in_room;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}

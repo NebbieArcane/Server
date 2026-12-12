@@ -3527,6 +3527,30 @@
 			"WARNINGS_MODE_OFF": {
 				"value": 65536,
 				"comment": "show the amount of each increased achievement"
+			},
+			"COMBAT_COMPACT": {
+				"value": 131072,
+				"comment": "LEGACY combattimento compatto: convertito in combat_view al caricamento"
+			},
+			"COMBAT_NO_WEAPON_SPELL": {
+				"value": 262144,
+				"comment": "LEGACY nasconde inc. arma: convertito in combat_view al caricamento"
+			},
+			"COMBAT_NO_MISS": {
+				"value": 524288,
+				"comment": "LEGACY nasconde mancati: convertito in combat_view al caricamento"
+			},
+			"ACCEPT_DISPEL": {
+				"value": 1048576,
+				"comment": "allows other players to dispel magic on you below the PK threshold"
+			},
+			"SHOW_ATTR_NEW": {
+				"value": 2097152,
+				"comment": "prince: attribute shows numeric bonuses/resistances (immortals always)"
+			},
+			"SHOW_LABELS_IT": {
+				"value": 4194304,
+				"comment": "display labels (resistances, item types, edits) in Italian; default English"
 			}
 		},
 		"e_sys_flags": {
@@ -3645,6 +3669,18 @@
 			"IMM_PLUS4": {
 				"value": 131072,
 				"comment": ""
+			},
+			"IMM_RADIANT": {
+				"value": 262144,
+				"comment": "sacred/light damage (D&D radiant)"
+			},
+			"IMM_PSYCHIC": {
+				"value": 524288,
+				"comment": "mental/psionic damage"
+			},
+			"IMM_THUNDER": {
+				"value": 1048576,
+				"comment": "sonic/shockwave damage"
 			}
 		},
 		"e_hate_type": {

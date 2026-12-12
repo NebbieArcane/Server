@@ -86,10 +86,13 @@ extern const char *item_types[];
 extern const char *item_types_ita[];
 
 extern const char *wear_bits[];
+extern const char *wear_bits_ita[];
 
 extern const char *extra_bits[];
+extern const char *extra_bits_ita[];
 
 extern const char *extra_bits2[];
+extern const char *extra_bits2_ita[];
 
 extern const char *room_bits[];
 
@@ -100,14 +103,34 @@ extern const char *sector_types[];
 extern const char *equipment_types[];
 
 extern const char *affected_bits[];
+extern const char *affected_bits_ita[];
 
 extern const char *affected_bits2[];
+extern const char *affected_bits2_ita[];
 
 extern const char *special_user_flags[];
 
 extern const char *immunity_names[];
+extern const char *immunity_names_ita[];
+
+/** Conta le voci di immunity_names (terminatore "\\n"). */
+[[nodiscard]] inline int immunity_flag_count() noexcept {
+	int n = 0;
+	while(immunity_names[n] != nullptr && *immunity_names[n] != '\n') {
+		++n;
+	}
+	return n;
+}
+
+[[nodiscard]] inline unsigned immunity_bit_at(int index) noexcept {
+	if(index < 0 || index >= 32) {
+		return 0U;
+	}
+	return 1U << index;
+}
 
 extern const char *apply_types[];
+extern const char *apply_types_ita[];
 
 extern const char *pc_class_types[];
 

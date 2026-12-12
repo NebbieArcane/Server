@@ -266,7 +266,7 @@ void mind_clairvoyance(byte level, struct char_data* ch,
 /* single person attack skill */
 void mind_disintegrate(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
-	spell_disintegrate(level,ch,victim,obj);
+	disintegrate_core(level, ch, victim, obj, SKILL_DISINTEGRATE);
 }
 
 /***************************************************************************
@@ -295,7 +295,7 @@ void mind_telekinesis(byte level, struct char_data* ch,struct char_data* victim,
 		act("$n prova a spostarti con la mente, senza effetto.", TRUE, ch, 0,
 			victim, TO_VICT);
 		act("$n prova a spostare $N con la mente, senza effetto.", TRUE, ch, 0,
-			victim, TO_ROOM);
+			victim, TO_NOTVICT);
 		return;
 	}
 
@@ -310,7 +310,7 @@ void mind_telekinesis(byte level, struct char_data* ch,struct char_data* victim,
 			act("$n prova a spostarti, ma la tua mente resiste!", TRUE, ch, 0,
 				victim, TO_VICT);
 			act("$n prova a spostare $N senza successo!", TRUE, ch, 0, victim,
-				TO_ROOM);
+				TO_NOTVICT);
 			hit(victim, ch, TYPE_UNDEFINED);
 		}
 		else {
@@ -320,7 +320,7 @@ void mind_telekinesis(byte level, struct char_data* ch,struct char_data* victim,
 			act("$n ti alza con la forza della sua mente e ti sposta lontano!",
 				TRUE, ch, 0, victim, TO_VICT);
 			act("$n alza $N con la forza della sua mente e l$B sposta lontano!",
-				TRUE, ch, 0, victim, TO_ROOM);
+				TRUE, ch, 0, victim, TO_NOTVICT);
 			do_move(victim, "\0", dir_num);
 		}
 	} /* end was not fighting */
@@ -333,7 +333,7 @@ void mind_telekinesis(byte level, struct char_data* ch,struct char_data* victim,
 			act("$n fallisce nello spostarti con la forza della sua mente!", TRUE,
 				ch, 0, victim, TO_VICT);
 			act("$n cerca inutilmente di spostare $N con la forza della sua mente",
-				TRUE, ch, 0, victim, TO_ROOM);
+				TRUE, ch, 0, victim, TO_NOTVICT);
 			/* do nothing */
 		}
 		else {
@@ -343,7 +343,7 @@ void mind_telekinesis(byte level, struct char_data* ch,struct char_data* victim,
 			act("$n ti alza e ti sbatte a terra con il solo pensiero!", TRUE, ch,
 				0, victim, TO_VICT);
 			act("$n sbatte $N a terra con il solo pensiero!", TRUE, ch, 0, victim,
-				TO_ROOM);
+				TO_NOTVICT);
 
 			phase_boss_try_set_pos(victim, POSITION_SITTING);
 			if(!victim->specials.fighting) {

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <boost/lexical_cast.hpp>
 /***************************  Local    include ************************************/
 #include "achievements.hpp"
@@ -21,6 +22,9 @@ bool char_is_live(const char_data* ch);
 /** Azzera quest_ref su ch e, se l'altro punta ancora a ch, anche sul partner. */
 void unlink_quest_refs(char_data* ch);
 int LoadZoneFile(FILE* fl, int zon);
+/** Primi interi (al massimo max_count) di un testo separati da spazi, come
+ *  sscanf(" %d %d ..."): si ferma al primo campo che non e' un intero. */
+[[nodiscard]] std::vector<int> parse_leading_ints(std::string_view text, std::size_t max_count);
 FILE* OpenZoneFile(struct char_data* c, int zone);
 int SaveZoneFile(FILE* fp, int start_room, int end_room) ;
 void mail_to_god(struct char_data* ch, const char* god, const char* message);
@@ -43,6 +47,9 @@ char* replace(char* s, char vecchio, char nuovo);
 int anti_barbarian_stuff(struct obj_data* obj_object);
 int apply_soundproof(struct char_data* ch);
 int CanFightEachOther(struct char_data* ch, struct char_data* ch2);
+/** Se ch e' un PG polimorfato con originale raggiungibile, restituisce
+ *  desc->original; altrimenti ch (PG, mob reali, poly senza originale). */
+[[nodiscard]] struct char_data* real_pc(struct char_data* ch);
 int CAN_SEE_OBJ(struct char_data* ch, struct obj_data* obj);
 int CAN_SEE(struct char_data* s, struct char_data* o);
 int CanSeeTrap(int num, struct char_data* ch);
@@ -191,6 +198,22 @@ void MonkMove(struct char_data* ch);
 void* Mymalloc(long size);
 void RecurseRoom(long lInRoom, int iLevel, int iMaxLevel, unsigned char* achVisitedRooms);
 void RemAllAffects(struct char_data* ch);
+
+/** set labels it: etichette display in italiano (default inglese). */
+[[nodiscard]] bool wants_italian_labels(const struct char_data* ch);
+/** Eccezione account (labels EN): BLUNT/PIERCE/SLASH al posto di BLUDGEONING/... */
+[[nodiscard]] bool wants_short_en_phys_labels(const struct char_data* ch);
+/** Puntatori alle tabelle Circle (compatibili con sprinttype/sprintbit). */
+[[nodiscard]] const char** immunity_names_for(const struct char_data* ch);
+[[nodiscard]] const char** item_types_for(const struct char_data* ch);
+[[nodiscard]] const char** wear_bits_for(const struct char_data* ch);
+[[nodiscard]] const char** extra_bits_for(const struct char_data* ch);
+[[nodiscard]] const char** extra_bits2_for(const struct char_data* ch);
+[[nodiscard]] const char** apply_types_for(const struct char_data* ch);
+[[nodiscard]] const char** affected_bits_for(const struct char_data* ch);
+[[nodiscard]] const char** affected_bits2_for(const struct char_data* ch);
+[[nodiscard]] const char** spells_for(const struct char_data* ch);
+
 void RestoreChar(struct char_data* ch);
 void RiverPulseStuff(unsigned long pulse);
 void RoomLoad(struct char_data* ch, int start, int end);
@@ -212,28 +235,35 @@ bool HasActiveDetectEvil(struct char_data* ch);
 bool HasActiveProtEvil(struct char_data* ch);
 bool HasActiveSanctuary(struct char_data* ch);
 void SyncInnateAffects(struct char_data* ch);
-/** OR only: immune/M_immune/susc da razza (tabella, no side-effect). */
+/** Alias di SyncImmunities (rebuild completo resistance[] + ponte bit). */
 void ApplyRaceImmunities(char_data* ch);
-/** OR only: immune/M_immune da classe (tabella monk/druid). */
 void ApplyClassImmunities(char_data* ch);
 void ApplyInnateImmunities(char_data* ch);
-/** Salva immune/M_immune/susc correnti in base_* (dopo load/create NPC). */
+/** Salva immune/M_immune/susc in base_* e riempie base_resistance (load/create NPC). */
 void CaptureImmunityBase(char_data* ch);
 /**
- * NPC @race: toglie da base_* tutti i bit di immunita' di razza (tabella).
+ * NPC @race: toglie da base_* / base_resistance i bit di immunita' di razza.
  * SyncImmunities riapplica la razza corrente. No-op su PC/poly.
  */
 void StripRaceImmunityBase(char_data* ch, int race);
+/** Medit: imposta base_resistance[index] (-100..+100), aggiorna base_* bit e Sync. */
+void SetMobBaseResistance(char_data* ch, int resist_index, short value);
 /** OR su ch dei soli APPLY_IMMUNE/M_IMMUNE/SUSC di obj (eq non indossato, es. golem). */
 void OrObjectImmunities(char_data* ch, const obj_data* obj);
 /**
- * Ricostruisce immune/M_immune/susc:
- * PC (e poly): tabelle innate + eq + affect;
- * NPC: base_* + ApplyInnateImmunities + eq + affect.
- * Evita che REMOVE_BIT su una fonte cancelli innate/proto o altri item.
- * Futuro: stesso hook per clamp resistenze -100..+100 sui PG.
+ * Ricostruisce resistance[] (-100..+100) poi il ponte bit immune/M_immune/susc.
+ * Somma strati + clamp (cap PG/mob). PreProcDam usa GetEffectiveResistance.
+ * L'editpool potra' sommare sopra in seguito.
  */
 void SyncImmunities(char_data* ch);
+/** Valore effettivo -100..+100 per un bit IMM_* (0 se bit non potenza di 2). */
+[[nodiscard]] int GetEffectiveResistance(const char_data* ch, unsigned imm_bit) noexcept;
+/**
+ * Soglia armi magiche da resistance[]: -1 nessuno; 0 = nonmag; 1..4 = +N.
+ * Conta solo immune vera (>=100). Resist (+50) sulle plus non conta.
+ * Il livello piu' alto basta (immune +3 implica blocco fino a +3).
+ */
+[[nodiscard]] int GetWeaponImmunityLevel(const char_data* ch) noexcept;
 /**
  * Soft clamp allineamento per classi che perdevano la classe uscendo dalla fascia:
  * paladino >= 350, ranger >= -350, druido in [-600, 600] (intersezione se multi).
@@ -265,7 +295,9 @@ int SpellpowerOffensiveBonus(struct char_data* ch);
 /** Come Offensive ma piu' debole (d5/d3/d2): spell ad area. */
 int SpellpowerAoeBonus(struct char_data* ch);
 int SpellpowerDispelLevelBonus(struct char_data* ch);
-int SpellpowerDispelPctBonus(struct char_data* ch);
+/** Seconda chance %; richiede vittima per soft/diff e high_level. */
+int SpellpowerDispelPctBonus(struct char_data* ch, struct char_data* victim);
+/** auto_dispel: fasce mono (un tiro/cast) oppure soglia livello per gli altri. */
 bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool auto_dispel);
 bool AttackUsesSpellpower(int attacktype);
 /** True per spell che colpiscono la stanza / multi-target (bonus AOE). */
@@ -296,10 +328,12 @@ const char* RandomWord() ;
 /** Numero con i punti delle migliaia per i giocatori (40781250 -> "40.781.250"). */
 [[nodiscard]] std::string format_thousands(long long value);
 /**
- * Importo scritto dal giocatore: prima parola di s (spazi iniziali saltati),
- * solo cifre, con o senza punti delle migliaia ("40781250" o "40.781.250";
- * dopo il primo gruppo da 1-3 cifre, gruppi da 3). Niente segno.
+ * Importo: prima parola di s (spazi iniziali saltati), cifre con o senza
+ * punti delle migliaia ("40781250" o "40.781.250"; dopo il primo gruppo
+ * da 1-3 cifre, gruppi da 3). Suffisso opzionale k/K (=×1000) o m/M
+ * (=×1.000.000), es. "300k", "2m", "1.500k". Segno meno opzionale ("-1").
  * nullopt se malformato o oltre long long.
+ * Usato dai set di configure e dagli importi giocatore.
  */
 [[nodiscard]] std::optional<long long> parse_amount(std::string_view s);
 /** Come parse_amount ma nullopt anche se non sta in un int (oro, bet, ...). */

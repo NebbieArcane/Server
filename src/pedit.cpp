@@ -24,9 +24,12 @@
 /***************************  Local    include ************************************/
 #include "pedit.hpp"
 #include "act.wizard.hpp"
+#include "act.info.hpp"
 #include "comm.hpp"
 #include "db.hpp"
 #include "edit_pool.hpp"
+#include "edit_listino.hpp"
+#include "service_balance.hpp"
 #include "handler.hpp"
 #include "interpreter.hpp"
 #include "magic.hpp"
@@ -366,8 +369,10 @@ MOBSPECIAL_FUNC(EditMaster) {
 					send_to_char(scom, ch);
 					for(temp = 0; temp < MAX_OBJ_AFFECT; temp++)
 						if(obj->affected[temp].location == APPLY_WEAPON_SPELL) {
-							sprintf(scom, "$c0015Magia:$c0007 %s \n\r",
-									spells[obj->affected[temp].modifier - 1]);
+							const std::string sn = spell_display_name(
+								obj->affected[temp].modifier,
+								wants_italian_labels(ch));
+							sprintf(scom, "$c0015Magia:$c0007 %s \n\r", sn.c_str());
 							send_to_char(scom, ch);
 						}
 
@@ -378,19 +383,19 @@ MOBSPECIAL_FUNC(EditMaster) {
 							char buf2[256];
 
 							if(obj->affected[temp].location == APPLY_SPELL) {
-								sprintbit(obj->affected[temp].modifier, affected_bits, buf2);
+								sprintbit(obj->affected[temp].modifier, affected_bits_for(ch), buf2);
 								sprintf(scom, "$c0015Magia:$c0007 %.80s da %.80s \n\r",
-										apply_types[obj->affected[temp].location], buf2);
+										apply_types_for(ch)[obj->affected[temp].location], buf2);
 							}
 							else if(obj->affected[temp].location == APPLY_IMMUNE
 									|| obj->affected[temp].location == APPLY_M_IMMUNE) {
-								sprintbit(obj->affected[temp].modifier, immunity_names, buf2);
+								sprintbit(obj->affected[temp].modifier, immunity_names_for(ch), buf2);
 								sprintf(scom, "Protezione tipo: $c0015%.80s$c0007 %.80s \n\r",
-										apply_types[obj->affected[temp].location], buf2);
+										apply_types_for(ch)[obj->affected[temp].location], buf2);
 							}
 							else
 								sprintf(scom, "Applica a $c0015%s$c0007 %d \n\r",
-										apply_types[obj->affected[temp].location],
+										apply_types_for(ch)[obj->affected[temp].location],
 										obj->affected[temp].modifier);
 							send_to_char(scom, ch);
 						}
@@ -423,6 +428,12 @@ MOBSPECIAL_FUNC(EditMaster) {
 				return (TRUE);
 			}
 
+			if(edit_pool_resist_blocked_on_eq(comandi[iCom].azione)) {
+				act("$N ti dice 'Le resistenze non si editano piu' "
+					"sull'equipaggiamento: sono sul personaggio (editpool).'",
+					FALSE, ch, 0, editman, TO_CHAR);
+				return (TRUE);
+			}
 			if(edit_pool_location_blocked_on_eq(comandi[iCom].azione)) {
 				act("$N ti dice 'hp, mana, move e i relativi regain non si "
 					"editano piu' sull'equipaggiamento: sono sul personaggio "
@@ -539,11 +550,28 @@ MOBSPECIAL_FUNC(EditMaster) {
 								return (TRUE);
 							}
 						}
-						act("$N si mette al lavoro.", FALSE,
-							ch, 0, editman, TO_CHAR);
+						const int saved_loc = obj->affected[temp].location;
+						const int saved_mod = obj->affected[temp].modifier;
 						obj->affected[temp].location = comandi[iCom].azione;
-						/*			obj->affected[temp].modifier = (atol(parmstr) * comandi[iCom].add); */
-						obj->affected[temp].modifier = atol(parmstr) ;
+						{
+							std::string err;
+							if(!edit_listino_accept_obj_mod(
+								   obj, temp, static_cast<int>(atol(parmstr)), err)) {
+								obj->affected[temp].location = saved_loc;
+								obj->affected[temp].modifier = saved_mod;
+								act("$N ti dice 'Spiacente, non posso proprio.'",
+									FALSE, ch, 0, editman, TO_CHAR);
+								send_to_char(err.c_str(), ch);
+								return true;
+							}
+							act("$N si mette al lavoro.", FALSE,
+								ch, 0, editman, TO_CHAR);
+							/*			obj->affected[temp].modifier = (atol(parmstr) * comandi[iCom].add); */
+							obj->affected[temp].modifier = atol(parmstr) ;
+							if(!err.empty()) {
+								send_to_char(err.c_str(), ch);
+							}
+						}
 						tot_costoxp +=static_cast<int>(calc_costoxp(iCom, atoi(parmstr)));
 						tot_costopq +=static_cast<int>(calc_costopq(iCom, atoi(parmstr)));
 						mudlog(LOG_PLAYERS,"%s modifica %s %s su %s e paga %d xp o %d pq", GET_NAME(ch),comandi[iCom].com,parmstr,obj->name,static_cast<int>(calc_costoxp(iCom,atoi(parmstr))),
@@ -574,10 +602,6 @@ MOBSPECIAL_FUNC(EditMaster) {
 #define PAY_EXP     2
 #define PAY_GOLD    4
 
-#define PRICE_RUNE  1
-#define PRICE_EXP   2000000
-#define PRICE_GOLD  300000
-
 MOBSPECIAL_FUNC(RentEditor)
 {
 	char obj_name[80], vict_name[80], spec_buf[256], buf[MAX_STRING_LENGTH];
@@ -588,6 +612,7 @@ MOBSPECIAL_FUNC(RentEditor)
 	bool rune = FALSE, exp = FALSE, gold = FALSE;
 	bool editNO = FALSE;
 	long vnum;
+	const DerentBalanceConfig& price = derent_balance_config();
 
 	if(!AWAKE(ch))
 	{
@@ -624,22 +649,22 @@ MOBSPECIAL_FUNC(RentEditor)
 
 		if(IS_SET(tipo, PAY_RUNE))
 		{
-			msg += std::to_string(PRICE_RUNE);
+			msg += std::to_string(price.rune);
 			msg += " run";
-			msg += (PRICE_RUNE == 1 ? "a" : "e");
+			msg += (price.rune == 1 ? "a" : "e");
 		}
 
 		if(IS_SET(tipo, PAY_EXP))
 		{
 			msg += (IS_SET(tipo, PAY_RUNE) ? (IS_SET(tipo, PAY_GOLD) ? ", " : " e ") : (IS_SET(tipo, PAY_GOLD) ? "" : ""));
-			msg += std::to_string(PRICE_EXP);
+			msg += std::to_string(price.exp);
 			msg += " punti esperienza";
 		}
 
 		if(IS_SET(tipo, PAY_GOLD))
 		{
 			msg += (IS_SET(tipo, PAY_RUNE) ? (IS_SET(tipo, PAY_EXP) ? " e " : " e ") : (IS_SET(tipo, PAY_EXP) ? " e " : " "));
-			msg += std::to_string(PRICE_GOLD);
+			msg += std::to_string(price.gold);
 			msg += " monete d'oro";
 		}
 
@@ -716,7 +741,7 @@ MOBSPECIAL_FUNC(RentEditor)
 				editNO = TRUE;
 			}
 
-			if(GET_RUNEDEI(ch) < PRICE_RUNE)
+			if(GET_RUNEDEI(ch) < price.rune)
 			{
 				act("$N ti dice 'Ci lavorerei volentieri, ma tu non puoi permetterti nessuna modifica!'", FALSE, ch, NULL, derent, TO_CHAR);
 				editNO = TRUE;
@@ -745,7 +770,7 @@ MOBSPECIAL_FUNC(RentEditor)
 
 		if(IS_SET(tipo, PAY_GOLD))
 		{
-			if(GET_GOLD(ch) < PRICE_GOLD)
+			if(GET_GOLD(ch) < price.gold)
 			{
 				if(!editNO)
 				{
@@ -827,6 +852,11 @@ MOBSPECIAL_FUNC(RentEditor)
 					fclose(f);
 					f = nullptr;
 					saved = true;
+					InvalidateWeaponProtoDiceCache(iVNum);
+					if(obj->char_vnum > 0 &&
+							static_cast<int>(obj->char_vnum) != iVNum) {
+						InvalidateWeaponProtoDiceCache(static_cast<int>(obj->char_vnum));
+					}
 				}
 
 				if(saved) {
@@ -834,26 +864,26 @@ MOBSPECIAL_FUNC(RentEditor)
 
 					if(rune) {
 						cost_msg += " ";
-						cost_msg += std::to_string(PRICE_RUNE);
+						cost_msg += std::to_string(price.rune);
 						cost_msg += " run";
-						cost_msg += (PRICE_RUNE == 1 ? "a" : "e");
-						GET_RUNEDEI(ch) -= PRICE_RUNE;
+						cost_msg += (price.rune == 1 ? "a" : "e");
+						GET_RUNEDEI(ch) -= price.rune;
 					}
 					if(exp) {
 						cost_msg +=
 							(rune == TRUE ? (gold == TRUE ? ", " : " e ")
 										  : (gold == TRUE ? " " : ""));
-						cost_msg += std::to_string(PRICE_EXP);
+						cost_msg += std::to_string(price.exp);
 						cost_msg += " punti esperienza";
-						GET_EXP(ch) -= PRICE_EXP;
+						GET_EXP(ch) -= price.exp;
 					}
 					if(gold) {
 						cost_msg += " ";
 						cost_msg += (rune == TRUE ? (exp == TRUE ? "e " : "e ")
 												  : (exp == TRUE ? "e " : ""));
-						cost_msg += std::to_string(PRICE_GOLD);
+						cost_msg += std::to_string(price.gold);
 						cost_msg += " monete d'oro";
-						GET_GOLD(ch) -= PRICE_GOLD;
+						GET_GOLD(ch) -= static_cast<int>(price.gold);
 					}
 					cost_msg += " ho abbassato il costo d'affitto di 1000 monete d'oro.'";
 					act(cost_msg.c_str(), FALSE, ch, NULL, derent, TO_CHAR);

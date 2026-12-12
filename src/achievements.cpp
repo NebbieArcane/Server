@@ -1536,12 +1536,12 @@ void RewardAll(struct char_data* ch, int achievement_type, int achievement_class
     {
         if(IS_PRINCE(ch) && i == 2)
         {
-            // se il toon è Prince e il reward sono gli oggetti lo ignoro
+            // se il toon e' Prince e il reward sono gli oggetti lo ignoro
             i++;
         }
         else if(!IS_PRINCE(ch) && i == 1)
         {
-            // se il toon non è Prince e il reward sono rune lo ignoro
+            // se il toon non e' Prince e il reward sono rune lo ignoro
             i++;
         }
         percent = number(1, 100);

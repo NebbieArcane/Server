@@ -8,6 +8,9 @@
 #include <cctype>
 #include <cstdlib>
 #include <ctime>
+#include <charconv>
+#include <string>
+#include <string_view>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -228,9 +231,15 @@ MOBSPECIAL_FUNC(BossKill) {
 	return FALSE;
 }
 
-MOBSPECIAL_FUNC(LibroEroi) {
-	char par2[256], runa[256], buf[128], mail[]=STAFF_EMAIL;
-	struct obj_data* obj;
+/** Comando mail delle rune (stesso testo del vecchio sprintf). */
+std::string FormatRuneMail(const char* name, const char* subject, int rune_spent) {
+	return std::string("echo \"PC: ") + (name != nullptr ? name : "") +
+		   " RUNE SPESE: " + std::to_string(rune_spent) +
+		   "\"| mail -s \"" + subject + "\" " + STAFF_EMAIL;
+}
+
+OBJSPECIAL_FUNC(LibroEroi) {
+	struct obj_data* item;
 	int i,number,num2,xp,gold, max,xpcum,k,trueGain;
 	short chrace;
 
@@ -240,358 +249,376 @@ MOBSPECIAL_FUNC(LibroEroi) {
 	num2=0;
 
 	if(type == EVENT_COMMAND && cmd == CMD_SAY) {
-		const auto [runaStr, par2Str] = chop_argument(arg, sizeof(runa) - 1, sizeof(par2) - 1);
-		std::strncpy(runa, runaStr.c_str(), sizeof(runa) - 1);
-		runa[sizeof(runa) - 1] = '\0';
-		std::strncpy(par2, par2Str.c_str(), sizeof(par2) - 1);
-		par2[sizeof(par2) - 1] = '\0';
-		if(isdigit(static_cast<unsigned char>(par2[0]))) {
-			num2=atoi(par2);
+		const auto [runa, par2] = chop_argument(arg, 255, 255);
+		if(!par2.empty() && std::isdigit(static_cast<unsigned char>(par2[0]))) {
+			int parsed = 0;
+			const char* const first = par2.data();
+			const auto [ptr, ec] = std::from_chars(first, first + par2.size(), parsed);
+			if(ec == std::errc() && ptr != first) {
+				num2 = parsed;
+			}
 		}
 
+		/* globo anti-magia: le rune degli incantesimi si spengono, niente effetto e rune non spese */
+		static constexpr std::string_view kRuneMagiche[] = {
+			"ael", "zir", "sidamishida", "elu", "tide", "fuel", "beio", "aelgud", "gudorizir",
+			"gudorishaff", "gudorilakra", "gudorielei", "iaeelia", "elia", "elei", "itel"
+		};
+		if(anti_magic_shields(ch, ch)) {
+			const std::string_view runa_sv = runa;
+			for(const std::string_view rm : kRuneMagiche) {
+				if(rm == runa_sv) {
+					act("Le rune si spengono contro il tuo globo $c0012anti-magia$c0007.",
+						FALSE, ch, 0, 0, TO_CHAR);
+					act("$n declama le rune, ma si spengono contro il suo globo $c0012anti-magia$c0007.",
+						FALSE, ch, 0, 0, TO_ROOM);
+					return true;
+				}
+			}
+		}
 
 		STRSWITCH
-		CHECK("ael",runa)
+		CHECK("ael",runa.c_str())
 		if(GET_RUNEDEI(ch)>=4) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> SANCTUARY");
 			act("Reciti solennemente la parole del Potere \"AEL\".\r\nLe rune che la compongono si illuminano mentre cominciano a bruciare\r\nsulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("Una colonna di luce ti colpisce! Senti un piacevole calore pervadere il tuo corpo!\r\nLentamente la colonna di luce si dissolve, sbiadendo fino a lasciarti un aura bianchissima\r\nattorno al corpo: sai di essere sotto la protezione della luce degli dei!\r\n",
-				false,mob,0,ch,TO_VICT);
+				false,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"AEL\". La sua carne sembra bruciare,\r\nmentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("$N viene avvolt$b da una colonna di luce accecante. Mentre la luce sbiadisce\r\n e riesci a rimettere a fuoco la stanza, vedi che $N e' circondat$b da una intensa aura bianca.\r\n",FALSE,ch,0,ch,
 				TO_ROOM);
 			spell_sanctuary(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 4;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 4\"| mail -s \"ESECUZIONE RUNE --> Sanctuary\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Sanctuary", 4);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
-			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
+			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 			return true;
 		}
-		CHECK("inen",runa)
+		CHECK("inen",runa.c_str())
 		if(GET_RUNEDEI(ch)>=4) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> IDENTIFY");
 			act("Reciti solennemente la parole del Potere \"INEN\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono\r\nfino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"INEN\". La sua carne sembra bruciare,\r\nmentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			for(i=0; i<3; i++) {
 				number = real_object(32992);
-				obj = read_object(number, REAL);
-				obj_to_room(obj,ch->in_room);
+				item = read_object(number, REAL);
+				obj_to_room(item,ch->in_room);
 			}
-			act("Una esplosione di luce invade la stanza, quando si disperde\r\n vedi che per terra sono comparsi tre strani oggetti simili all'occhio di un drago...\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Una esplosione di luce invade la stanza, quando si disperde\r\n vedi che per terra sono comparsi tre strani oggetti simili all'occhio di un drago...\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("Una esplosione di luce invade la stanza, quando si disperde\r\n vedi che per terra sono comparsi tre strani oggetti simili all'occhio di un drago...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Il Sacerdote parla: \"Usa l'Occhio del Drago per conoscere le virtu' di un oggetto!\"\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Il Sacerdote parla: \"Usa l'Occhio del Drago per conoscere le virtu' di un oggetto!\"\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("Il Sacerdote parla: \"Usa l'Occhio del Drago per conoscere le virtu' di un oggetto!\"\r\n",FALSE,ch,0,ch,TO_ROOM);
 			GET_RUNEDEI(ch) -= 4;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 4\"| mail -s \"ESECUZIONE RUNE --> Identify\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Identify", 4);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("ghia",runa)
+		CHECK("ghia",runa.c_str())
 		if(GET_RUNEDEI(ch)>=1) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> CREATE FOOD");
 			act("Reciti solennemente la parole del Potere \"GHIA\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"GHIA\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			for(i=0; i<5; i++) {
 				number = real_object(32991);
-				obj = read_object(number, REAL);
-				obj_to_room(obj,ch->in_room);
+				item = read_object(number, REAL);
+				obj_to_room(item,ch->in_room);
 			}
-			act("Una esplosione di luce invade la stanza, quando si disperde vedi che per terra\r\nsono comparse cinque coppe colme di un liquido denso e profumato...\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Una esplosione di luce invade la stanza, quando si disperde vedi che per terra\r\nsono comparse cinque coppe colme di un liquido denso e profumato...\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("Una esplosione di luce invade la stanza, quando si disperde vedi che per terra\r\nsono comparse cinque coppe colme di un liquido denso e profumato...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Il Sacerdote parla: \"Quando sarai affamato, potrei nutrirti col nettare degli dei\r\ncontenuto nelle coppe!\"\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Il Sacerdote parla: \"Quando sarai affamato, potrei nutrirti col nettare degli dei\r\ncontenuto nelle coppe!\"\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("Il Sacerdote parla: \"Quando sarai affamato, potrei nutrirti col nettare degli dei\r\ncontenuto nelle coppe!\"\r\n",FALSE,ch,0,ch,TO_ROOM);
 			GET_RUNEDEI(ch) -= 1;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 1\"| mail -s \"ESECUZIONE RUNE --> Create Food\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Create Food", 1);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("zir",runa)
+		CHECK("zir",runa.c_str())
 		if(GET_RUNEDEI(ch)>=20) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> FIRESHIELD");
 			act("Reciti solennemente la parole del Potere \"ZIR\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"ZIR\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Cominci a bruciare come una torcia, ma i lembi di fuoco che ti circondano non ti provocano\r\nalcun dolore, anzi, ti danno un gran senso di protezione!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Cominci a bruciare come una torcia, ma i lembi di fuoco che ti circondano non ti provocano\r\nalcun dolore, anzi, ti danno un gran senso di protezione!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N viene avvolt$b da possenti fiamme, ma sembra essere in grado di controllarle!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_fireshield(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 20;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 20\"| mail -s \"ESECUZIONE RUNE --> FireShield\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> FireShield", 20);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("sidamishida",runa)
+		CHECK("sidamishida",runa.c_str())
 		if(GET_RUNEDEI(ch)>=8) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> TREETRAVEL");
 			act("Reciti solennemente la parole del Potere \"SIDAMISHIDA\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"SIDAMISHIDA\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Ti senti in completa comunione con la natura: ora sai di poter viaggiare utilizzando\r\nle sacre vie dei druidi!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Ti senti in completa comunione con la natura: ora sai di poter viaggiare utilizzando\r\nle sacre vie dei druidi!\r\n",FALSE,ch,0,ch,TO_VICT);
 			spell_tree_travel(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 8;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 8\"| mail -s \"ESECUZIONE RUNE --> TreeTravel\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> TreeTravel", 8);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("elu",runa)
+		CHECK("elu",runa.c_str())
 		if(GET_RUNEDEI(ch)>=4) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> WATER BREATH");
 			act("Reciti solennemente la parole del Potere \"ELU\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"ELU\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Per un attimo ti senti strozzare...\n\r...ti manca il fiato...\r\n...pensi di morire...\r\n ma ad un tratto tutto passa e senti di poter respirare ovunque!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Per un attimo ti senti strozzare...\n\r...ti manca il fiato...\r\n...pensi di morire...\r\n ma ad un tratto tutto passa e senti di poter respirare ovunque!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N Strabuzza gli occhi e si tienen la gola: SEMBRA SOFFOCARE!! Ad un tratto inspira profondamente e tutto sembra passato..\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_water_breath(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 4;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 4\"| mail -s \"ESECUZIONE RUNE --> Water Breath\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Water Breath", 4);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("tide",runa)
+		CHECK("tide",runa.c_str())
 		if(GET_RUNEDEI(ch)>=4) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> STRENGTH");
 			act("Reciti solennemente la parole del Potere \"TIDE\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"TIDE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Ti senti pieno di vigore. I tuoi muscoli si gonfiano e tutto quello che porti ti sembra piu' leggero!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Ti senti pieno di vigore. I tuoi muscoli si gonfiano e tutto quello che porti ti sembra piu' leggero!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N si erge in tutta la sua potenza ed i suoi muscoli si gonfiano!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_strength(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 4;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 4\"| mail -s \"ESECUZIONE RUNE --> Strength\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Strength", 4);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("fuel",runa)
+		CHECK("fuel",runa.c_str())
 		if(GET_RUNEDEI(ch)>=4) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> MINOR TRACK");
 			act("Reciti solennemente la parole del Potere \"FUEL\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"FUEL\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Senti una voce: \"Concentrati sulla tua preda e questa non ti potra' sfuggire!\"\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Senti una voce: \"Concentrati sulla tua preda e questa non ti potra' sfuggire!\"\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("Gli occhi di $N sono attraversati da un lampo di luce!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_track(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 4;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 4\"| mail -s \"ESECUZIONE RUNE --> Minor Track\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Minor Track", 4);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("beio",runa)
+		CHECK("beio",runa.c_str())
 		if(GET_RUNEDEI(ch)>=6) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> MAJOR TRACK");
 			act("Reciti solennemente la parole del Potere \"BEIO\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"BEIO\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Senti una voce: \"Concentrati sulla tua preda e questa non ti potra' sfuggire!\"\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Senti una voce: \"Concentrati sulla tua preda e questa non ti potra' sfuggire!\"\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("Gli occhi di $N sono attraversati da un lampo di luce!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_track(52,ch,ch,NULL);
 			GET_RUNEDEI(ch) -= 6;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 6\"| mail -s \"ESECUZIONE RUNE --> Major Track\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Major Track", 6);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("aelgud",runa)
+		CHECK("aelgud",runa.c_str())
 		if(GET_RUNEDEI(ch)>=3) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> PROT DRAG BREATH");
 			act("Reciti solennemente la parole del Potere \"AELGUD\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"AELGUD\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Senti la tua pelle bruciare, stirarsi fino all'inverosimile...\r\nUna visione ti attraversa la mente: un possente drago ti soffia addosso tutta la sua rabbia,\r\nma tu non vacilli e passi indenne!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N ha uno sguardo vacuo, perso nel vuoto. Ma subito si scuote e sembra tornre in se...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_prot_dragon_breath(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 3;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 3\"| mail -s \"ESECUZIONE RUNE --> Prot Dragon Breath\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Prot Dragon Breath", 3);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("gudorizir",runa)
+		CHECK("gudorizir",runa.c_str())
 		if(GET_RUNEDEI(ch)>=2) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> PROT FIRE");
 			act("Reciti solennemente la parole del Potere \"GUDORIZIR\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"GUDORIZIR\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Senti la tua pelle bruciare, stirarsi fino all'inverosimile...\r\nUna visione ti attraversa la mente: vieni colpito in pieno da una enorme palla infuocata,\r\nma tu non vacilli e passi indenne!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N ha uno sguardo vacuo, perso nel vuoto. Ma subito si scuote e sembra tornre in se...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_prot_fire(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 2;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 2\"| mail -s \"ESECUZIONE RUNE --> Prot Fire\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Prot Fire", 2);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("gudorishaff",runa)
+		CHECK("gudorishaff",runa.c_str())
 		if(GET_RUNEDEI(ch)>=2) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> PROT ELECTRICITY");
 			act("Reciti solennemente la parole del Potere \"GUDORISHAFF\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"GUDORISHAFF\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Senti la tua pelle bruciare, stirarsi fino all'inverosimile...\r\nUna visione ti attraversa la mente: un fulmine esplode nel cielo sereno e ti colpisce in pieno,\r\nma tu non vacilli e passi indenne!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N ha uno sguardo vacuo, perso nel vuoto. Ma subito si scuote e sembra tornre in se...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_prot_elec(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 2;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 2\"| mail -s \"ESECUZIONE RUNE --> pROT eLECTRICITY\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> pROT eLECTRICITY", 2);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("gudorilakra",runa)
+		CHECK("gudorilakra",runa.c_str())
 		if(GET_RUNEDEI(ch)>=2) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> PROT COLD");
 			act("Reciti solennemente la parole del Potere \"GUDORILAKRA\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"GUDORILAKRA\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Senti la tua pelle bruciare, stirarsi fino all'inverosimile...\r\nUna visione ti attraversa la mente: un vento gelido si alza distruggendo\r\ntutto quello che colpisce con lame di ghiaccio e sei nel centro di questa bufera, ma tu non vacilli e passi indenne!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N ha uno sguardo vacuo, perso nel vuoto. Ma subito si scuote e sembra tornre in se...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_prot_cold(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 2;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 2\"| mail -s \"ESECUZIONE RUNE --> Prot Cold\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Prot Cold", 2);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("gudorielei",runa)
+		CHECK("gudorielei",runa.c_str())
 		if(GET_RUNEDEI(ch)>=2) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> PROT ENERGY");
 			act("Reciti solennemente la parole del Potere \"GUDORIELEI\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"GUDORIELEI\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Senti la tua pelle bruciare, stirarsi fino all'inverosimile...\r\nUna visione ti attraversa la mente: una strana nube attraversata da fulmini multicolore avanza verso di te distruggendo tutto quello che incontra fino ad inglobarti al suo interno, ma tu non vacilli e passi indenne!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N ha uno sguardo vacuo, perso nel vuoto. Ma subito si scuote e sembra tornre in se...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_prot_energy(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 2;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 2\"| mail -s \"ESECUZIONE RUNE --> Prot Energy\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Prot Energy", 2);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("iaeelia",runa)
+		CHECK("iaeelia",runa.c_str())
 		if(GET_RUNEDEI(ch)>=10) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> TS");
 			act("Reciti solennemente la parole del Potere \"IAEELIA\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"IAEELIA\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Un dolore lancinante ti attraversa la testa ed hai come l'impressione che i tuoi occhi stiano per esplodere...\r\nMa tutto passa presto e sai che ora nulla sara' celato alla tua Vista!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N trema scosso da brividi... ad un tratto tutto passa ed i suoi occhi brillano di una strana luce azzurrina!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_true_seeing(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 10;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 10\"| mail -s \"ESECUZIONE RUNE --> TS\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> TS", 10);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("elia",runa)
+		CHECK("elia",runa.c_str())
 		if(GET_RUNEDEI(ch)>=8) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> DETECT INVI");
 			act("Reciti solennemente la parole del Potere \"ELIA\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"ELIA\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Un dolore lancinante ti attraversa la testa ed hai come l'impressione che i tuoi occhi stiano per esplodere...\r\nMa tutto passa presto e sai che ora la magia non potra' piu' nascodere qualcuno o qualcosa alla tua Vista!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N trema scosso da brividi... ad un tratto tutto passa ed i suoi occhi brillano di una strana luce porpora!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_detect_invisibility(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 8;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 8\"| mail -s \"ESECUZIONE RUNE --> TreeTravel\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> TreeTravel", 8);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("ene",runa)
+		CHECK("ene",runa.c_str())
 		if(GET_RUNEDEI(ch)>=num2) {
 
 			if(num2<=0||!num2) {
@@ -632,24 +659,24 @@ MOBSPECIAL_FUNC(LibroEroi) {
 					max=(MAX_XP-GET_EXP(ch))/(GetMaxLevel(ch)*10000);
 					if(max>0) {
 						act("Reciti solennemente la parole del Potere \"ENE\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-							FALSE,mob,0,ch,TO_VICT);
-						act("Il sacerdote ti dice \"Capisco il tuo desiderio di sapere, ma per volere degli ho considerato solo una parte delle Rune che volevi consacrare agli Dei!\"\r\n",FALSE,mob,0,ch,TO_VICT);
-						act("$N declama con voce imponente la parola \"ENE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+							FALSE,ch,0,ch,TO_VICT);
+						act("Il sacerdote ti dice \"Capisco il tuo desiderio di sapere, ma per volere degli ho considerato solo una parte delle Rune che volevi consacrare agli Dei!\"\r\n",FALSE,ch,0,ch,TO_VICT);
+						act("$N declama con voce imponente la parola \"ENE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 						act("Strane immagini vorticano davanti ai tuoi occhi... Stai rivivendo le epiche gesta di Eroi di antico passato!\r\nQuando la tua visione termina, e' come se TU abbia vissuto in prima persona quelle avventure!\r\n",
-							FALSE,mob,0,ch,TO_VICT);
-						act("$N trema scosso da brividi, in preda ad una strana trance mistica, ma in un lungo istante tutto cio' passa...\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+							FALSE,ch,0,ch,TO_VICT);
+						act("$N trema scosso da brividi, in preda ad una strana trance mistica, ma in un lungo istante tutto cio' passa...\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 						xp=max*(GetMaxLevel(ch))*10000;
 						GET_RUNEDEI(ch) -= max;
 						gain_exp(ch, xp);
 						mudlog(LOG_PLAYERS, "GAIN PARZIALE PRINCIPI Rune spese (num2)=%d, spendibili=%d, guadagna %d xp",num2,max,xp);
 						mudlog(LOG_PLAYERS, "esecuzione rune --> assegno %d PX a %s",xp,GET_NAME(ch));
-						sprintf(buf,"echo \"PC: %s RUNE SPESE: %d\"| mail -s \"ESECUZIONE RUNE --> Conv XP\" %s", GET_NAME(ch),max,mail);
-						system(buf);
+						const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Conv XP", max);
+						system(mailcmd.c_str());
 						return true;
 					}
 					else {
-						act("Non puoi apprendere cosi tanto!!\r\n",FALSE,mob,0,ch,TO_VICT);
-						act("$N declama le rune, ma non accade nulla!\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+						act("Non puoi apprendere cosi tanto!!\r\n",FALSE,ch,0,ch,TO_VICT);
+						act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 						mudlog(LOG_PLAYERS, "esecuzione rune --> %s non pu� convertire rune ulteriormente (overflow principi)",GET_NAME(ch));
 						return true;
 					}
@@ -657,16 +684,16 @@ MOBSPECIAL_FUNC(LibroEroi) {
 				}
 				GET_RUNEDEI(ch) -= num2;
 				act("Reciti solennemente la parole del Potere \"ENE\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-					FALSE,mob,0,ch,TO_VICT);
-				act("$N declama con voce imponente la parola \"ENE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+					FALSE,ch,0,ch,TO_VICT);
+				act("$N declama con voce imponente la parola \"ENE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 				act("Strane immagini vorticano davanti ai tuoi occhi... Stai rivivendo le epiche gesta di Eroi di antico passato!\r\nQuando la tua visione termina, e' come se TU abbia vissuto in prima persona quelle avventure!\r\n",
-					FALSE,mob,0,ch,TO_VICT);
-				act("$N trema scosso da brividi, in preda ad una strana trance mistica, ma in un lungo istante tutto cio' passa...\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+					FALSE,ch,0,ch,TO_VICT);
+				act("$N trema scosso da brividi, in preda ad una strana trance mistica, ma in un lungo istante tutto cio' passa...\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 				gain_exp(ch, xp);
 				mudlog(LOG_PLAYERS, "GAIN COMPLETO Rune spese (num2)=%d, guadagna %d PX",num2,xp);
 				mudlog(LOG_PLAYERS, "esecuzione rune --> assegno %d PX a %s",xp,GET_NAME(ch));
-				sprintf(buf,"echo \"PC: %s RUNE SPESE: %d\"| mail -s \"ESECUZIONE RUNE --> Conv XP\" %s", GET_NAME(ch),num2,mail);
-				system(buf);
+				const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Conv XP", num2);
+				system(mailcmd.c_str());
 				return true;
 			}
 			else {
@@ -675,94 +702,94 @@ MOBSPECIAL_FUNC(LibroEroi) {
 					mudlog(LOG_PLAYERS, "GAIN PARZIALE Rune spese (num2)=%d Spendibili %d",num2,max);
 					xp=max*(GetMaxLevel(ch))*10000;
 					act("Reciti solennemente la parole del Potere \"ENE\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-						FALSE,mob,0,ch,TO_VICT);
-					act("Il sacerdote ti dice \"Capisco il tuo desiderio di sapere, ma per volere degli ho considerato solo una parte delle Rune che volevi consacrare agli Dei!\"\r\n",FALSE,mob,0,ch,TO_VICT);
-					act("$N declama con voce imponente la parola \"ENE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+						FALSE,ch,0,ch,TO_VICT);
+					act("Il sacerdote ti dice \"Capisco il tuo desiderio di sapere, ma per volere degli ho considerato solo una parte delle Rune che volevi consacrare agli Dei!\"\r\n",FALSE,ch,0,ch,TO_VICT);
+					act("$N declama con voce imponente la parola \"ENE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 					act("Strane immagini vorticano davanti ai tuoi occhi... Stai rivivendo le epiche gesta di Eroi di antico passato!\r\nQuando la tua visione termina, � come se TU abbia vissuto in prima persona quelle avventure!\r\n",
-						FALSE,mob,0,ch,TO_VICT);
-					act("$N trema scosso da brividi, in preda ad una strana trance mistica, ma in un lungo istante tutto cio' passa...\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+						FALSE,ch,0,ch,TO_VICT);
+					act("$N trema scosso da brividi, in preda ad una strana trance mistica, ma in un lungo istante tutto cio' passa...\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 					GET_RUNEDEI(ch) -= max;
 					gain_exp(ch, xp);
 					mudlog(LOG_PLAYERS, "GAIN PARZIALE Rune spese (num2)=%d, spendibili=%d, guadagna %d xp",num2,max,xp);
 					mudlog(LOG_PLAYERS, "esecuzione rune --> assegno %d PX a %s",xp,GET_NAME(ch));
-					sprintf(buf,"echo \"PC: %s RUNE SPESE: %d\"| mail -s \"ESECUZIONE RUNE --> Conv XP\" %s", GET_NAME(ch),max,mail);
-					system(buf);
+					const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Conv XP", max);
+					system(mailcmd.c_str());
 					return true;
 				}
 				else {
-					act("Non puoi apprendere cosi tanto!!\r\n",FALSE,mob,0,ch,TO_VICT);
-					act("$N declama le rune, ma non accade nulla!\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+					act("Non puoi apprendere cosi tanto!!\r\n",FALSE,ch,0,ch,TO_VICT);
+					act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 					mudlog(LOG_PLAYERS, "esecuzione rune --> %s non pu� convertire rune ulteriormente (maxxaggio classe)",GET_NAME(ch));
 					return true;
 				}
 			}
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
-			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,mob,0,ch,TO_NOTVICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
+			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_NOTVICT);
 			mudlog(LOG_PLAYERS, "esecuzione rune --> %s vuole convertire %d rune ma ne ha solo %d",GET_NAME(ch),num2,GET_RUNEDEI(ch));
 			return true;
 		}
-		CHECK("ane",runa)
+		CHECK("ane",runa.c_str())
 		if(GET_RUNEDEI(ch)>=num2 && num2>0) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> COINS");
 			act("Reciti solennemente la parole del Potere \"ANE\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"ANE\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Le tue tasche si fanno piu' pesanti, mentre una voce nella tua testa ti dice \"Premio la tua avidita' eroe! Oppure vuoi usare le tue ricchezze per il bene degli altri?\"\r\n",FALSE,mob,0,ch,
+			act("Le tue tasche si fanno piu' pesanti, mentre una voce nella tua testa ti dice \"Premio la tua avidita' eroe! Oppure vuoi usare le tue ricchezze per il bene degli altri?\"\r\n",FALSE,ch,0,ch,
 				TO_VICT);
 			act("Le tasche di $N si gonfiano improvvisamente!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			gold=num2*10000;
 			mudlog(LOG_PLAYERS, "esecuzione rune --> assegno %d coins a %s",gold,GET_NAME(ch));
 			GET_GOLD(ch)+=gold;
 			GET_RUNEDEI(ch) -= num2;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: %d\"| mail -s \"ESECUZIONE RUNE --> Conv Coins\" %s", GET_NAME(ch),num2,mail);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Conv Coins", num2);
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("elei",runa)
+		CHECK("elei",runa.c_str())
 		if(GET_RUNEDEI(ch)>=1) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> CURE BLINDNESS");
 			act("Reciti solennemente la parole del Potere \"ELEI\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"ELEI\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
 			act("Un dolore lancinante ti attraversa la testa ed hai come l'impressione che i tuoi occhi stiano per esplodere...\r\nMa tutto passa presto e quando riapri gli occhi, ti accorgi di poter vedere di nuovo!\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N trema scosso da brividi... Un bagliore attraversa i suoi occhi e poi si spegne\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_cure_blind(52, ch, ch,0);
 			GET_RUNEDEI(ch) -= 1;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 1\"| mail -s \"ESECUZIONE RUNE --> Cure Blind\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Cure Blind", 1);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
-		CHECK("itel",runa)
+		CHECK("itel",runa.c_str())
 		if(GET_RUNEDEI(ch)>=4) {
 			mudlog(LOG_PLAYERS, "esecuzione rune --> REMOVE PARALYSIS");
 			act("Reciti solennemente la parole del Potere \"ITEL\".\r\n Le rune che la compongono si illuminano mentre cominciano a bruciare sulla tua pelle e lentamente sbiadiscono fino a scomparire. Il dolore passa alla svelta...\r\n",
-				FALSE,mob,0,ch,TO_VICT);
+				FALSE,ch,0,ch,TO_VICT);
 			act("$N declama con voce imponente la parola \"ITEL\". La sua carne sembra bruciare, mentre le rune che aveva tatuate si infiammano e sbiadiscono...\r\n",FALSE,ch,0,ch,TO_ROOM);
-			act("Il tuo corpo brucia pervaso da un immenso calore... Quando questa sensazione passa, ti accorgi di essere di nuovo padrone dei tuoi movimenti.\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Il tuo corpo brucia pervaso da un immenso calore... Quando questa sensazione passa, ti accorgi di essere di nuovo padrone dei tuoi movimenti.\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N trema scosso da brividi... ad un tratto tutto passa ed il suo corpo si muove di nuovo!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			spell_remove_paralysis(52,ch,ch,0);
 			GET_RUNEDEI(ch) -= 4;
-			sprintf(buf,"echo \"PC: %s RUNE SPESE: 1\"| mail -s \"ESECUZIONE RUNE --> Remove Paral\" %s", GET_NAME(ch),mail);
-			mudlog(LOG_PLAYERS,buf);
-			system(buf);
+			const std::string mailcmd = FormatRuneMail(GET_NAME(ch), "ESECUZIONE RUNE --> Remove Paral", 1);
+			mudlog(LOG_PLAYERS, "%s", mailcmd.c_str());
+			system(mailcmd.c_str());
 			return true;
 		}
 		else {
-			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,mob,0,ch,TO_VICT);
+			act("Le tue rune non sono sufficienti per avere il favore che hai chiesto agli dei!\r\n",FALSE,ch,0,ch,TO_VICT);
 			act("$N declama le rune, ma non accade nulla!\r\n",FALSE,ch,0,ch,TO_ROOM);
 			return true;
 		}
@@ -911,33 +938,37 @@ MOBSPECIAL_FUNC(bambola)
             {
                 SpaceForSkills(ch);
             }
-            
-            if(!HasActiveSanctuary(ch->master))
+
+            /* globo anti-magia addosso: niente cast (il resto del tick continua) */
+            if(!npc_own_anti_magic(ch))
             {
-                if(!ch->skills[SPELL_SANCTUARY].learned)
+                if(!HasActiveSanctuary(ch->master))
                 {
-                    ch->skills[SPELL_SANCTUARY].learned = GetMaxLevel(ch)*3+30;
+                    if(!ch->skills[SPELL_SANCTUARY].learned)
+                    {
+                        ch->skills[SPELL_SANCTUARY].learned = GetMaxLevel(ch)*3+30;
+                    }
+                    act("$n pronuncia le parole, '$c0015Possa la mia aura proteggerti, mia Signora.$c0007'.", 1, ch, 0, 0, TO_ROOM);
+                    cast_sanctuary(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch->master, 0);
                 }
-                act("$n pronuncia le parole, '$c0015Possa la mia aura proteggerti, mia Signora.$c0007'.", 1, ch, 0, 0, TO_ROOM);
-                cast_sanctuary(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch->master, 0);
-            }
-            else if(GET_HIT(ch->master) < (GET_MAX_HIT(ch->master)-30))
-            {
-                if(!ch->skills[SPELL_HEAL].learned)
+                else if(GET_HIT(ch->master) < (GET_MAX_HIT(ch->master)-30))
                 {
-                    ch->skills[SPELL_HEAL].learned = GetMaxLevel(ch)*3+30;
+                    if(!ch->skills[SPELL_HEAL].learned)
+                    {
+                        ch->skills[SPELL_HEAL].learned = GetMaxLevel(ch)*3+30;
+                    }
+                    act("$n pronuncia le parole, '$c0015Attenta mia Signora!$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
+                    cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch->master, 0);
                 }
-                act("$n pronuncia le parole, '$c0015Attenta mia Signora!$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
-                cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch->master, 0);
-            }
-            else if((ch->master)->specials.fighting)
-            {
-                if(!ch->skills[SPELL_HARM].learned)
+                else if((ch->master)->specials.fighting)
                 {
-                    ch->skills[SPELL_HARM].learned = GetMaxLevel(ch)*3+30;
+                    if(!ch->skills[SPELL_HARM].learned)
+                    {
+                        ch->skills[SPELL_HARM].learned = GetMaxLevel(ch)*3+30;
+                    }
+                    act("$n pronuncia le parole, '$c0015Fa male, vero?$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
+                    cast_harm(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, (ch->master)->specials.fighting, 0);
                 }
-                act("$n pronuncia le parole, '$c0015Fa male, vero?$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
-                cast_harm(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, (ch->master)->specials.fighting, 0);
             }
         }
         
@@ -1045,6 +1076,10 @@ MOBSPECIAL_FUNC(bambola)
                     }
                     else if((ch->master)->specials.fighting)
                     {
+                        /* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+                        if(npc_own_anti_magic(ch)) {
+                            break;
+                        }
                         if(!ch->skills)
                         {
                             SpaceForSkills(ch);
