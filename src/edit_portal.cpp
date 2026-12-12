@@ -1906,10 +1906,6 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	return 0;
 }
 
-[[nodiscard]] Json quote_xp_json(long xp_raw) {
-	return quote_xp_json(xp_raw, 0);
-}
-
 [[nodiscard]] bool load_edit_pool_for_toon(unsigned long long toon_id,
 										   char_edit_pool_data& pool) {
 	DB* db = Sql::getMysql();
@@ -4145,42 +4141,6 @@ struct ToonInventoryEditScan {
 			d["free_edit"] = free_edit ? 1 : 0;
 			d["edit_pool_migrated"] = 1;
 			return ok_apply(d);
-		}
-
-		if(path == "/internal/list-resistances") {
-			const unsigned long long toon_id = parse_json_toon_id(req);
-			DB* db = Sql::getMysql();
-			if(!db || toon_id == 0) {
-				return json_error("toon_id richiesto", 400);
-			}
-			Json rows = Json::array();
-			try {
-				odb::connection_ptr cp(db->connection());
-				auto& mc = static_cast<odb::mysql::connection&>(*cp);
-				MYSQL* h = mc.handle();
-				const std::string sql =
-					"SELECT damage_type, value FROM character_resistance WHERE toon_id = " +
-					std::to_string(toon_id) + " ORDER BY damage_type";
-				if(mysql_query(h, sql.c_str()) == 0) {
-					MYSQL_RES* res = mysql_store_result(h);
-					if(res) {
-						MYSQL_ROW row;
-						while((row = mysql_fetch_row(res))) {
-							Json r;
-							r["damage_type"] = row[0] ? std::atoi(row[0]) : 0;
-							r["value"] = row[1] ? std::atoi(row[1]) : 0;
-							rows.push_back(r);
-						}
-						mysql_free_result(res);
-					}
-				}
-			}
-			catch(...) {
-				return json_error("lettura character_resistance fallita", 500);
-			}
-			Json d;
-			d["rows"] = rows;
-			return json_ok(d);
 		}
 
 		if(path == "/internal/get-system-config") {
