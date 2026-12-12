@@ -1329,7 +1329,7 @@ public:
 /**
  * Cambia connected e, se lo stato cambia davvero, azzera idle_since.
  * Usare al posto di d->connected = ... / STATE(d) = ... cosi' il fry
- * MAXIDLESTARTTIME misura idle nello stato corrente (edit/menu/login),
+ * idle (login corto / menu-edit lungo) misura lo stato corrente,
  * non "da quanto sei online".
  */
 void descriptor_set_connected(struct descriptor_data* d,

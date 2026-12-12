@@ -91,8 +91,12 @@ using std::chrono::steady_clock;
 using std::chrono::time_point;
 
 #define PIDFILE "myst.pid"
-/* Login idle timeout in real seconds (~1000 pulses at PULSE_PER_SEC). */
+/* Idle fuori gioco: menu/edit/creazione. Login/auth usa MAXIDLELOGINTIME. */
 #define MAXIDLESTARTTIME 250
+/* Idle stati login/account/password (secondi wall-clock). */
+#define MAXIDLELOGINTIME 60
+/* Max descriptor non-CON_PLYNG dallo stesso host (scanner/burst). */
+#define MAX_NONPLAYING_PER_HOST 3
 #define MAX_CONNECTS 1024 /* max number of descriptors (connections) */
 /* THIS IS SYSTEM DEPENDANT, use 64 is not sure! */
 
@@ -130,6 +134,46 @@ void descriptor_set_connected(struct descriptor_data* d,
 	else if(IsEditorState(state) && !IsEditorState(old_state)) {
 		vt_enter_editor(d); /* display 2: regione di scroll come display 1 */
 	}
+}
+
+/** Stati auth/login: idle corto (MAXIDLELOGINTIME). Non include menu,
+ *  creazione PG, oedit/medit (restano MAXIDLESTARTTIME). */
+[[nodiscard]] static bool is_login_idle_state(e_connection_types st) {
+	switch(st) {
+	case CON_NME:
+	case CON_NMECNF:
+	case CON_PWDNRM:
+	case CON_PWDGET:
+	case CON_PWDCNF:
+	case CON_PWDNEW:
+	case CON_PWDNCNF:
+	case CON_PWDOK:
+	case CON_ACCOUNT_NAME:
+	case CON_ACCOUNT_PWD:
+	case CON_ACCOUNT_TOON:
+	case CON_REGISTER:
+	case CON_WIZLOCK:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/** Quanti descriptor non-in-gioco dallo stesso host (case-insensitive). */
+[[nodiscard]] static int count_nonplaying_same_host(const char* host) {
+	if(host == nullptr || *host == '\0') {
+		return 0;
+	}
+	int n = 0;
+	for(struct descriptor_data* d = descriptor_list; d; d = d->next) {
+		if(d->connected == CON_PLYNG) {
+			continue;
+		}
+		if(strcasecmp(d->host, host) == 0) {
+			++n;
+		}
+	}
+	return n;
 }
 
 unsigned long pulse;
@@ -462,10 +506,13 @@ void game_loop(int s) {
          * */
         GET_TEMPO_IN(point->character, GET_POS(point->character))++;
       } else {
-        if ((time(nullptr) - point->idle_since) > MAXIDLESTARTTIME) {
+        const int idle_limit =
+            is_login_idle_state(point->connected) ? MAXIDLELOGINTIME
+                                                 : MAXIDLESTARTTIME;
+        if ((time(nullptr) - point->idle_since) > idle_limit) {
           // Was not doing anything useful, probably waiting at initial prompt
-          mudlog(LOG_CHECK, "Fried dummy connection from [HOST:%s]",
-                 point->host);
+          mudlog(LOG_CHECK, "Fried dummy connection from [HOST:%s] (idle>%d)",
+                 point->host, idle_limit);
           write_to_descriptor(point->descriptor, "Timeout!\n\r");
           if (point->connected == CON_EDITING ||
               point->connected == CON_OBJ_EDITING ||
@@ -1311,15 +1358,19 @@ int new_descriptor(int s) {
     *(newd->host + 49) = '\0';
   }
 
-#if 0
-	if(isbanned(newd->host) == BAN_ALL) {
-		close(desc);
-		sprintf(buf2, "Connection attempt denied from [%s]", newd->host);
-		log(buf2);
-		free(newd);
-		return(0);
-	}
-#endif
+  /* Limite burst/scanner: max N sessioni fuori gioco dallo stesso host.
+   * I PG in CON_PLYNG non contano. */
+  if(*newd->host &&
+	 count_nonplaying_same_host(newd->host) >= MAX_NONPLAYING_PER_HOST) {
+	mudlog(LOG_CONNECT,
+		   "Login limit: too many non-playing from [HOST:%s] (max %d)",
+		   newd->host, MAX_NONPLAYING_PER_HOST);
+	write_to_descriptor(
+		desc, "Troppe connessioni da questo indirizzo. Riprova piu' tardi.\n\r");
+	close(desc);
+	delete newd;
+	return 0;
+  }
 
   /* end newer code */
 
