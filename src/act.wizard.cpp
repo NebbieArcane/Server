@@ -2503,7 +2503,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 
 	if(cmd == CMD_SPELL) {
 		if(k->affected) {
-			stat_act(ch,
+			stat_act(ch, wants_italian_labels(ch) ?
+				"\n\r$c0005Incantesimi attivi:\n\r$c0015--------------" :
 				"\n\r$c0005Affecting Spells:\n\r$c0015--------------");
 			for(struct affected_type* aff = k->affected; aff;
 					aff = aff->next) {
@@ -2511,17 +2512,22 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 					continue;
 				}
 				if(aff->type <= MAX_EXIST_SPELL) {
-					stat_format(ch, "$c0005Spell : '$c0014%s$c0005'",
+					stat_format(ch, wants_italian_labels(ch) ?
+						"$c0005Incantesimo : '$c0014%s$c0005'" :
+						"$c0005Spell : '$c0014%s$c0005'",
 						spell_display_name(aff->type, wants_italian_labels(ch)).c_str());
 					if(ApplyModifierBitNames(aff->location) != nullptr) {
-						stat_format(ch,
+						stat_format(ch, wants_italian_labels(ch) ?
+							" $c0005Modifica $c0014%s$c0005: $c0015%s" :
 							" $c0005Modifies $c0014%s$c0005: $c0015%s",
 							apply_types_for(ch)[aff->location],
 							FormatApplyModifierText(aff->location, aff->modifier,
 							wants_italian_labels(ch)).c_str());
 					}
 					else {
-						stat_format(ch,
+						stat_format(ch, wants_italian_labels(ch) ?
+							" $c0005Modifica $c0014%s $c0005di "
+							"$c0015%d$c0005 punti" :
 							" $c0005Modifies $c0014%s $c0005by "
 							"$c0015%d$c0005 points",
 							apply_types_for(ch)[aff->location], aff->modifier);
@@ -2531,7 +2537,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 						(aff->location != APPLY_AFF2) ?
 						stat_lookup_bits(aff->bitvector, affected_bits_for(ch)) :
 						stat_lookup_bits(aff->bitvector, affected_bits2_for(ch));
-					send_to_char((boost::format(
+					send_to_char((boost::format(wants_italian_labels(ch) ?
+						" Scade tra %3d ore, Bit attivi %s\n\r" :
 						" Expires in %3d hours, Bits set %s\n\r")
 						% aff->duration % aff_bits).str().c_str(), ch);
 				}
@@ -2823,11 +2830,14 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 		send_to_char(contains.c_str(), ch);
 	}
 
-	send_to_char("$c0005Can affect char :$c0014\n\r", ch);
+	send_to_char(wants_italian_labels(ch) ?
+		"$c0005Effetti sul personaggio :$c0014\n\r" :
+		"$c0005Can affect char :$c0014\n\r", ch);
 	for(int i = 0; i < MAX_OBJ_AFFECT; i++) {
 		if(j->affected[i].location) {
 			if(ApplyModifierBitNames(j->affected[i].location) != nullptr) {
-				send_to_char((boost::format(
+				send_to_char((boost::format(wants_italian_labels(ch) ?
+					" $c0005Ti puo' dare : $c0014%s $c0005: $c0014%s\n\r" :
 					" $c0005Affects : $c0014%s $c0005: $c0014%s\n\r")
 					% stat_lookup_type(j->affected[i].location, apply_types_for(ch))
 					% FormatApplyModifierText(j->affected[i].location,
@@ -2838,7 +2848,8 @@ void stat_object(struct char_data* ch, struct obj_data* j) {
 							 ch);
 			}
 			else {
-				send_to_char((boost::format(
+				send_to_char((boost::format(wants_italian_labels(ch) ?
+					" $c0005Ti puo' dare : $c0014%s $c0005di $c0014%d\n\r" :
 					" $c0005Affects : $c0014%s $c0005By $c0014%d\n\r")
 					% stat_lookup_type(j->affected[i].location, apply_types_for(ch))
 					% j->affected[i].modifier).str().c_str(), ch);

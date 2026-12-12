@@ -3393,7 +3393,7 @@ void append_listino_spells(std::ostringstream& out, unsigned long spl,
 		if(shown != 0) {
 			out << ' ';
 		}
-		const char* ds = italian ? "SENSO-PERICOLO" : "DANGER-SENSE";
+		const char* ds = italian ? "PERCEZIONE-PERICOLO" : "DANGER-SENSE";
 		if(color && *color) {
 			out << color << ds << "$c0007";
 		}
@@ -3621,15 +3621,15 @@ std::string format_edit_totals_player(const EditTotalsData& data, bool italian,
 		  << ratio7(cur, maxv) << "$c0007";
 	};
 
-	const char* lab_hit = italian ? "PUNTI-FERITA" : "HIT";
-	const char* lab_mana = italian ? "PUNTI-MAGIA" : "MANA";
+	const char* lab_hit = italian ? "PF" : "HIT";
+	const char* lab_mana = italian ? "PM" : "MANA";
 	const char* lab_move = italian ? "MOV" : "MOVE";
 	const char* lab_hrgn = italian ? "RIG-PF" : "HRgn";
 	const char* lab_mrgn = italian ? "RIG-PM" : "MRgn";
 	const char* lab_vrgn = italian ? "RIG-MOV" : "VRgn";
 	const char* lab_sf = italian ? "FALL-MAGIA" : "SF";
-	const char* lab_damsp = italian ? "DANNO+POTENZA-MAGICA" : "DAMROLL+SPELLPOWER";
-	const char* lab_hr = italian ? "TIRO-PER-COLPIRE" : "HITROLL";
+	const char* lab_damsp = italian ? "DANNO+POT" : "DAMROLL+SPELLPOWER";
+	const char* lab_hr = italian ? "TPC" : "HITROLL";
 
 	std::ostringstream out;
 	out << "$c0015Hai editato sul personaggio:$c0007\n\r  ";
@@ -3669,7 +3669,7 @@ std::string format_edit_totals_player(const EditTotalsData& data, bool italian,
 		<< ratio_color(tot_dam_sp, kListinoMaxDamSp) << tot_dam_sp << '/'
 		<< kListinoMaxDamSp << "$c0007  $c0008("
 		<< (italian ? "DANNO " : "DAM ") << tot_dam
-		<< (italian ? " + PM " : " + SP ") << tot_sp
+		<< (italian ? " + POT " : " + SP ") << tot_sp
 		<< ")$c0007\n\r";
 	out << "  $c0014" << lab_hr << "$c0007  " << ratio_color(tot_hr, kListinoMaxHitroll)
 		<< tot_hr << '/' << kListinoMaxHitroll << "$c0007\n\r\n\r";

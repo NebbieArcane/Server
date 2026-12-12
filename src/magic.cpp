@@ -3278,7 +3278,8 @@ void spell_identify(byte level, struct char_data* ch,
 				found = true;
 			}
 			send("    " + col1 + "Ti puo' dare : " + col2 +
-				 format_type_name(aff.location, apply_types_for(ch)) + col1 + " by ");
+				 format_type_name(aff.location, apply_types_for(ch)) + col1 +
+				 (wants_italian_labels(ch) ? " di " : " by "));
 
 			std::string amount;
 			switch(aff.location) {
