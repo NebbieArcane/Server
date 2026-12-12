@@ -222,8 +222,8 @@ bool edit_pool_persist_char(struct char_data* ch);
 
 /**
  * Persiste una sola resistenza editpool (edit_value/overedit_value) su
- * character_resistance. Non tocca la colonna value (legacy/portale).
- * Riga cancellata se value, edit e over sono tutti a 0.
+ * character_resistance.
+ * Riga cancellata se edit e over sono entrambi a 0.
  */
 bool edit_pool_persist_resistance(struct char_data* ch, unsigned bit);
 

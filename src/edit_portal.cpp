@@ -1861,14 +1861,14 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	}
 	std::ostringstream ups;
 	ups << "INSERT INTO character_resistance "
-		   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-		<< toon_id << ',' << bit << ",0," << edit_v << ',' << over_v
+		   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+		<< toon_id << ',' << bit << ',' << edit_v << ',' << over_v
 		<< ") ON DUPLICATE KEY UPDATE edit_value=" << edit_v
 		<< ", overedit_value=" << over_v;
 	std::ostringstream del;
 	del << "DELETE FROM character_resistance WHERE toon_id=" << toon_id
 		<< " AND damage_type=" << bit
-		<< " AND value=0 AND edit_value=0 AND overedit_value=0";
+		<< " AND edit_value=0 AND overedit_value=0";
 	if(!portal_mysql_exec(db, ups.str(), err, "portal:resist_upsert")) {
 		return false;
 	}
@@ -2749,7 +2749,7 @@ struct ToonInventoryEditScan {
 					auto& mc = static_cast<odb::mysql::connection&>(*cp);
 					MYSQL* h = mc.handle();
 					const std::string sql =
-						"SELECT damage_type, value, edit_value, overedit_value "
+						"SELECT damage_type, edit_value, overedit_value "
 						"FROM character_resistance WHERE toon_id = " +
 						std::to_string(toon_id) + " ORDER BY damage_type";
 					if(mysql_query(h, sql.c_str()) == 0) {
@@ -2760,9 +2760,8 @@ struct ToonInventoryEditScan {
 								Json r;
 								const int dt = row[0] ? std::atoi(row[0]) : 0;
 								r["damage_type"] = dt;
-								r["value"] = row[1] ? std::atoi(row[1]) : 0;
-								r["edit_value"] = row[2] ? std::atoi(row[2]) : 0;
-								r["overedit_value"] = row[3] ? std::atoi(row[3]) : 0;
+								r["edit_value"] = row[1] ? std::atoi(row[1]) : 0;
+								r["overedit_value"] = row[2] ? std::atoi(row[2]) : 0;
 								resistances.push_back(r);
 							}
 							mysql_free_result(res);

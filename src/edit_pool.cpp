@@ -1314,14 +1314,14 @@ bool edit_pool_persist_resistance(struct char_data* ch, unsigned bit) {
 	const int over = ch->overedit_resistance[idx];
 	std::ostringstream ups;
 	ups << "INSERT INTO character_resistance "
-		   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-		<< tid << ',' << bit << ",0," << edit << ',' << over
+		   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+		<< tid << ',' << bit << ',' << edit << ',' << over
 		<< ") ON DUPLICATE KEY UPDATE edit_value=" << edit
 		<< ", overedit_value=" << over;
 	std::ostringstream del;
 	del << "DELETE FROM character_resistance WHERE toon_id=" << tid
 		<< " AND damage_type=" << bit
-		<< " AND value=0 AND edit_value=0 AND overedit_value=0";
+		<< " AND edit_value=0 AND overedit_value=0";
 	try {
 		odb::transaction t(db->begin());
 		db->execute(ups.str().c_str());
@@ -2184,8 +2184,8 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 			for(const auto& r : rows) {
 				std::ostringstream ups;
 				ups << "INSERT INTO character_resistance "
-					   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-					<< tid << ',' << r[0] << ",0," << r[1] << ',' << r[2]
+					   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+					<< tid << ',' << r[0] << ',' << r[1] << ',' << r[2]
 					<< ") ON DUPLICATE KEY UPDATE edit_value=" << r[1]
 					<< ", overedit_value=" << r[2];
 				db->execute(ups.str().c_str());

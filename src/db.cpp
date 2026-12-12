@@ -2384,9 +2384,8 @@ bool save_character_rent_incremental(struct char_data* ch, const struct obj_file
 #if USE_MYSQL
 namespace {
 /* Resistenze editpool nel save normale (stessa transazione del body): scrive
- * solo gli slot cambiati rispetto a g_resist_edit_persisted. Non tocca la
- * colonna value (legacy/portale); riga cancellata solo se value, edit e over
- * sono tutti 0. pc e' gia' il PG reale (save_char_resolve_pc: se polato
+ * solo gli slot cambiati rispetto a g_resist_edit_persisted. Riga cancellata
+ * se edit e over sono entrambi 0. pc e' gia' il PG reale (save_char_resolve_pc: se polato
  * e' desc->original). Ritorna lo snapshot da ricordare DOPO il commit;
  * nullopt se il load delle resistenze era fallito (niente scrittura). */
 [[nodiscard]] std::optional<ResistEditSnap>
@@ -2416,14 +2415,14 @@ sync_resistance_incremental(DB* db, const std::string& toon_id, const struct cha
 			std::ostringstream del;
 			del << "DELETE FROM character_resistance WHERE toon_id=" << toon_id
 				<< " AND damage_type=" << bit
-				<< " AND value=0 AND edit_value=0 AND overedit_value=0";
+				<< " AND edit_value=0 AND overedit_value=0";
 			db->execute(del.str().c_str());
 			++cleared;
 		} else {
 			std::ostringstream ups;
 			ups << "INSERT INTO character_resistance "
-				   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-				<< toon_id << ',' << bit << ",0," << edit << ',' << over
+				   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+				<< toon_id << ',' << bit << ',' << edit << ',' << over
 				<< ") ON DUPLICATE KEY UPDATE edit_value=" << edit
 				<< ", overedit_value=" << over;
 			db->execute(ups.str().c_str());
@@ -6418,8 +6417,7 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 	remember_spellfail(st.name, sizeof(st.name), loaded_edit_spellfail,
 					   loaded_overedit_spellfail);
 	{
-		/* Resistenze editpool: solo edit_value/overedit_value, la colonna
-		 * value (import legacy / portale) non entra nel MUD. */
+		/* Resistenze editpool: edit_value/overedit_value. */
 		ResistEditSnap rs;
 		const std::string res_sql =
 			"SELECT damage_type, edit_value, overedit_value FROM character_resistance "
@@ -8360,8 +8358,8 @@ bool refund_restore_death_pg_mysql(const char* name, unsigned long long history_
 				tgt = want;
 				std::ostringstream ups;
 				ups << "INSERT INTO character_resistance "
-					   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-					<< toon_id << ',' << bit << ",0," << want.first << ',' << want.second
+					   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+					<< toon_id << ',' << bit << ',' << want.first << ',' << want.second
 					<< ") ON DUPLICATE KEY UPDATE edit_value=" << want.first
 					<< ", overedit_value=" << want.second;
 				db->execute(ups.str().c_str());

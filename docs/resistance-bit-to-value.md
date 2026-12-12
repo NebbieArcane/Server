@@ -4,6 +4,13 @@ Riferimento per `legacy_loader`, script di migrazione e adapter futuro.
 Sorgente bit: `char_data.immune`, `char_data.M_immune`, `char_data.susc` (`structs.hpp`).  
 Destinazione: `character_resistance` (`damage_type`, `value`).
 
+> **Aggiornamento:** la colonna `character_resistance.value` e' stata tolta (schema heal v16).
+> Il MUD non la leggeva: le resistenze degli affect `APPLY_IMMUNE` / `APPLY_M_IMMUNE` / `APPLY_SUSC`
+> restano in `character_affects` e `SyncImmunities` le conta a runtime. In `character_resistance`
+> restano solo `edit_value` / `overedit_value`, cioe' le resistenze comprate con l'editpool.
+> `legacy_insert_resistances`, `legacy_resistance_rows_from_bitvectors` e `LegacyResistanceRow`
+> non esistono piu'. Il resto del documento descrive la vecchia migrazione bit -> `value`.
+
 ## Scala `value`
 
 | `value` | Significato (obiettivo gameplay) |

@@ -336,27 +336,6 @@ std::size_t legacy_insert_affects(odb::database* db, unsigned long long toon_id,
 	return n;
 }
 
-std::size_t legacy_insert_resistances(odb::database* db, unsigned long long toon_id,
-									  const char_file_u& st) {
-	unsigned immune = 0, m_immune = 0, susc = 0;
-	legacy_derive_resistance_from_file(st, immune, m_immune, susc);
-	std::vector<LegacyResistanceRow> rows;
-	legacy_resistance_rows_from_bitvectors(immune, m_immune, susc, rows);
-
-	std::size_t n = 0;
-	for(const auto& row : rows) {
-		if(row.value == 0) {
-			continue;
-		}
-		std::ostringstream sql;
-		sql << "INSERT INTO character_resistance (toon_id, damage_type, value) VALUES ("
-			<< toon_id << ',' << row.damage_type << ',' << static_cast<int>(row.value) << ')';
-		db->execute(sql.str().c_str());
-		++n;
-	}
-	return n;
-}
-
 struct LegacyAuxStructuredCounts {
 	std::size_t achievements = 0;
 	std::size_t aliases = 0;
@@ -627,8 +606,8 @@ void legacy_restore_edit_extras(odb::database* db, unsigned long long toon_id,
 	for(const auto& r : ex.resist) {
 		std::ostringstream ups;
 		ups << "INSERT INTO character_resistance "
-			   "(toon_id, damage_type, value, edit_value, overedit_value) VALUES ("
-			<< toon_id << ',' << r[0] << ",0," << r[1] << ',' << r[2]
+			   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+			<< toon_id << ',' << r[0] << ',' << r[1] << ',' << r[2]
 			<< ") ON DUPLICATE KEY UPDATE edit_value=" << r[1] << ", overedit_value=" << r[2];
 		db->execute(ups.str().c_str());
 	}
@@ -701,7 +680,6 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 		(void)legacy_insert_level_hp(db, pg->id, st);
 		report.skills = legacy_insert_skills(db, pg->id, st);
 		report.affects = legacy_insert_affects(db, pg->id, st);
-		report.resistances = legacy_insert_resistances(db, pg->id, st);
 		legacy_restore_edit_extras(db, pg->id, extras);
 
 		LegacyCharAux aux {};
@@ -749,9 +727,9 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 		char buf[256];
 		std::snprintf(buf, sizeof(buf),
 					  "import OK toon_id=%llu core+stats classi=%zu skill=%zu affect=%zu "
-					  "resist=%zu prefs=%zu achie=%zu alias=%zu mercy=%zu oggetti=%zu",
+					  "prefs=%zu achie=%zu alias=%zu mercy=%zu oggetti=%zu",
 					  static_cast<unsigned long long>(pg->id), report.classes, report.skills,
-					  report.affects, report.resistances, report.prefs, report.achievements,
+					  report.affects, report.prefs, report.achievements,
 					  report.aliases, report.mercy, report.inventory);
 		report.message = buf;
 		return true;

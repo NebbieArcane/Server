@@ -1,4 +1,10 @@
 <changelog xmlns="http://www.codesynthesis.com/xmlns/odb/changelog" database="mysql" schema-name="account" version="1">
+  <changeset version="16">
+    <alter-table name="character_resistance">
+      <drop-column name="value"/>
+    </alter-table>
+  </changeset>
+
   <changeset version="15">
     <alter-table name="character_achievements">
       <add-column name="paid_level" type="TINYINT" null="false" default="-1"/>

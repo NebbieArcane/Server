@@ -228,7 +228,8 @@ void heal_v2_create_s1_tables(DB* db) {
 		"CREATE TABLE IF NOT EXISTS `character_resistance` ("
 		"  `toon_id` BIGINT UNSIGNED NOT NULL,"
 		"  `damage_type` INT UNSIGNED NOT NULL,"
-		"  `value` SMALLINT NOT NULL DEFAULT 0,"
+		"  `edit_value` SMALLINT NOT NULL DEFAULT 0,"
+		"  `overedit_value` SMALLINT NOT NULL DEFAULT 0,"
 		"  PRIMARY KEY (`toon_id`, `damage_type`),"
 		"  CONSTRAINT `fk_character_resistance_toon` FOREIGN KEY (`toon_id`) REFERENCES `toon` (`id`)"
 		"  ON DELETE CASCADE ON UPDATE CASCADE"
@@ -1249,8 +1250,7 @@ void heal_v15_clan_symbol_strip_personal(DB* db) {
 	}
 }
 
-/* Resistenze comprate con editpool sul PG: colonne separate da value
- * (che contiene l'import legacy degli affect e gli acquisti del portale).
+/* Resistenze comprate con editpool sul PG: edit_value/overedit_value.
  * Piu' riallineo della scala susc nel listino. */
 void heal_v15_character_resistance_edit(DB* db) {
 	ensure_column(db, "character_resistance", "edit_value",
@@ -1296,6 +1296,14 @@ void heal_v15(DB* db) {
 	heal_v15_character_resistance_edit(db);
 }
 
+void heal_v16(DB* db) {
+	/* v16: via character_resistance.value. Il MUD non la leggeva: l'import
+	 * legacy la ricavava dagli affect APPLY_IMMUNE/M_IMMUNE/SUSC, gia' copiati
+	 * in character_affects e contati da SyncImmunities a runtime.
+	 * DROP solo se la colonna esiste: idempotente a ogni boot. */
+	exec_ignore_exists(db, "ALTER TABLE `character_resistance` DROP COLUMN `value`");
+}
+
 using HealStepFn = void (*)(DB*);
 
 /**
@@ -1319,6 +1327,7 @@ constexpr HealStepFn kHealByVersion[] = {
 	heal_v13, /* 13 — object_instance_extradesc */
 	heal_v14, /* 14 — character_item_loss */
 	heal_v15, /* 15 — vault*, paid_level, load_room INT, inventory overflow, edit_pool_event, toon_name_history, combat_view, spell_balance */
+	heal_v16, /* 16 — DROP character_resistance.value */
 };
 
 constexpr odb::schema_version kHealStepsMax =

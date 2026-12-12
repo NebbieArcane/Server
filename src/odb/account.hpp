@@ -625,7 +625,6 @@ struct character_resistance_key {
 class character_resistance {
 public:
   character_resistance_key key;
-  short value;          /* legacy import / portale (non letto dal MUD) */
   short edit_value;     /* editpool PG */
   short overedit_value; /* editpool PG, over */
 };
@@ -858,7 +857,8 @@ public:
 #pragma db model version(1, 12, closed)
 #pragma db model version(1, 13, closed)
 #pragma db model version(1, 14, closed)
-#pragma db model version(1, 15, open)
+#pragma db model version(1, 15, closed)
+#pragma db model version(1, 16, open)
 
 #pragma db object(character_achievements) session(false)
 #pragma db member(character_achievements::key) id column("") /* colonne senza prefisso key_: raw SQL */
@@ -1313,7 +1313,6 @@ public:
 #pragma db member(character_resistance::key) id column("") /* colonne senza prefisso key_: raw SQL */
 #pragma db member(character_resistance_key::toon_id) not_null
 #pragma db member(character_resistance_key::damage_type) not_null
-#pragma db member(character_resistance::value) not_null default(0)
 #pragma db member(character_resistance::edit_value) not_null default(0)
 #pragma db member(character_resistance::overedit_value) not_null default(0)
 
