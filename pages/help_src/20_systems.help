@@ -2588,7 +2588,7 @@ $c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
 |  (valore attuale / cap). Sono i bonus sul toon (editpool).
 |
 |  $c0015Resistenze$c0007: solo quelle comprate sul personaggio, a
-|  gruppi (fisiche, magiche, altro) con valore / cap. Non si
+|  gruppi (fisiche, magiche, status, altro) con valore / cap. Non si
 |  comprano piu' sugli oggetti.
 |
 |  $c0015Equip listino$c0007: pezzi edit (e +1 se hai il simbolo clan),

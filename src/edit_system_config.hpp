@@ -40,10 +40,6 @@ bool edit_system_config_save_json(const std::string& json_text, std::string& err
 
 [[nodiscard]] bool edit_system_pool_enabled(const char* pool_field) noexcept;
 
-/** Target per resistenza (damage_type = bit IMM_*). Default object se non in config. */
-[[nodiscard]] EditSystemTarget edit_system_resistance_target(unsigned damage_type) noexcept;
-
-[[nodiscard]] bool edit_system_resistance_enabled(unsigned damage_type) noexcept;
 
 /** Target per affect listino (APPLY location). Default object. */
 [[nodiscard]] EditSystemTarget edit_system_affect_target(int location) noexcept;

@@ -410,12 +410,6 @@ struct PoolLookup {
 	EditSystemTarget target = EditSystemTarget::Character;
 };
 
-struct ResistanceLookup {
-	bool found = false;
-	bool enabled = true;
-	EditSystemTarget target = EditSystemTarget::Object;
-};
-
 [[nodiscard]] PoolLookup lookup_pool(const char* pool_field) {
 	PoolLookup out;
 	if(!pool_field || !*pool_field) {
@@ -424,23 +418,6 @@ struct ResistanceLookup {
 	std::lock_guard<std::mutex> lock(g_mutex);
 	for(const auto& e : g_entries) {
 		if(e.kind == "pool" && e.pool_field == pool_field) {
-			out.found = true;
-			out.enabled = e.enabled;
-			out.target = e.target;
-			return out;
-		}
-	}
-	return out;
-}
-
-[[nodiscard]] ResistanceLookup lookup_resistance(unsigned damage_type) {
-	ResistanceLookup out;
-	if(damage_type == 0) {
-		return out;
-	}
-	std::lock_guard<std::mutex> lock(g_mutex);
-	for(const auto& e : g_entries) {
-		if(e.kind == "resistance" && e.damage_type == damage_type) {
 			out.found = true;
 			out.enabled = e.enabled;
 			out.target = e.target;
@@ -594,19 +571,6 @@ EditSystemTarget edit_system_pool_target(const char* pool_field) noexcept {
 
 bool edit_system_pool_enabled(const char* pool_field) noexcept {
 	const PoolLookup lk = lookup_pool(pool_field);
-	return lk.found && lk.enabled;
-}
-
-EditSystemTarget edit_system_resistance_target(unsigned damage_type) noexcept {
-	const ResistanceLookup lk = lookup_resistance(damage_type);
-	if(!lk.found || !lk.enabled) {
-		return EditSystemTarget::Object;
-	}
-	return lk.target;
-}
-
-bool edit_system_resistance_enabled(unsigned damage_type) noexcept {
-	const ResistanceLookup lk = lookup_resistance(damage_type);
 	return lk.found && lk.enabled;
 }
 

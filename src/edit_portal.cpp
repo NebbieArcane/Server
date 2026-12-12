@@ -1906,30 +1906,6 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	return 0;
 }
 
-[[nodiscard]] long resistance_bit_xp_raw(unsigned damage_type) noexcept {
-	/* MXP listino × 100 raw (× storage → mega): https://www.nebbiearcane.it/listino-edits/ */
-	switch(damage_type) {
-	case IMM_FIRE:
-		return 10000L; /* 100 MXP */
-	case IMM_COLD:
-	case IMM_ACID:
-	case IMM_HOLD:
-		return 7500L; /* 75 MXP */
-	case IMM_ELEC:
-	case IMM_ENERGY:
-	case IMM_SLASH:
-	case IMM_PIERCE:
-		return 15000L; /* 150 MXP */
-	case IMM_BLUNT:
-		return 30000L; /* 300 MXP */
-	case IMM_DRAIN:
-	case IMM_POISON:
-		return 3000L; /* 30 MXP */
-	default:
-		return 5000L;
-	}
-}
-
 [[nodiscard]] Json quote_xp_json(long xp_raw) {
 	return quote_xp_json(xp_raw, 0);
 }
@@ -2970,60 +2946,6 @@ struct ToonInventoryEditScan {
 			return json_ok(d);
 		}
 
-		if(path == "/internal/quote-resistance") {
-			const unsigned long long toon_id = parse_json_toon_id(req);
-			const unsigned damage_type =
-				static_cast<unsigned>(parse_json_int(req, "damage_type", 0));
-			const int target_value = parse_json_int(req, "value", 0);
-			if(toon_id == 0 || damage_type == 0) {
-				return json_error("toon_id e damage_type richiesti", 400);
-			}
-			if(!edit_system_resistance_enabled(damage_type)) {
-				return json_error("resistenza disabilitata in edit_system.json", 400);
-			}
-			if(edit_system_resistance_target(damage_type) != EditSystemTarget::Character) {
-				return json_error("resistenza non configurata sul personaggio", 400);
-			}
-
-			int current = 0;
-			DB* db = Sql::getMysql();
-			if(db) {
-				try {
-					odb::connection_ptr cp(db->connection());
-					auto& mc = static_cast<odb::mysql::connection&>(*cp);
-					MYSQL* h = mc.handle();
-					const std::string sql =
-						"SELECT value FROM character_resistance WHERE toon_id = " +
-						std::to_string(toon_id) + " AND damage_type = " +
-						std::to_string(damage_type) + " LIMIT 1";
-					if(mysql_query(h, sql.c_str()) == 0) {
-						MYSQL_RES* res = mysql_store_result(h);
-						if(res) {
-							MYSQL_ROW row = mysql_fetch_row(res);
-							if(row && row[0]) {
-								current = std::atoi(row[0]);
-							}
-							mysql_free_result(res);
-						}
-					}
-				}
-				catch(...) {
-					/* default current 0 */
-				}
-			}
-
-			const int delta = target_value - current;
-			const long xp_raw =
-				static_cast<long>(std::abs(delta)) * resistance_bit_xp_raw(damage_type) /
-				100L * kObjValueStorageScale;
-			Json d = quote_xp_json(xp_raw);
-			d["damage_type"] = damage_type;
-			d["current"] = current;
-			d["target"] = target_value;
-			d["delta"] = delta;
-			return json_ok(d);
-		}
-
 		if(path == "/internal/list-inventory") {
 			const unsigned long long toon_id = parse_json_toon_id(req);
 			if(toon_id == 0) {
@@ -3673,7 +3595,7 @@ struct ToonInventoryEditScan {
 				if(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
 				   location == APPLY_SUSC) {
 					return fail_affect(
-						"questa resistenza e configurata sul personaggio — usa apply-resistance",
+						"questa resistenza e configurata sul personaggio: usa le resistenze editpool (apply-pool resist_*)",
 						400);
 				}
 				if(edit_pool_is_pool_apply(location)) {
@@ -4225,67 +4147,6 @@ struct ToonInventoryEditScan {
 			return ok_apply(d);
 		}
 
-		if(path == "/internal/apply-resistance") {
-			const unsigned long long target_toon_id = parse_json_ull(req, "target_toon_id");
-			const unsigned damage_type =
-				static_cast<unsigned>(parse_json_int(req, "damage_type", 0));
-			const int value = parse_json_int(req, "value", 0);
-			const int pay_xp = parse_json_int(req, "pay_xp", 0);
-			const int pay_rune = parse_json_int(req, "pay_rune", 0);
-
-			const std::string target_name = toon_name_by_id(target_toon_id);
-
-			auto fail_apply = [&](const char* msg, int code) -> std::string {
-				return portal_audit_fail(req, msg, code, target_toon_id,
-										 target_name.c_str(), 0);
-			};
-			auto ok_apply = [&](Json d) -> std::string {
-				portal_audit_event(req, "apply.resistance", "info", "apply.resistance", &d,
-								   target_toon_id, target_name.c_str(), 0, 0);
-				return json_ok(d);
-			};
-			if(target_name.empty()) {
-				return fail_apply("toon target non trovato", 404);
-			}
-			if(is_toon_online(target_toon_id, target_name)) {
-				return fail_apply("il toon target e collegato al mud", 409);
-			}
-			if(damage_type == 0) {
-				return fail_apply("damage_type (bit IMM_*) richiesto", 400);
-			}
-			if(!edit_system_resistance_enabled(damage_type)) {
-				return fail_apply("resistenza disabilitata in edit_system.json", 400);
-			}
-			if(edit_system_resistance_target(damage_type) != EditSystemTarget::Character) {
-				return fail_apply(
-					"resistenza configurata sull'oggetto — usa apply-affect (APPLY_IMMUNE)", 400);
-			}
-
-			DB* db = Sql::getMysql();
-			if(!db) {
-				return fail_apply("database non disponibile", 500);
-			}
-
-			const int max_level = max_level_for_toon(target_toon_id);
-			std::string pay_err;
-			if(!deduct_payment(target_toon_id, pay_xp, pay_rune, max_level, pay_err)) {
-				return fail_apply(pay_err.c_str(), 402);
-			}
-
-			std::string persist_err;
-			if(!legacy_upsert_character_resistance(db, target_toon_id,
-												   damage_type, value, persist_err)) {
-				return fail_apply(persist_err.c_str(), 500);
-			}
-
-			Json d;
-			d["damage_type"] = damage_type;
-			d["value"] = value;
-			d["paid_xp"] = pay_xp;
-			d["paid_rune"] = pay_rune;
-			return ok_apply(d);
-		}
-
 		if(path == "/internal/list-resistances") {
 			const unsigned long long toon_id = parse_json_toon_id(req);
 			DB* db = Sql::getMysql();
@@ -4410,7 +4271,6 @@ struct ToonInventoryEditScan {
 			};
 			add_route("pool", "/internal/apply-pool", "editpool");
 			add_route("object_affect", "/internal/apply-affect", "object");
-			add_route("resistance", "/internal/apply-resistance", "object");
 			d["apply_routes"] = routes;
 			d["supported_pay_fields"] = Json::array({"pay_xp", "pay_rune"});
 			if(path == "/internal/listino-status") {

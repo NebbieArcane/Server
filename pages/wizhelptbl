@@ -396,7 +396,8 @@ MySQL), names. Asterisco = file edit in objects/ senza prototipo in memoria.
 
 $c0015show edits <nome>$c0007
   Riepilogo listino: pezzi 0/21, pool e over (hit/mana/move/regen/SF),
-  resistenze PG a gruppi (fisiche/magiche/altro, solo tipi != 0),
+  resistenze PG a gruppi (fisiche/magiche/status/altro, tutte anche a 0,
+  over tra parentesi dove previsto),
   cap DAM+SP/HR/AC (delta vs proto), stats, spell e warn pezzo.
   Esclusi simboli clan. Funziona anche offline.
   SF solo nel Pool (editpool), non ripetuto sulla riga Cap.
@@ -1886,9 +1887,10 @@ Campi: hp (hit), mana, move, hpregen, manaregen, moveregen, spellfail,
   res_<tipo> (anche <tipo> o resist_<tipo>; tipi in vendita nel listino).
 
 $c0015editpool <nome>$c0007 (senza campo): pool + resistenze editabili a
-gruppi Fisiche/Magiche/Altro (over da listino, eventuale "(non in vendita)").
+gruppi Fisiche/Magiche/Status/Altro (over da listino, eventuale "(non in vendita)").
 In $c0015edits$c0007 / $c0015show edits$c0007 le resistenze PG compaiono
-solo se != 0, stessi gruppi.
+tutte, anche a 0, negli stessi gruppi; dove c'e' over compare
+(over/cap) tra parentesi dopo il valore listino.
 
 $c0015Listino$c0007:
   +n: aumenta fino al cap; eccesso scartato (avviso), mai spill in over.
