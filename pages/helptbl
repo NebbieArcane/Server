@@ -6493,24 +6493,46 @@ $c0013Vedi anche:$c0007 LIGHTNING BOLT
 | $c0011Sintassi         $c0007: cast 'energy drain' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 22, Stregone livello 22
 | $c0011Costo            $c0007: 35 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: -
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 1d7 per livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
 | $c0011Spellfail        $c0007: 100
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Incantesimi (danno dimezzato)
+| $c0011Tiro Salvezza    $c0007: Incantesimi (meta' danno, niente furto xp)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
 | $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Risucchia un livello da un personaggio o da un mostro. Il livello
-|  perso porta via anche punti vita e pratiche di conseguenza. Sta
-|  molto attento ai mostri che hanno questa capacita'. Stai anche
-|  attendo al fatto che questo spell ti rende velocemente di
-|  allineamento malvagio.
+|  Un raggio di energia negativa colpisce il bersaglio con 1d7 punti
+|  di danno necrotico per livello (piu' lo spellpower). La resistenza
+|  necrotica del bersaglio riduce il danno in percentuale, la
+|  suscettibilita' lo aumenta.
+|
+|  Se il bersaglio fallisce il tiro salvezza subisce il danno pieno e
+|  gli viene risucchiata esperienza; se lo supera il danno e' dimezzato
+|  e non perde nulla. Chi ha resistenza necrotica -50 o peggio fallisce
+|  sempre il tiro salvezza.
+|
+|  Esperienza risucchiata (scala con la resistenza necrotica: con +30
+|  se ne perde il 30% in meno, con -50 il 50% in piu'):
+|   - mostro: esperienza / livello, al massimo 5000, e perde anche
+|     tanti punti vita massimi quanti sono i suoi PV massimi / livello;
+|   - giocatore colpito da un giocatore: esperienza / livello, al
+|     massimo 5000, solo esperienza e nessun punto vita massimo;
+|   - giocatore colpito da un mostro: il 10% dell'esperienza, al
+|     massimo 50 milioni.
+|  L'esperienza risucchiata a un mostro o a un giocatore passa a chi
+|  lancia l'incantesimo.
+|
+|  Per il danno un giocatore conta al massimo +50 di resistenza
+|  necrotica, quindi non e' mai immune. Se il bersaglio e' un mostro
+|  immune l'incantesimo si ritorce contro chi lo lancia, che subisce
+|  meta' del danno (ridotto dalla sua resistenza); se e' immune anche
+|  chi lancia, l'incantesimo fallisce e basta. Ogni risucchio riuscito
+|  ti sposta di 200 punti verso l'allineamento malvagio (fino a -1000).
 |
 |______________________________________________________________________
 

@@ -6791,6 +6791,11 @@ int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
 	}
 
 	int r = GetEffectiveResistance(ch, Our_Bit);
+	/* Necrotic (IMM_DRAIN): un PG (qui ch e' la VITTIMA) conta al massimo +50, quindi
+	 * non e' mai immune al danno necrotic; vale per ogni fonte di danno drain >= 1. */
+	if(Our_Bit == IMM_DRAIN && IS_PC(ch) && r > 50) {
+		r = 50;
+	}
 	if(classe == CLASS_BARBARIAN && r > 50) {
 		r = 50;
 	}

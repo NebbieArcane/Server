@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 /***************************  General include ************************************/
 #include "config.hpp"
@@ -244,92 +245,166 @@ void spell_colour_spray(byte level, struct char_data* ch,
 }
 
 
-/* Drain XP, MANA, HP - caster gains HP and MANA */
-void spell_energy_drain(byte level, struct char_data* ch,
-						struct char_data* victim, struct obj_data* obj) {
-	int dam;
-	int tmp;
-	void set_title(struct char_data *ch);
-	void gain_exp(struct char_data *ch, int gain);
+namespace {
 
-	assert(victim && ch);
-	if(IS_PC(ch) && !IS_NPC(victim) && !IS_IMMORTAL(ch)) {
-		actall("Cerchi invano di risucchiare l'energia vitale di",
-			   "cerca invano di risucchiarti l'energia vitale",
-			   "cerca di risucchiare l'energia vitale di",
-			   ch,victim);
+constexpr int kNecroticPcCap = 50;                      // un PG conta al massimo +50 per il danno (come PreProcDam)
+constexpr int kNecroticImmune = 100;                    // mob: totale >= +100 = immune
+constexpr int kNecroticSuscThreshold = -50;             // totale <= -50 = suscettibile (fallisce sempre il tiro)
+constexpr long long kDrainXpCapPerLevel = 5000;         // furto xp: mob colpito, PG colpito da PG
+constexpr long long kDrainXpCapPcByMob = 50000000LL;    // furto xp: PG colpito da un mob (10%)
+
+/** Resistenza necrotic usata per il DANNO: stessa regola di PreProcDam (PG max +50). */
+int NecroticDamageResistance(const char_data* c) {
+	int r = GetEffectiveResistance(c, IMM_DRAIN);
+	if(IS_PC(c) && r > kNecroticPcCap) {
+		r = kNecroticPcCap;
+	}
+	return r;
+}
+
+/** Immune al necrotic: solo i mob (bit M_immune o totale >= +100). Un PG non lo e' mai. */
+bool IsNecroticImmune(const char_data* c) {
+	if(IS_PC(c)) {
+		return false;
+	}
+	return IS_SET(c->M_immune, IMM_DRAIN) ||
+		   GetEffectiveResistance(c, IMM_DRAIN) >= kNecroticImmune;
+}
+
+/** base * (100 - r) / 100: con r negativo aumenta (-50 = +50%). Mai negativo, mai oltre un int. */
+int ScaleByNecroticResistance(long long base, int r) {
+	if(base <= 0) {
+		return 0;
+	}
+	const long long pct = std::clamp(100 - r, 0, 200);
+	const long long scaled = base * pct / 100;
+	return static_cast<int>(std::min<long long>(scaled, std::numeric_limits<int>::max()));
+}
+
+/** Ritorno di fiamma su chi lancia: meta' del danno, ridotto dalla sua resistenza necrotic. */
+void NecroticBackfire(struct char_data* ch, int spell_dam) {
+	if(IsNecroticImmune(ch)) {
+		send_to_char("Il tuo incantesimo fallisce miseramente.\n\r", ch);
 		return;
 	}
+	send_to_char("Il tuo incantesimo ti si ritorce contro!\n\r", ch);
+	const int dam = ScaleByNecroticResistance(spell_dam / 2, NecroticDamageResistance(ch));
+	if(dam > 0) {
+		/* TYPE_SUFFERING: damage(ch, ch, ...) con SPELL_ENERGY_DRAIN verrebbe rifiutato
+		 * da DamDetailsOk; la resistenza e' gia' applicata qui sopra. */
+		damage(ch, ch, dam, TYPE_SUFFERING, 5);
+	}
+}
 
+/** Esperienza rubata da un tiro salvezza fallito. Va chiamata PRIMA di damage(): la vittima puo' morire. */
+void DrainEnergyExperience(struct char_data* ch, struct char_data* victim, int resistance) {
+	const long long victim_exp = std::max<long long>(0, GET_EXP(victim));
+	const int victim_level = std::max<int>(1, GetMaxLevel(victim));
+	const bool victim_is_pc = IS_PC(victim);
+	const bool caster_gains = (ch != victim) && (!victim_is_pc || IS_PC(ch));
+
+	long long base = 0;
+	if(!victim_is_pc || caster_gains) {
+		/* mob colpito, oppure PG colpito da un altro PG: exp / livello, tetto 5000 */
+		base = std::min(victim_exp / victim_level, kDrainXpCapPerLevel);
+	}
+	else {
+		/* PG colpito da un mob (o da se' stesso con la pozione): 10%, tetto 50 milioni */
+		base = std::min(victim_exp / 10, kDrainXpCapPcByMob);
+	}
+
+	int loss = ScaleByNecroticResistance(base, resistance);
+	loss = static_cast<int>(std::min<long long>(loss, std::max<long long>(0, victim_exp - 1)));
+
+	if(!victim_is_pc) {
+		/* Solo i mob perdono HP massimi (minimo 1), mai i PG */
+		const int hp_loss = GET_MAX_HIT(victim) / victim_level;
+		victim->points.max_hit = static_cast<sh_int>(std::max(1, victim->points.max_hit - hp_loss));
+		victim->points.hit = static_cast<sh_int>(std::max(1, victim->points.hit - hp_loss));
+	}
+
+	if(loss <= 0) {
+		return;
+	}
+	GET_EXP(victim) -= loss;
+
+	if(victim_is_pc) {
+		std::string msg = "$c0005Hai perso $c0013" + std::to_string(loss) + " $c0005" +
+						  (loss == 1 ? "punto" : "punti") + " esperienza.\n\r";
+		send_to_char(msg.c_str(), victim);
+	}
+	if(caster_gains) {
+		/* al limite (int o gilda) entra solo quel che ci sta; la vittima perde comunque tutto */
+		const int added = add_exp_checked(ch, loss);
+		if(added > 0) {
+			std::string msg = "$c0005Guadagni $c0013" + std::to_string(added) + " $c0005" +
+							  (added == 1 ? "punto" : "punti") + " esperienza.\n\r";
+			send_to_char(msg.c_str(), ch);
+		}
+	}
+}
+
+} // namespace
+
+/* Energy drain: danno necrotic dice(level,7) con spellpower, tiro salvezza unico.
+ * Fallito: danno pieno + furto di esperienza (scalato dalla resistenza necrotic).
+ * Superato: meta' danno, niente furto. Vittima immune (solo mob): ritorno di fiamma. */
+void spell_energy_drain(byte level, struct char_data* ch,
+						struct char_data* victim, struct obj_data* obj) {
+	if(ch == nullptr || victim == nullptr) {
+		return;
+	}
 	if(level < 0 || level > ABS_MAX_LVL) {
 		return;
 	}
 
-	if(!saves_spell(victim, SAVING_SPELL)) {
+	const bool self_cast = (ch == victim); /* pozione */
+	if(!self_cast && combat_is_denied(ch, victim, SPELL_ENERGY_DRAIN)) {
+		return; /* pace, intoccabile, PK negato: prima di toccare l'esperienza */
+	}
+
+	if(IS_IMMORTAL(victim)) {
+		if(!self_cast) {
+			send_to_char("Un misero mortale cerca di risucchiare la tua energia...\n\r", victim);
+		}
+		return;
+	}
+
+	const int base_dam = dice(level, 7);
+
+	if(IsNecroticImmune(victim)) {
+		if(self_cast) {
+			send_to_char("Il tuo incantesimo fallisce miseramente.\n\r", ch);
+		}
+		else {
+			NecroticBackfire(ch, SpellDamageBeforeApply(ch, base_dam, SPELL_ENERGY_DRAIN, false, false));
+		}
+		return;
+	}
+
+	/* Resistenza piena (-100..+100): decide suscettibilita' e furto di esperienza. */
+	const int resistance = GetEffectiveResistance(victim, IMM_DRAIN);
+	const bool saved =
+		(resistance > kNecroticSuscThreshold) && saves_spell(victim, SAVING_SPELL);
+
+	if(!saved) {
 		if(!IS_IMMORTAL(ch)) {
-			apply_alignment_delta(ch, -200);
+			apply_alignment_delta(ch, -200); /* il minimo (-1000) e' applicato da set_alignment */
 		}
-
 		if(GetMaxLevel(victim) <= 1) {
+			SpellpowerSuppressGuard no_double_sp;
 			damage(ch, victim, 100, SPELL_ENERGY_DRAIN, 5); /* Kill the sucker */
+			return;
 		}
-		else if((!IS_NPC(victim)) && (GetMaxLevel(victim) >= LOW_IMMORTAL)) {
-			send_to_char("Un misero mortale cerca di risucchiare la tua energia...\n\r",victim);
-		}
-		else { /* Ne' primo livello, ne' immortale */
-			if(!IS_SET(victim->M_immune, IMM_DRAIN) &&
-					(!IS_SET(victim->immune, IMM_DRAIN) ||
-					 !saves_spell(victim, SAVING_SPELL))) {
-				/* Fallito secondo tiro salvezza */
-				send_to_char("$c0008La tua energia vitale viene risucchiata!\n\r", victim);
-				dam = 4;
-				damage(ch, victim, dam, SPELL_ENERGY_DRAIN, 5);
-				if(IS_PC(victim)) {
-					GET_EXP(victim)=GET_EXP(victim)- (static_cast<int>(GET_EXP(victim))/10);
-					/*if ( GET_EXP(victim)>=200000000 )
-					{
-					       if (HowManyClasses(victim) == 1)
-					          par = 50000000;
-					       else if (HowManyClasses(victim) == 2)
-					          par = 37500000;
-					       else if (HowManyClasses(victim) == 3)
-					          par = 33333333;
-					   GET_EXP(victim)=GET_EXP(victim)- par;
-					}
-					else
-					{
-					   drop_level(victim, BestClassBIT(victim),FALSE);
-					   set_title(victim);
-					}*/
+		/* xp e HP prima di damage(): la vittima puo' morire */
+		DrainEnergyExperience(ch, victim, resistance);
+		send_to_char("$c0008La tua energia vitale viene risucchiata!\n\r", victim);
+	}
 
-				}
-				else {
-					/* ATTENZIONE Se victim e' morta ci potrebbero essere dei problemi */
-					tmp = GET_MAX_HIT(victim)/GetMaxLevel(victim);
-					victim->points.max_hit -=tmp;
-					victim->points.hit -=tmp;
-					tmp = GET_EXP(victim)/GetMaxLevel(victim);
-					/* al limite (int o gilda) il drain porta a ch solo quel che entra; la vittima perde tutto tmp */
-					static_cast<void>(add_exp_checked(ch, tmp));
-					GET_EXP(victim)-=tmp;
-					victim->points.hitroll+=1;
-				}
-			}/* Tiro salvezza riuscito  */
-			else {
-				if(!IS_SET(ch->M_immune, IMM_DRAIN)) {
-					send_to_char("Il tuo incantesimo ti si ritorce contro!\n\r",ch);
-					dam = 1;
-					damage(ch, victim, dam, SPELL_ENERGY_DRAIN, 5);
-				}
-				else {
-					send_to_char("Il tuo incantesimo fallisce miseramente.\n\r",ch);
-				}
-			}
-		}
-	}
-	else { /* Azzeccato primo tiro salvezza */
-		damage(ch, victim, 0, SPELL_ENERGY_DRAIN, 5); /* Miss */
-	}
+	const int dam = SpellDamageBeforeApply(ch, base_dam, SPELL_ENERGY_DRAIN, saved, false);
+	SpellpowerSuppressGuard no_double_sp;
+	damage(ch, victim, dam, SPELL_ENERGY_DRAIN, 5);
+	/* victim puo' essere morta: da qui in poi non viene piu' toccata */
 }
 
 
