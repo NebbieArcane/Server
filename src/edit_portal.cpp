@@ -2570,6 +2570,11 @@ struct ToonInventoryEditScan {
 			return json_ok(d);
 		}
 
+		if(path == "/internal/get-labels") {
+			/* Tabelle etichette en/it: generate da shutils/enums.json (autoenums.cpp). */
+			return json_ok(Json::parse(label_tables_json()));
+		}
+
 		if(path == "/internal/get-edit-catalog") {
 			Json cfg;
 			try {

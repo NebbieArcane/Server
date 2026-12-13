@@ -10,6 +10,7 @@ $data=json_decode(@file_get_contents($fname),true);
 $allenums=$data['enums'] ?? [];
 $defines=$data['defines'] ?? [];
 $allflags=$data['flags'] ?? [];
+$alllabels=$data['labels'] ?? [];
 $program=basename(__FILE__);
 // ENUMS LOOP
 $loop=array();
@@ -35,6 +36,8 @@ foreach ($defines as $desc => $val) {
     $loop[]=['name'=>$desc,'value'=>$value,'comment'=>trim($comment),'filler'=>str_repeat(' ',45-strlen($desc))];
 }
 $defines_loop=$loop;
+// LABELS LOOP (tabelle etichette en/it: item_types, apply_types, ...)
+$labels_loop=genLabels($alllabels,$allenums,$allflags);
 $tmpl=new alarTemplate(
 	array(
 		'flatcache'=>true,
@@ -46,6 +49,7 @@ $tmpl->addParam('generator',"$source by $program");
 $tmpl->addParam('loop_enums',$enums_loop);
 $tmpl->addParam('loop_flags',$flags_loop);
 $tmpl->addParam('loop_defines',$defines_loop);
+$tmpl->addParam('loop_labels',$labels_loop);
 printFile('autoenums.cpp');
 printFile('autoenums.hpp');
 printFile('autoenums.wiki');
@@ -100,4 +104,74 @@ function genFlagEnum($enum,$enums) {
     $item['min']=$min;
     $item['count']=$howmany;
     return $item;
+}
+
+/**
+ * Tabelle etichette: una voce per valore, con testo inglese ("en") e italiano ("it").
+ * Genera le righe C++ (array const char* terminati da "\n", come le vecchie tabelle a mano)
+ * e i frammenti per label_tables_json() (JSON servito da myst al portale).
+ * Commenti opzionali: "c" (dopo la voce) e "before" (righe di commento prima della voce).
+ */
+function genLabels($labels,$allenums,$allflags) {
+    $loop=[];
+    $n=0;
+    foreach ($labels as $key=>$tab) {
+        $values=$tab['values'] ?? [];
+        $en=$tab['en'] ?? $key;
+        $it=$tab['it'] ?? ($key.'_ita');
+        $kind=$tab['kind'] ?? 'index';
+        if (!preg_match('/^[a-z0-9_]+$/',$key) || !in_array($kind,['index','bit'],true)) {
+            fwrite(STDERR,"ERROR labels.$key: key must be [a-z0-9_] and kind index|bit\n");
+            exit(1);
+        }
+        // Controllo di coerenza con l'enum collegato (solo avviso, non blocca la generazione)
+        if (!empty($tab['enum'])) {
+            $e=$allenums[$tab['enum']] ?? ($allflags[$tab['enum']] ?? null);
+            if (is_null($e)) {
+                fwrite(STDERR,"WARNING labels.$key: enum {$tab['enum']} not found\n");
+            }
+            else {
+                $cnt=0;
+                foreach ($e as $v) {
+                    if (is_array($v) && ($kind=='index' || ($v['value'] ?? 0)!=0)) {
+                        ++$cnt;
+                    }
+                }
+                if ($cnt!=count($values)) {
+                    fwrite(STDERR,"WARNING labels.$key: ".count($values)." labels but enum {$tab['enum']} has $cnt values\n");
+                }
+            }
+        }
+        $lines_en=[];
+        $lines_it=[];
+        foreach ($values as $i=>$v) {
+            if (!isset($v['en']) || !isset($v['it'])) {
+                fwrite(STDERR,"ERROR labels.$key: entry $i needs both en and it\n");
+                exit(1);
+            }
+            // I sorgenti C++ sono latin-1 e il JSON verso il portale deve essere UTF-8 valido: solo ASCII.
+            if (preg_match('/[^\x20-\x7e]/',$v['en'].$v['it'])) {
+                fwrite(STDERR,"ERROR labels.$key: entry $i has non-ASCII or control characters\n");
+                exit(1);
+            }
+            foreach (($v['before'] ?? []) as $b) {
+                $lines_en[]="\t".$b;
+            }
+            $c=isset($v['c']) ? ' '.$v['c'] : '';
+            $lines_en[]="\t\"".addcslashes($v['en'],"\\\"").'",'.$c;
+            $lines_it[]="\t\"".addcslashes($v['it'],"\\\"").'",';
+        }
+        $loop[]=[
+            'key'=>$key,
+            'en'=>$en,
+            'it'=>$it,
+            'kind'=>$kind,
+            'sep'=>$n>0 ? ',' : '',
+            'comment'=>trim($tab['comment'] ?? ''),
+            'entries_en'=>implode("\n",$lines_en),
+            'entries_it'=>implode("\n",$lines_it),
+        ];
+        ++$n;
+    }
+    return $loop;
 }

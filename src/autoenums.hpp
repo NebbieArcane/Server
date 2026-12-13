@@ -1,5 +1,5 @@
 /* GENERATED FILE DO NOT TOUCH
- * Generated from /Users/corrado/Github/Server/shutils/enums.json by code_generator.php */
+ * Generated from /app/shutils/enums.json by code_generator.php */
 /*ALARMUD* (Do not remove *ALARMUD*, used to automagically manage these lines
  *ALARMUD* AlarMUD 2.0
  *ALARMUD* See COPYING for licence information
@@ -59,6 +59,7 @@ Bitvector for 'affected_by'*/
 	constexpr unsigned long AFF2_AFK                                     =64;
 	constexpr unsigned long AFF2_PKILLER                                 =128;
 	constexpr unsigned long AFF2_DANGER_SENSE                            =256; /*Montero 16-Sep-18*/
+	constexpr unsigned long AFF2_QUEST                                   =512; /*PG in missione (etichetta QUEST in affected_bits2)*/
 // Flag type: E_CLASSES -- start
 	constexpr unsigned long CLASS_MAGIC_USER                             =1;
 	constexpr unsigned long CLASS_CLERIC                                 =2;
@@ -1771,6 +1772,8 @@ extern std::string translate(const e_wear e);
 extern bool enum_validate(const e_wear value);
 extern std::ostream & operator<<(std::ostream &out,const e_wear value);
 } // namespace G
+/** Tabelle etichette en/it (sezione "labels" di enums.json) come oggetto JSON: {"nome":{"kind","en":[...],"it":[...]},...}. */
+extern std::string label_tables_json();
 template<typename T>
 std::string t(T e) {
     return G::translate(e);
