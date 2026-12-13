@@ -227,6 +227,9 @@ void procarea_relocate_pc_corpse_to_temple(struct char_data* ch, struct obj_data
 /** pray DarkStar aiuto: in dimensione → tempio; fuori con istanza attiva → ingresso. */
 bool procarea_try_darkstar_aid(struct char_data* ch, const char* prayer);
 
+/** Secondi che mancano prima di poter richiedere di nuovo l'aiuto di DarkStar (0 = disponibile). */
+int procarea_darkstar_aid_cooldown_seconds(struct char_data* ch);
+
 /** pray DarkStar tempio: dalla piazza al tempio, solo senza istanza attiva (solo/gruppo). */
 bool procarea_try_darkstar_temple_visit(struct char_data* ch, const char* prayer);
 

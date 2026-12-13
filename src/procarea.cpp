@@ -2311,6 +2311,11 @@ bool procarea_try_darkstar_aid(struct char_data* ch, const char* prayer) {
 	return procarea_darkstar_aid_impl(ch, prayer);
 }
 
+int procarea_darkstar_aid_cooldown_seconds(struct char_data* ch) {
+	int seconds_left = 0;
+	return procarea_darkstar_exit_on_cooldown(ch, seconds_left) ? seconds_left : 0;
+}
+
 bool procarea_try_darkstar_temple_visit(struct char_data* ch, const char* prayer) {
 	if(ch == nullptr || prayer == nullptr || !IS_PC(ch)) {
 		return false;

@@ -42,6 +42,7 @@
 #include "act.wizard.hpp"
 #include "object_instance.hpp"
 #include "obj_value.hpp"
+#include "procarea.hpp"
 #include "breath.hpp"
 #include "spec_dragon.hpp"
 #include "cmdid.hpp"
@@ -5553,10 +5554,6 @@ ACTION_FUNC(do_attribute) {
 
 				switch(aff->type) {
 				case SKILL_SNEAK:
-				case SPELL_POISON:
-				case SPELL_CURSE:
-				case SPELL_PRAYER:
-				case SPELL_FEEBLEMIND:
 				case SKILL_SWIM:
 				case SKILL_SPY:
 				case SKILL_FIRST_AID:
@@ -5586,6 +5583,43 @@ ACTION_FUNC(do_attribute) {
 								spellLine += "$c0005)";
 							}
 						}
+						/* Bonus/malus numerici di tutti gli affect di questo incantesimo:
+						 * "(FUOCO +55)", "(PUNTI-FERITA +12, TIRO-PER-COLPIRE +1)". */
+						std::string bonus;
+						const auto add_bonus = [&bonus](const char* label, long value) {
+							bonus += bonus.empty() ? " ($c0011" : "$c0005, $c0011";
+							bonus += label;
+							bonus += value > 0 ? " +" : " ";
+							bonus += std::to_string(value);
+						};
+						for(const affected_type* a = ch->affected; a != nullptr; a = a->next) {
+							if(a->type != aff->type) {
+								continue;
+							}
+							if(a->location == APPLY_RESISTANCE) {
+								const int pts = ResistAffectPoints(static_cast<int>(a->modifier));
+								if(pts == 0) {
+									continue;
+								}
+								const auto bits = static_cast<unsigned>(a->bitvector);
+								for(std::size_t i = 0; *immunity_names_ita[i] != '\n'; ++i) {
+									if((bits & (1u << i)) != 0u) {
+										add_bonus(immunity_names_ita[i], pts);
+									}
+								}
+								continue;
+							}
+							if(a->location <= APPLY_NONE || a->location >= E_APPLY_COUNT ||
+									a->location == APPLY_SKIP || a->modifier == 0 ||
+									ApplyModifierBitNames(a->location) != nullptr) {
+								continue;
+							}
+							add_bonus(apply_types_ita[a->location], a->modifier);
+						}
+						if(!bonus.empty()) {
+							spellLine += bonus;
+							spellLine += "$c0005)";
+						}
 						act(spellLine.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 					}
 
@@ -5593,6 +5627,16 @@ ACTION_FUNC(do_attribute) {
 				}
 			}
 		}
+	}
+
+	/* Attesa per la prossima richiesta di aiuto a DarkStar (non e' un affect). */
+	const int darkstar_left = procarea_darkstar_aid_cooldown_seconds(ch);
+	if(darkstar_left > 0) {
+		const int minutes = (darkstar_left + 59) / 60;
+		std::string line = "\n\r$c0005Aiuto di $c0014DarkStar$c0005: disponibile tra $c0014";
+		line += std::to_string(minutes);
+		line += minutes == 1 ? "$c0005 minuto" : "$c0005 minuti";
+		act(line.c_str(), false, ch, nullptr, nullptr, TO_CHAR);
 	}
 }
 
