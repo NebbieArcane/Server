@@ -396,7 +396,7 @@ $c0009Nota:$c0007 se cercavi l'incantesimo Sleep, digita: help spell sleep
 #
 "SPELLPOWER" "SP"
 
-Lo spellpower (SP) aumenta danni magici, cure, dispel e scudi.
+Lo spellpower (SP) aumenta danni magici, cure, dispel, scudi e protezioni.
 Totale = bonus da equip + max(0, INT - 13).
 
 | $c0011Offensivo (ST)   $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
@@ -407,6 +407,10 @@ Totale = bonus da equip + max(0, INT - 13).
 |                    fino a +(SP-10)% dopo un save (max 50%)
 | $c0011Scudi            $c0007: max(mana/N, mana*(SP-10)/(10*N))
 |                    (manashield, mind over matter)
+| $c0011Protezioni       $c0007: punti di resistenza 45 + SP/2 (mono) o 45 + SP/3
+|                    (multi), max 65/60; di gruppo base 40
+|                    (protection from fire/cold/energy/electricity/drain,
+|                    stone skin, barkskin)
 
 Le spell ad area (stanza / multi-target) usano il bonus AOE, piu' debole
 di quello single-target. I proc di arma che lanciano spell non ricevono

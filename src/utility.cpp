@@ -4727,14 +4727,14 @@ int ResistAffectCap(int modifier) {
 	return modifier < 0 ? 0 : modifier / kResistAffectCapScale;
 }
 
-int ProtectionResistModifier(char_data* caster) {
+int ProtectionResistModifier(char_data* caster, int base) {
 	if(caster == nullptr) {
-		return ResistAffectEncodeBuff(kProtectionResistBase, kProtectionResistCapMulti);
+		return ResistAffectEncodeBuff(base, kProtectionResistCapMulti);
 	}
 	const bool mono = HowManyClasses(caster) == 1;
 	const int sp = SpellpowerTotal(caster);
 	const int bonus = sp > 0 ? sp / (mono ? 2 : 3) : 0;
-	return ResistAffectEncodeBuff(kProtectionResistBase + bonus,
+	return ResistAffectEncodeBuff(base + bonus,
 		mono ? kProtectionResistCapMono : kProtectionResistCapMulti);
 }
 

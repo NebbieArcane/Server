@@ -49,6 +49,8 @@
 #include "spell_parser.hpp"
 #include "spells2.hpp"
 #include "object_instance.hpp"
+#include "character_item_loss.hpp"
+#include "toon_migration.hpp"
 namespace Alarmud {
 
 
@@ -3750,6 +3752,34 @@ void disintegrate_core(byte level, struct char_data* ch,  struct char_data* vict
 						act("$p di $N diviene $c0001incandescente$c0007 e "
 							"sparisce in una $c0008nuvola$c0007 di $c0008fumo$c0007!", TRUE, ch, obj, victim,
 							TO_ROOM);
+					/* Traccia la distruzione come MakeScrap (snapshot SCRAP in
+					 * character_inventory e audit character_item_loss), ma senza
+					 * lasciare frammenti a terra: l'oggetto svanisce nella nuvola
+					 * di fumo. Va fatto prima di unequip, finche' eq_pos e i
+					 * collegamenti al proprietario sono validi. */
+					if(IS_PC(victim)) {
+						mudlog(LOG_PLAYERS,
+							   "disintegrate: %s (vnum %d) of %s destroyed by %s",
+							   obj->short_description ? obj->short_description : "?",
+							   ObjVnum(obj), GET_NAME(victim), GET_NAME(ch));
+#if USE_MYSQL
+						if(toon_is_migrated_by_name(GET_NAME(victim))) {
+							character_item_loss_log(victim, obj, kItemLossDisintegrate,
+													std::string("disintegrate by ") + GET_NAME(ch));
+							if(!mark_scrapped_item_mysql(GET_NAME(victim), obj)) {
+								mudlog(LOG_SYSERR,
+									   "disintegrate: mark_scrapped_item_mysql failed for %s",
+									   GET_NAME(victim));
+							}
+						}
+#endif
+					}
+					else {
+						mudlog(LOG_CHECK,
+							   "disintegrate: %s (vnum %d) of %s destroyed by %s",
+							   obj->short_description ? obj->short_description : "?",
+							   ObjVnum(obj), GET_NAME(victim), GET_NAME(ch));
+					}
 					if(obj->carried_by) {
 						/* remove the obj */
 						obj_from_char(obj);

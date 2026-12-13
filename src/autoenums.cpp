@@ -1,5 +1,5 @@
 /* GENERATED FILE DO NOT TOUCH
- * Generated from /app/shutils/enums.json by code_generator.php */
+ * Generated from /Users/corrado/Github/Server/shutils/enums.json by code_generator.php */
 /*ALARMUD* (Do not remove *ALARMUD*, used to automagically manage these lines
  *ALARMUD* AlarMUD 2.0
  *ALARMUD* See COPYING for licence information
@@ -3244,6 +3244,10 @@ const char* spells[] = {
 	"divine rebuke", /* 312 SPELL_DIVINE_REBUKE */
 	"thornbind", /* 313 SPELL_THORNBIND */
 	"mind spike", /* 314 SKILL_MIND_SPIKE */
+	"protection from fire group", /* 315 SPELL_PROT_FIRE_GROUP */
+	"protection from cold group", /* 316 SPELL_PROT_COLD_GROUP */
+	"protection from energy group", /* 317 SPELL_PROT_ENERGY_GROUP */
+	"protection from electricity group", /* 318 SPELL_PROT_ELEC_GROUP */
 	"\n"
 };
 const char* spells_ita[] = {
@@ -3464,7 +3468,7 @@ const char* spells_ita[] = {
 	"oscurita",
 	"globo minore di invulnerabilita",
 	"globo maggiore di invulnerabilita",
-	"protezione dal risucchio",
+	"protezione dalla necrosi",
 	"protezione dal soffio",
 	"campo anti-magia",
 	"porta dimensionale",
@@ -3561,6 +3565,10 @@ const char* spells_ita[] = {
 	"rimprovero divino",
 	"laccio di spine",
 	"spina mentale",
+	"protezione dal fuoco di gruppo",
+	"protezione dal freddo di gruppo",
+	"protezione dalla forza di gruppo",
+	"protezione dai fulmini di gruppo",
 	"\n"
 };
 namespace {

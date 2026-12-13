@@ -300,16 +300,20 @@ int SpellpowerTotal(const struct char_data* ch);
 constexpr int kResistAffectCapScale = 1000;
 /** Protezioni: base 45 + spellpower/2 (mono) o /3 (multi), tetto 65 / 60. */
 constexpr int kProtectionResistBase = 45;
+/** Protezioni di gruppo: stessa formula ma base 40 (stessi tetti 65 / 60). */
+constexpr int kProtectionGroupResistBase = 40;
 constexpr int kProtectionResistCapMono = 65;
 constexpr int kProtectionResistCapMulti = 60;
 [[nodiscard]] int ResistAffectEncodeBuff(int points, int cap);
 [[nodiscard]] int ResistAffectPoints(int modifier);
 [[nodiscard]] int ResistAffectCap(int modifier);
-/** Modifier APPLY_RESISTANCE di una protezione lanciata da caster (calcolato al cast). */
-[[nodiscard]] int ProtectionResistModifier(struct char_data* caster);
+/** Modifier APPLY_RESISTANCE di una protezione lanciata da caster (calcolato al cast).
+ *  base: 45 per le protezioni singole, 40 (kProtectionGroupResistBase) per quelle di gruppo. */
+[[nodiscard]] int ProtectionResistModifier(struct char_data* caster,
+										   int base = kProtectionResistBase);
 /**
  * Tetto della resistenza necrotica di un PG sul danno: 50, 80 se la razza
- * e' immune al necrotico; una protezione dal risucchio attiva lo alza fino
+ * e' immune al necrotico; una protezione dalla necrosi attiva lo alza fino
  * al suo tetto (60/65). Mai immune.
  */
 [[nodiscard]] int NecroticPcDamageCap(const struct char_data* ch);

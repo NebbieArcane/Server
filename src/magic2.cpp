@@ -33,6 +33,7 @@
 #include "magicutils.hpp"
 #include "phase_boss.hpp"
 #include "regen.hpp"
+#include "skills.hpp"
 #include "spell_parser.hpp"
 #include "maximums.hpp"
 
@@ -2965,6 +2966,81 @@ void spell_prot_elec(byte level, struct char_data* ch,
 		}
 		act(buf,FALSE,ch,0,victim,TO_CHAR);
 	}
+}
+
+namespace {
+
+/**
+ * Protezione di gruppo da un elemento: il lanciatore e ogni membro del suo gruppo
+ * presente nella stanza ricevono un affect APPLY_RESISTANCE (base 40 + spellpower/2
+ * mono o /3 multi, tetto 65/60). Il valore e' calcolato una sola volta sul lanciatore.
+ * Non si somma alla protezione singola: resist_apply_affect_layers tiene la migliore.
+ * Chi ha gia' la protezione di gruppo non viene toccato (come le protezioni singole).
+ * elem: l'elemento con preposizione e colori, es. "dal $c0009fuoco$c0007".
+ */
+void prot_group_apply(byte level, struct char_data* ch, int spl, unsigned long imm_bit,
+					  const std::string& elem) {
+	if(ch == nullptr || real_roomp(ch->in_room) == nullptr) {
+		return;
+	}
+	const int modifier = ProtectionResistModifier(ch, kProtectionGroupResistBase);
+	const std::string evoca_to_char = "Evochi uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a $N.";
+	const std::string evoca_to_room = "$n evoca uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a $N.";
+	const std::string evoca_to_vict = "$n evoca attorno a te uno $c0011scudo$c0007 di protezione " + elem + " di gruppo.";
+	const std::string evoca_self_char = "Evochi attorno a te uno $c0011scudo$c0007 di protezione " + elem + " di gruppo.";
+	const std::string evoca_self_room = "$n evoca attorno a se uno $c0011scudo$c0007 di protezione " + elem + " di gruppo.";
+	const std::string gia_other = "$N ha gia' uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a se.";
+	const std::string gia_self = "Hai gia' uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a te.";
+
+	for(struct char_data* dude = skip_anti_magic(ch, real_roomp(ch->in_room)->people); dude;
+			dude = skip_anti_magic(ch, dude->next_in_room)) {
+		if(dude != ch && !IS_FOLLOWING(ch, dude)) {
+			continue;
+		}
+		if(affected_by_spell(dude, spl)) {
+			act((dude == ch ? gia_self : gia_other).c_str(), FALSE, ch, 0, dude, TO_CHAR);
+			continue;
+		}
+		if(dude == ch) {
+			act(evoca_self_room.c_str(), FALSE, ch, 0, dude, TO_NOTVICT);
+			act(evoca_self_char.c_str(), FALSE, ch, 0, dude, TO_CHAR);
+		}
+		else {
+			act(evoca_to_room.c_str(), FALSE, ch, 0, dude, TO_NOTVICT);
+			act(evoca_to_char.c_str(), FALSE, ch, 0, dude, TO_CHAR);
+			act(evoca_to_vict.c_str(), FALSE, ch, 0, dude, TO_VICT);
+		}
+
+		struct affected_type af;
+		af.type      = spl;
+		af.modifier  = modifier;
+		af.location  = APPLY_RESISTANCE;
+		af.bitvector = static_cast<int>(imm_bit);
+		af.duration  = (int)level/10;
+		affect_to_char(dude, &af);
+	}
+}
+
+} // namespace
+
+void spell_prot_fire_group(byte level, struct char_data* ch,
+						   struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_FIRE_GROUP, IMM_FIRE, "dal $c0009fuoco$c0007");
+}
+
+void spell_prot_cold_group(byte level, struct char_data* ch,
+						   struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_COLD_GROUP, IMM_COLD, "dal $c0014freddo$c0007");
+}
+
+void spell_prot_energy_group(byte level, struct char_data* ch,
+							 struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_ENERGY_GROUP, IMM_ENERGY, "dall'$c0011energia$c0007");
+}
+
+void spell_prot_elec_group(byte level, struct char_data* ch,
+						   struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_ELEC_GROUP, IMM_ELEC, "dall'$c0012elettricita'$c0007");
 }
 
 void spell_prot_dragon_breath_fire(byte level, struct char_data* ch,

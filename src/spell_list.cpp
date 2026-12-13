@@ -4410,6 +4410,78 @@ void boot_spells() {
 		   /*align       */ 0,
 		   /*ostile      */ -1);
 
+	/* cast_prot_fire_group */
+	spello(315,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 49,
+		   /*Druid       */ 49,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_fire_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_cold_group */
+	spello(316,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 48,
+		   /*Druid       */ 48,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_cold_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_energy_group */
+	spello(317,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 47,
+		   /*Druid       */ IMMORTALE,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_energy_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_elec_group */
+	spello(318,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 46,
+		   /*Druid       */ 47,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_elec_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
 	/* cast_enchant_armor */
 	spello(260,
 		   /*beats       */ 48,

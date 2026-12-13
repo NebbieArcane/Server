@@ -17,6 +17,7 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <boost/algorithm/string.hpp>
 /***************************  General include ************************************/
@@ -1774,12 +1775,28 @@ ACTION_FUNC(do_steal) {
 	}
 }
 
+/* Larghezze fisse per le righe di do_practice (come %-Ns / %Nd di printf). */
+static std::string practice_pad_right(std::string_view text, std::size_t width) {
+	std::string out(text);
+	if(out.size() < width) {
+		out.append(width - out.size(), ' ');
+	}
+	return out;
+}
+
+static std::string practice_pad_left(std::string_view text, std::size_t width) {
+	std::string out(text);
+	if(out.size() < width) {
+		out.insert(0, width - out.size(), ' ');
+	}
+	return out;
+}
+
 ACTION_FUNC(do_practice) {
-	char buf[MAX_STRING_LENGTH*2], buffer[MAX_STRING_LENGTH*2], temp[20];
+	std::string buf;
+	std::string buffer;
 	int i,max;
 
-
-	buffer[0] = '\0';
 
 	const bool labels_it = wants_italian_labels(ch);
 
@@ -1811,18 +1828,18 @@ ACTION_FUNC(do_practice) {
 		for(i = 0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++)
 			if(CheckPrac(CLASS_WARRIOR,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned &&  // SALVO uso la nuova funz
 					IS_SET(ch->skills[ i + 1 ].flags, SKILL_KNOWN)) {
-				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
+				buf = practice_pad_right(spell_practice_label(i, labels_it), 70) + " " + how_good(ch->skills[i+1].learned);
 				if(IsSpecialized(ch->skills[i+1].special)) {
-					strcat(buf," (special)");
+					buf += " (special)";
 				}
-				strcat(buf," \n\r");
-				if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+				buf += " \n\r";
+				if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 					break;
 				}
-				strcat(buffer, buf);
-				strcat(buffer, "\r");
+				buffer += buf;
+				buffer += "\r";
 			}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -1838,19 +1855,18 @@ ACTION_FUNC(do_practice) {
 		for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++)
 			if(CheckPrac(CLASS_THIEF,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned  // SALVO uso la nuova funz
 					&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(),
-						how_good(ch->skills[i+1].learned));
+				buf = practice_pad_right(spell_practice_label(i, labels_it), 70) + " " + how_good(ch->skills[i+1].learned);
 				if(IsSpecialized(ch->skills[i+1].special)) {
-					strcat(buf," (special)");
+					buf += " (special)";
 				}
-				strcat(buf," \n\r");
-				if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+				buf += " \n\r";
+				if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 					break;
 				}
-				strcat(buffer, buf);
-				strcat(buffer, "\r");
+				buffer += buf;
+				buffer += "\r";
 			}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -1866,25 +1882,25 @@ ACTION_FUNC(do_practice) {
 				if(spell_info[i+1].spell_pointer &&
 						spell_info[i+1].min_level_magic == max &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_magic,
-							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_magic)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[ i + 1 ].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+			if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -1895,13 +1911,13 @@ ACTION_FUNC(do_practice) {
 			send_to_char("Scommetto che pensi di essere uno stregone.\n\r", ch);
 			return;
 		}
-		sprintf(buf, "Puoi memorizzare un incantesimo %d volte, per un totale di %d "
-				"incantesimi memorizzati.\n\r",
-				MaxCanMemorize(ch,0),TotalMaxCanMem(ch));
-		send_to_char(buf,ch);
-		sprintf(buf, "Hai attualmente %d incantesimi memorizzati.\n\r",
-				TotalMemorized(ch));
-		send_to_char(buf,ch);
+		buf = "Puoi memorizzare un incantesimo " + std::to_string(MaxCanMemorize(ch,0)) +
+			" volte, per un totale di " + std::to_string(TotalMaxCanMem(ch)) +
+			" incantesimi memorizzati.\n\r";
+		send_to_char(buf.c_str(),ch);
+		buf = "Hai attualmente " + std::to_string(TotalMemorized(ch)) +
+			" incantesimi memorizzati.\n\r";
+		send_to_char(buf.c_str(),ch);
 		send_to_char("Il tuo libro contiene i seguenti incantesimi:\n\r", ch);
 		for(max=1; max<=GET_LEVEL(ch,SORCERER_LEVEL_IND); max++) { // SALVO corretto max deve partire da 1
 			for(i=0; *spells[i] != '\n'; i++) {
@@ -1909,29 +1925,28 @@ ACTION_FUNC(do_practice) {
 						spell_info[i+1].min_level_sorcerer == max &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN) &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN_SORCERER)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_sorcerer,
-							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_sorcerer)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[i+1].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
 					if(MEMORIZED(ch,i+1)) {
-						sprintf(temp," x%d",ch->skills[i+1].nummem);
-						strcat(buf,temp);
+						buf += " x" + std::to_string(ch->skills[i+1].nummem);
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+			if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -1948,28 +1963,28 @@ ACTION_FUNC(do_practice) {
 				if(spell_info[i+1].spell_pointer &&
 						(spell_info[i+1].min_level_cleric==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_cleric,
-							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_cleric)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[i+1].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
 					if(MEMORIZED(ch,i+1)) {
-						strcat(buf," (memorized)");
+						buf += " (memorized)";
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+			if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -1986,25 +2001,25 @@ ACTION_FUNC(do_practice) {
 				if(spell_info[i+1].spell_pointer &&
 						(spell_info[i+1].min_level_druid==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_druid,
-							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_druid)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[i+1].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > MAX_STRING_LENGTH-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > MAX_STRING_LENGTH-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > MAX_STRING_LENGTH-2) {
+			if(buf.size()+buffer.size() > MAX_STRING_LENGTH-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -2020,20 +2035,20 @@ ACTION_FUNC(do_practice) {
 		for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 			if(CheckPrac(CLASS_MONK,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned  // SALVO uso la nuova funz
 					&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-				sprintf(buf,"%-60s %-13s",spell_practice_label(i, labels_it).c_str(),
-						how_good(ch->skills[i+1].learned));
+				buf = practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+						practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 				if(IsSpecialized(ch->skills[i+1].special)) {
-					strcat(buf," (special)");
+					buf += " (special)";
 				}
-				strcat(buf," \n\r");
-				if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+				buf += " \n\r";
+				if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 					break;
 				}
-				strcat(buffer, buf);
-				strcat(buffer, "\r");
+				buffer += buf;
+				buffer += "\r";
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -2048,19 +2063,19 @@ ACTION_FUNC(do_practice) {
 		for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 			if(CheckPrac(CLASS_BARBARIAN,i+1,GetMaxLevel(ch)) && ch->skills[i+1].learned  // SALVO uso la nuova funz
 					&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
+				buf = practice_pad_right(spell_practice_label(i, labels_it), 70) + " " + how_good(ch->skills[i+1].learned);
 				if(IsSpecialized(ch->skills[i+1].special)) {
-					strcat(buf," (special)");
+					buf += " (special)";
 				}
-				strcat(buf," \n\r");
-				if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+				buf += " \n\r";
+				if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 					break;
 				}
-				strcat(buffer, buf);
-				strcat(buffer, "\r");
+				buffer += buf;
+				buffer += "\r";
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -2077,25 +2092,25 @@ ACTION_FUNC(do_practice) {
 			for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 				if(ch->skills[i+1].learned && (spell_info[i+1].min_level_ranger==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_ranger,
-							spell_practice_label(i, labels_it).c_str(),how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_ranger)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[i+1].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+			if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -2112,25 +2127,25 @@ ACTION_FUNC(do_practice) {
 			for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 				if(ch->skills[i+1].learned && (spell_info[i+1].min_level_psi==max) &&
 						IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_psi,
-							spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_psi)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[i+1].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+			if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -2147,25 +2162,25 @@ ACTION_FUNC(do_practice) {
 			for(i=0; *spells[i] != '\n' && i < MAX_SPL_LIST; i++) {
 				if(ch->skills[i+1].learned && (spell_info[i+1].min_level_paladin==max)
 						&& IS_SET(ch->skills[i+1].flags,SKILL_KNOWN)) {
-					sprintf(buf,"[%2d] %-60s %-13s",
-							spell_info[i+1].min_level_paladin,
-							spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
+					buf = "[" + practice_pad_left(std::to_string(static_cast<int>(spell_info[i+1].min_level_paladin)), 2) + "] " +
+							practice_pad_right(spell_practice_label(i, labels_it), 70) + " " +
+							practice_pad_right(how_good(ch->skills[i+1].learned), 13);
 					if(IsSpecialized(ch->skills[i+1].special)) {
-						strcat(buf," (special)");
+						buf += " (special)";
 					}
-					strcat(buf," \n\r");
-					if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+					buf += " \n\r";
+					if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 						break;
 					}
-					strcat(buffer, buf);
-					strcat(buffer, "\r");
+					buffer += buf;
+					buffer += "\r";
 				}
 			}
-			if(strlen(buf)+strlen(buffer) > (MAX_STRING_LENGTH*2)-2) {
+			if(buf.size()+buffer.size() > (MAX_STRING_LENGTH*2)-2) {
 				break;
 			}
 		}
-		page_string(ch->desc, buffer, 1);
+		page_string(ch->desc, buffer.c_str(), 1);
 		return;
 	}
 	break;
@@ -2213,12 +2228,12 @@ ACTION_FUNC(do_practice) {
 				else if(!IS_PRINCE(ch) && CheckPrac(0,i+1,GetMaxLevel(ch))) {
 					continue;
 				}
-				sprintf(buf,"%-60s %s",spell_practice_label(i, labels_it).c_str(), how_good(ch->skills[i+1].learned));
+				buf = practice_pad_right(spell_practice_label(i, labels_it), 70) + " " + how_good(ch->skills[i+1].learned);
 				if(IsSpecialized(ch->skills[i+1].special)) {
-					strcat(buf," (special)");
+					buf += " (special)";
 				}
-				strcat(buf," \n\r");
-				send_to_char(buf,ch);
+				buf += " \n\r";
+				send_to_char(buf.c_str(),ch);
 			}
 		}
 		return;

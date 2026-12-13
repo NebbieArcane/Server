@@ -5515,10 +5515,12 @@ int GetWeaponDam(struct char_data* ch, struct char_data* v,
 			if((obj = unequip_char(ch, WIELD))!=NULL) {
 				MakeScrap(ch,v, obj);
 				dam += 1;
+				/* MakeScrap estrae l'oggetto: wielded non va piu' usato. */
+				wielded = nullptr;
 			}
 		}
 		/* aarcerak bug fix..get_str(ch) can't be used because of additional str */
-		if(wielded->obj_flags.weight > str_app[STRENGTH_APPLY_INDEX(ch)].wield_w) {
+		if(wielded && wielded->obj_flags.weight > str_app[STRENGTH_APPLY_INDEX(ch)].wield_w) {
 			if(ch->equipment[HOLD]) {
 				/*
 				 * its too heavy to wield properly
@@ -5533,7 +5535,7 @@ int GetWeaponDam(struct char_data* ch, struct char_data* v,
 		 */
 
 
-		for(j=0; j<MAX_OBJ_AFFECT; j++) {
+		for(j=0; wielded && j<MAX_OBJ_AFFECT; j++) {
 			if(wielded->affected[j].location == APPLY_RACE_SLAYER) {
 				if(wielded->affected[j].modifier == GET_RACE(v)) {
 					mudlog(LOG_CHECK, "race slay X2");
@@ -6792,7 +6794,7 @@ int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
 
 	int r = GetEffectiveResistance(ch, Our_Bit);
 	/* Necrotic (IMM_DRAIN): un PG (qui ch e' la VITTIMA) conta al massimo +50
-	 * (+80 se la razza e' immune, fino a 60/65 con protezione dal risucchio),
+	 * (+80 se la razza e' immune, fino a 60/65 con protezione dalla necrosi),
 	 * quindi non e' mai immune al danno necrotic. */
 	if(Our_Bit == IMM_DRAIN && IS_PC(ch)) {
 		r = std::min(r, NecroticPcDamageCap(ch));
@@ -6835,7 +6837,6 @@ int DamageOneItem(struct char_data* ch, int dam_type, struct obj_data* obj) {
 }
 
 void MakeScrap(struct char_data* ch,struct char_data* v, struct obj_data* obj) {
-	char buf[200];
 	struct obj_data* t, *x;
 	struct char_data* owner = nullptr;
 
@@ -6873,15 +6874,17 @@ void MakeScrap(struct char_data* ch,struct char_data* v, struct obj_data* obj) {
 
 	t = read_object(30, VIRTUAL);
 
-	sprintf(buf, "I frammenti di %s sono sparsi qui per terra.",
-			obj->short_description);
+	const std::string desc = "I frammenti di " +
+		std::string(obj->short_description ? obj->short_description : "") +
+		" sono sparsi qui per terra.";
 
 	free(t->description);
-	t->description = (char*)strdup(buf);
+	t->description = strdup(desc.c_str());
 
-    sprintf(buf, "i frammenti di %s", obj->short_description);
-    free(t->short_description);
-    t->short_description = (char*)strdup(buf);
+	const std::string sdesc = "i frammenti di " +
+		std::string(obj->short_description ? obj->short_description : "");
+	free(t->short_description);
+	t->short_description = strdup(sdesc.c_str());
 
 	if(obj->carried_by) {
 		obj_from_char(obj);

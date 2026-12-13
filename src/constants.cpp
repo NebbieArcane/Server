@@ -397,6 +397,10 @@ const char* spell_wear_off_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"La tua protezione di gruppo dal $c0009fuoco$c0007 svanisce.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"La tua protezione di gruppo dal $c0014freddo$c0007 svanisce.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La tua protezione di gruppo dall'$c0011energia$c0007 svanisce.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La tua protezione di gruppo dall'$c0012elettricita'$c0007 svanisce.",
 											"\n"
 };
 /*Messaggio per la stanza quando una spell/skill scade*/
@@ -716,6 +720,10 @@ const char* spell_wear_off_room_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"$n sembra meno protett$b dal $c0009fuoco$c0007 di gruppo.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"$n sembra meno protett$b dal $c0014freddo$c0007 di gruppo.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"$n sembra meno protett$b dall'$c0011energia$c0007 di gruppo.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"$n sembra meno protett$b dall'$c0012elettricita'$c0007 di gruppo.",
 											"\n"
 };
 /* Messaggio di preavviso di fine spell*/
@@ -1035,6 +1043,10 @@ const char* spell_wear_off_soon_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"La tua protezione di gruppo dal $c0009fuoco$c0007 si indebolisce un attimo.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"La tua protezione di gruppo dal $c0014freddo$c0007 si indebolisce un attimo.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La tua protezione di gruppo dall'$c0011energia$c0007 si indebolisce un attimo.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La tua protezione di gruppo dall'$c0012elettricita'$c0007 si indebolisce un attimo.",
 											"\n"
 };
 
@@ -1354,6 +1366,10 @@ const char* spell_wear_off_soon_room_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"La protezione di gruppo dal $c0009fuoco$c0007 di $n svanisce per un momento.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"La protezione di gruppo dal $c0014freddo$c0007 di $n svanisce per un momento.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La protezione di gruppo dall'$c0011energia$c0007 di $n svanisce per un momento.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La protezione di gruppo dall'$c0012elettricita'$c0007 di $n svanisce per un momento.",
 											"\n"
 
 };
@@ -3701,6 +3717,10 @@ const char* spell_desc[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"",
 	/*	313 SPELL_THORNBIND */	"",
 	/*	314 SKILL_MIND_SPIKE */	"",
+	/*	315 SPELL_PROT_FIRE_GROUP */	"$n ha una protezione magica di gruppo contro il $c0009fuoco$c0007.",
+	/*	316 SPELL_PROT_COLD_GROUP */	"$n ha una protezione magica di gruppo contro il $c0014freddo$c0007.",
+	/*	317 SPELL_PROT_ENERGY_GROUP */	"$n ha una protezione magica di gruppo contro l'$c0011energia$c0007.",
+	/*	318 SPELL_PROT_ELEC_GROUP */	"$n ha una protezione magica di gruppo contro l'$c0012elettricita'$c0007.",
 											"\n"
 };
 

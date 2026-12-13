@@ -4543,7 +4543,7 @@
 				{"en": "darkness", "it": "oscurita"},
 				{"en": "minor invulnerability", "it": "globo minore di invulnerabilita"},
 				{"en": "major invulnerability", "it": "globo maggiore di invulnerabilita"},
-				{"en": "protection from drain", "it": "protezione dal risucchio"},
+				{"en": "protection from drain", "it": "protezione dalla necrosi"},
 				{"en": "protection from breath", "it": "protezione dal soffio"},
 				{"en": "anti magic shell", "it": "campo anti-magia", "c": "/* anti magic shell */"},
 				{"en": "doorway", "it": "porta dimensionale"},
@@ -4639,7 +4639,11 @@
 				{"en": "spellshatter", "it": "spezza incantesimi", "c": "/* 311 SPELL_SPELLSHATTER */"},
 				{"en": "divine rebuke", "it": "rimprovero divino", "c": "/* 312 SPELL_DIVINE_REBUKE */"},
 				{"en": "thornbind", "it": "laccio di spine", "c": "/* 313 SPELL_THORNBIND */"},
-				{"en": "mind spike", "it": "spina mentale", "c": "/* 314 SKILL_MIND_SPIKE */"}
+				{"en": "mind spike", "it": "spina mentale", "c": "/* 314 SKILL_MIND_SPIKE */"},
+				{"en": "protection from fire group", "it": "protezione dal fuoco di gruppo", "c": "/* 315 SPELL_PROT_FIRE_GROUP */"},
+				{"en": "protection from cold group", "it": "protezione dal freddo di gruppo", "c": "/* 316 SPELL_PROT_COLD_GROUP */"},
+				{"en": "protection from energy group", "it": "protezione dalla forza di gruppo", "c": "/* 317 SPELL_PROT_ENERGY_GROUP */"},
+				{"en": "protection from electricity group", "it": "protezione dai fulmini di gruppo", "c": "/* 318 SPELL_PROT_ELEC_GROUP */"}
 			]
 		}
 	}

@@ -5292,6 +5292,82 @@ void cast_prot_elec(byte level, struct char_data* ch, const char* arg, int type,
 }
 
 
+void cast_prot_fire_group(byte level, struct char_data* ch, const char* arg, int type,
+						   struct char_data* tar_ch, struct obj_data* tar_obj) {
+	if(blocked_by_anti_magic(ch, nullptr, SPELL_PROT_FIRE_GROUP)) {
+		return;
+	}
+	switch(type) {
+	case SPELL_TYPE_SPELL:
+	case SPELL_TYPE_POTION:
+	case SPELL_TYPE_SCROLL:
+	case SPELL_TYPE_WAND:
+	case SPELL_TYPE_STAFF:
+		spell_prot_fire_group(level, ch, ch, nullptr);
+		break;
+	default :
+		mudlog(LOG_SYSERR, "Serious screw-up in cast_prot_fire_group!");
+		break;
+	}
+}
+
+void cast_prot_cold_group(byte level, struct char_data* ch, const char* arg, int type,
+						   struct char_data* tar_ch, struct obj_data* tar_obj) {
+	if(blocked_by_anti_magic(ch, nullptr, SPELL_PROT_COLD_GROUP)) {
+		return;
+	}
+	switch(type) {
+	case SPELL_TYPE_SPELL:
+	case SPELL_TYPE_POTION:
+	case SPELL_TYPE_SCROLL:
+	case SPELL_TYPE_WAND:
+	case SPELL_TYPE_STAFF:
+		spell_prot_cold_group(level, ch, ch, nullptr);
+		break;
+	default :
+		mudlog(LOG_SYSERR, "Serious screw-up in cast_prot_cold_group!");
+		break;
+	}
+}
+
+void cast_prot_energy_group(byte level, struct char_data* ch, const char* arg, int type,
+						   struct char_data* tar_ch, struct obj_data* tar_obj) {
+	if(blocked_by_anti_magic(ch, nullptr, SPELL_PROT_ENERGY_GROUP)) {
+		return;
+	}
+	switch(type) {
+	case SPELL_TYPE_SPELL:
+	case SPELL_TYPE_POTION:
+	case SPELL_TYPE_SCROLL:
+	case SPELL_TYPE_WAND:
+	case SPELL_TYPE_STAFF:
+		spell_prot_energy_group(level, ch, ch, nullptr);
+		break;
+	default :
+		mudlog(LOG_SYSERR, "Serious screw-up in cast_prot_energy_group!");
+		break;
+	}
+}
+
+void cast_prot_elec_group(byte level, struct char_data* ch, const char* arg, int type,
+						   struct char_data* tar_ch, struct obj_data* tar_obj) {
+	if(blocked_by_anti_magic(ch, nullptr, SPELL_PROT_ELEC_GROUP)) {
+		return;
+	}
+	switch(type) {
+	case SPELL_TYPE_SPELL:
+	case SPELL_TYPE_POTION:
+	case SPELL_TYPE_SCROLL:
+	case SPELL_TYPE_WAND:
+	case SPELL_TYPE_STAFF:
+		spell_prot_elec_group(level, ch, ch, nullptr);
+		break;
+	default :
+		mudlog(LOG_SYSERR, "Serious screw-up in cast_prot_elec_group!");
+		break;
+	}
+}
+
 void cast_enchant_armor(byte level, struct char_data* ch, const char* arg, int type,
 						struct char_data* tar_ch, struct obj_data* tar_obj) {
 	if(blocked_by_anti_magic(ch, nullptr, SPELL_ENCHANT_ARMOR)) {
