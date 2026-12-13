@@ -2220,9 +2220,9 @@ void spell_barkskin(byte level, struct char_data* ch,
 
 				af.type      = SPELL_BARKSKIN;
 				af.duration  = 24;
-				af.modifier  = IMM_COLD;
-				af.location  = APPLY_IMMUNE;
-				af.bitvector = 0;
+				af.modifier  = ProtectionResistModifier(ch);
+				af.location  = APPLY_RESISTANCE;
+				af.bitvector = static_cast<int>(IMM_COLD);
 				affect_to_char(ch, &af);
 			}
 			if(level > 40) {
@@ -2230,9 +2230,9 @@ void spell_barkskin(byte level, struct char_data* ch,
 
 				af.type      = SPELL_BARKSKIN;
 				af.duration  = 24;
-				af.modifier  = IMM_PIERCE;
-				af.location  = APPLY_IMMUNE;
-				af.bitvector = 0;
+				af.modifier  = ProtectionResistModifier(ch);
+				af.location  = APPLY_RESISTANCE;
+				af.bitvector = static_cast<int>(IMM_PIERCE);
 				affect_to_char(ch, &af);
 			}
 			if(level > 45) {
@@ -2240,9 +2240,9 @@ void spell_barkskin(byte level, struct char_data* ch,
 
 				af.type      = SPELL_BARKSKIN;
 				af.duration  = 24;
-				af.modifier  = IMM_ACID;
-				af.location  = APPLY_IMMUNE;
-				af.bitvector = 0;
+				af.modifier  = ProtectionResistModifier(ch);
+				af.location  = APPLY_RESISTANCE;
+				af.bitvector = static_cast<int>(IMM_ACID);
 				affect_to_char(ch, &af);
 			}
 			if(level > 49) {
@@ -2250,9 +2250,9 @@ void spell_barkskin(byte level, struct char_data* ch,
 
 				af.type      = SPELL_BARKSKIN;
 				af.duration  = 24;
-				af.modifier  = IMM_ELEC;
-				af.location  = APPLY_IMMUNE;
-				af.bitvector = 0;
+				af.modifier  = ProtectionResistModifier(ch);
+				af.location  = APPLY_RESISTANCE;
+				af.bitvector = static_cast<int>(IMM_ELEC);
 				affect_to_char(ch, &af);
 			}
 		}

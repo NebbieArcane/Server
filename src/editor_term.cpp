@@ -643,10 +643,17 @@ void EditorShowChoiceMenuItems(struct char_data* ch, const char* title,
 	if(ch == nullptr || items == nullptr || count < 0) {
 		return;
 	}
-	static const int kCols2[2] = {5, 45};
-	static const int kCols3[3] = {5, 30, 55};
 	const int ncols = (layout.columns == 3) ? 3 : 2;
-	const int* const cols = (ncols == 3) ? kCols3 : kCols2;
+	/* Larghezza colonna: quella storica (25 o 40) oppure la voce piu' lunga
+	 * + 2 spazi, cosi' le etichette lunghe (es. italiane) non si sovrappongono. */
+	int width = (ncols == 3) ? 25 : 40;
+	for(int i = 0; i < count; i++) {
+		const int len =
+			static_cast<int>(FormatNumberedLabel(items[i].number, items[i].label).size());
+		width = std::max(width, len + 2);
+	}
+	const int cols[3] = {5, 5 + width, 5 + 2 * width};
+	const int rows = (count + ncols - 1) / ncols;
 
 	if(ch->term == VT100) {
 		EditorClear(ch);
@@ -659,7 +666,7 @@ void EditorShowChoiceMenuItems(struct char_data* ch, const char* title,
 			send_to_char(line.c_str(), ch);
 		}
 		if(layout.end_row > 0) {
-			EditorGoto(ch, layout.end_row, 1);
+			EditorGoto(ch, std::max(layout.end_row, layout.first_row + rows + 1), 1);
 		}
 		return;
 	}

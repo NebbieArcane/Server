@@ -79,6 +79,7 @@ e_apply encode_e_apply(std::string s,e_apply fallback) {
 	if (s == "APPLY_SPELLPOWER") return APPLY_SPELLPOWER;
 	if (s == "APPLY_HITNSP") return APPLY_HITNSP;
 	if (s == "APPLY_SKIP") return APPLY_SKIP;
+	if (s == "APPLY_RESISTANCE") return APPLY_RESISTANCE;
 	return fallback;
 }
 
@@ -220,6 +221,8 @@ std::string translate(const e_apply e) {
 		return "APPLY_HITNSP";
 	case APPLY_SKIP:
 		return "APPLY_SKIP";
+	case APPLY_RESISTANCE:
+		return "APPLY_RESISTANCE";
 	default:
 		return "UNKNOWN";
 	}
@@ -294,6 +297,7 @@ bool enum_validate(const e_apply value) {
 		case APPLY_SPELLPOWER:
 		case APPLY_HITNSP:
 		case APPLY_SKIP:
+		case APPLY_RESISTANCE:
 		return true;
 		default:
 		return false;

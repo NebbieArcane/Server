@@ -3067,8 +3067,8 @@ const char* special_user_flags[] = {
 	"STOLE-1",
 	"MURDER-2",
 	"STOLE-2",
-	"MURDER-X",
 	"STOLE-X",
+	"MURDER-X",
 	"PAGE-PAUSE",
 	"OBJECT-EDITOR-OK",
 	"MOBILE-EDITOR-OK",
@@ -3203,6 +3203,8 @@ const char* apply_types[] = {
 	"T_MANA",
 	"SPELLPOWER",
 	"HIT-N-SP",
+	"SKIP",
+	"RESISTANCE",
 	"\n"
 };
 
@@ -3274,6 +3276,8 @@ const char* apply_types_ita[] = {
 	"T-PUNTI-MAGIA",
 	"POTENZA-MAGICA",
 	"TIRO-PER-COLPIRE+POTENZA-MAGICA",
+	"IGNORATO",
+	"RESISTENZA",
 	"\n"
 };
 

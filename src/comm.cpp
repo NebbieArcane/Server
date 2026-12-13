@@ -2927,10 +2927,21 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
           } else if (s_flag) {
             strcat(tbuf, "-");
           }
-          if ((i = _affected_by_s(ch, SPELL_PROT_ENERGY_DRAIN)) != -1) {
-            strcat(tbuf, (i > 1) ? "D" : "d");
-          } else if (s_flag) {
-            strcat(tbuf, "-");
+          {
+            /* Necrotico: colore in base alla resistenza effettiva
+             * (<50 grigio, 50-99 viola, 100 magenta maiuscola). */
+            const int drain_r = GetEffectiveResistance(ch, IMM_DRAIN);
+            if (_affected_by_s(ch, SPELL_PROT_ENERGY_DRAIN) != -1 || drain_r > 0) {
+              if (drain_r >= 100) {
+                strcat(tbuf, "$c0013D$c0007");
+              } else if (drain_r >= 50) {
+                strcat(tbuf, "$c0005d$c0007");
+              } else {
+                strcat(tbuf, "$c0008d$c0007");
+              }
+            } else if (s_flag) {
+              strcat(tbuf, "-");
+            }
           }
           if ((i = _affected_by_s(ch, SPELL_ANTI_MAGIC_SHELL)) != -1) {
             strcat(tbuf, (i > 1) ? "$c0012A$c0007" : "$c0004a$c0007");

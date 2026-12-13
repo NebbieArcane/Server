@@ -961,9 +961,9 @@ void spell_stone_skin(byte level, struct char_data* ch,
 
 		af.type      = SPELL_STONE_SKIN;
 		af.duration  = level;
-		af.modifier  = IMM_PIERCE;
-		af.location  = APPLY_IMMUNE;
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE;
+		af.bitvector = static_cast<int>(IMM_PIERCE);
 		affect_to_char(ch, &af);
 	}
 }
@@ -2767,10 +2767,10 @@ void spell_prot_energy_drain(byte level, struct char_data* ch,
         act("$n evoca uno $c0014scudo$c0007 protettivo contro i $c0008Non-Morti$c0007.", TRUE, ch, 0, 0, TO_ROOM);
 		af.type      = SPELL_PROT_ENERGY_DRAIN;
 		af.duration  = level >= LOW_IMMORTAL ? level: 3;
-		af.modifier  = IMM_DRAIN;
-		af.location  = APPLY_IMMUNE;
-		af.bitvector = 0;
-		affect_to_char(ch, &af);
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE;
+		af.bitvector = static_cast<int>(IMM_DRAIN);
+		affect_to_char(victim, &af);
 	}
 	else {
 		send_to_char("Sei gia' protetto contro i $c0008Non-Morti$c0007.\n\r",ch);
@@ -2836,9 +2836,9 @@ void spell_prot_fire(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_FIRE;
-		af.modifier  = IMM_FIRE;
-		af.location  = APPLY_IMMUNE; /* res to fire */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res to fire */
+		af.bitvector = static_cast<int>(IMM_FIRE);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2874,9 +2874,9 @@ void spell_prot_cold(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_COLD;
-		af.modifier  = IMM_COLD;
-		af.location  = APPLY_IMMUNE; /* res to fire */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res to fire */
+		af.bitvector = static_cast<int>(IMM_COLD);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2912,9 +2912,9 @@ void spell_prot_energy(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_ENERGY;
-		af.modifier  = IMM_ENERGY;
-		af.location  = APPLY_IMMUNE; /* res to fire */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res to fire */
+		af.bitvector = static_cast<int>(IMM_ENERGY);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2950,9 +2950,9 @@ void spell_prot_elec(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_ELEC;
-		af.modifier  = IMM_ELEC;
-		af.location  = APPLY_IMMUNE; /* res */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res */
+		af.bitvector = static_cast<int>(IMM_ELEC);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}

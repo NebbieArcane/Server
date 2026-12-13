@@ -289,6 +289,30 @@ void sprintbit2(unsigned long vektor, const char* names[], unsigned long vektor2
 void sprinttype(int type, const char* names[], char* result);
 int SpellpowerFromInt(const struct char_data* ch);
 int SpellpowerTotal(const struct char_data* ch);
+/*
+ * APPLY_RESISTANCE: solo affect su char (non su oggetti), gestito in
+ * SyncImmunities dopo il cap; affect_modify non lo tocca.
+ *   bitvector = bit IMM_* dell'elemento (uno o piu')
+ *   modifier >= 0 : buff = cap * kResistAffectCapScale + punti
+ *                   (es. 65058 = 58 punti, tetto 65; cap 0 = tetto normale)
+ *   modifier <  0 : debuff in punti, applicato per ultimo (floor -100)
+ */
+constexpr int kResistAffectCapScale = 1000;
+/** Protezioni: base 45 + spellpower/2 (mono) o /3 (multi), tetto 65 / 60. */
+constexpr int kProtectionResistBase = 45;
+constexpr int kProtectionResistCapMono = 65;
+constexpr int kProtectionResistCapMulti = 60;
+[[nodiscard]] int ResistAffectEncodeBuff(int points, int cap);
+[[nodiscard]] int ResistAffectPoints(int modifier);
+[[nodiscard]] int ResistAffectCap(int modifier);
+/** Modifier APPLY_RESISTANCE di una protezione lanciata da caster (calcolato al cast). */
+[[nodiscard]] int ProtectionResistModifier(struct char_data* caster);
+/**
+ * Tetto della resistenza necrotica di un PG sul danno: 50, 80 se la razza
+ * e' immune al necrotico; una protezione dal risucchio attiva lo alza fino
+ * al suo tetto (60/65). Mai immune.
+ */
+[[nodiscard]] int NecroticPcDamageCap(const struct char_data* ch);
 int SpellpowerMajorHealBonus(struct char_data* ch);
 int SpellpowerMinorCureBonus(struct char_data* ch);
 int SpellpowerOffensiveBonus(struct char_data* ch);

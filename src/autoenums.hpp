@@ -437,11 +437,12 @@ modifiers to char's abilities*/
 	APPLY_T_MANA                                 =64,
 	APPLY_SPELLPOWER                             =65,
 	APPLY_HITNSP                                 =66,
-	APPLY_SKIP                                   =67 /*Non viene toccato il bitvector*/
+	APPLY_SKIP                                   =67, /*Non viene toccato il bitvector*/
+	APPLY_RESISTANCE                             =68 /*Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)*/
 };
-#define E_APPLY_COUNT 68
+#define E_APPLY_COUNT 69
 #define E_APPLY_MIN 0
-#define E_APPLY_MAX 67
+#define E_APPLY_MAX 68
 #define E_APPLY_KEY "e_apply"
 
 #define E_APPLY_ACCEPT_ZERO true

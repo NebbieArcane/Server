@@ -462,6 +462,11 @@ void affect_modify(struct char_data* ch,byte loc, long mod, long bitv,bool add) 
 	if(loc >= E_APPLY_COUNT) {
 		return;
 	}
+	/* APPLY_RESISTANCE: bitvector = elemento IMM_*, non bit AFF_*.
+	 * Lo legge solo SyncImmunities (affect_total). */
+	if(loc == APPLY_RESISTANCE) {
+		return;
+	}
 
 	/* IMMUNE / SUSC / M_IMMUNE: niente SET/REMOVE qui.
 	 * Li ricostruisce SyncImmunities (affect_total) da innate/base + eq + affect.

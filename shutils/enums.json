@@ -1665,6 +1665,10 @@
 			"APPLY_SKIP": {
 				"value": 67,
 				"comment": "Non viene toccato il bitvector"
+			},
+			"APPLY_RESISTANCE": {
+				"value": 68,
+				"comment": "Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)"
 			}
 		},
 		"e_sex": {

@@ -4304,56 +4304,126 @@ void resist_add_profile(ResistanceProfile& dst, const ResistanceProfile& src) {
 	return kResistCapPcDefault;
 }
 
-void resist_or_loc_bits(unsigned& immune, unsigned& m_immune, unsigned& susc, int loc,
-						int mod) {
-	const auto bits = static_cast<unsigned>(mod);
-	switch(loc) {
-	case APPLY_IMMUNE:
-		immune |= bits;
-		break;
-	case APPLY_M_IMMUNE:
-		m_immune |= bits;
-		break;
-	case APPLY_SUSC:
-		susc |= bits;
-		break;
+/**
+ * Affect di incantesimi di protezione salvati col vecchio formato
+ * (APPLY_IMMUNE + bit in modifier). Non entrano nella somma eq/affect:
+ * vengono trattati come buff APPLY_RESISTANCE base (45, cap multiclasse 60)
+ * finche' non scadono.
+ */
+[[nodiscard]] bool resist_is_legacy_protection_affect(const affected_type& af) {
+	if(af.location != APPLY_IMMUNE) {
+		return false;
+	}
+	switch(af.type) {
+	case SPELL_STONE_SKIN:
+	case SPELL_BARKSKIN:
+	case SPELL_PROT_FIRE:
+	case SPELL_PROT_COLD:
+	case SPELL_PROT_ENERGY:
+	case SPELL_PROT_ELEC:
+	case SPELL_PROT_ENERGY_DRAIN:
+		return true;
 	default:
-		break;
+		return false;
 	}
 }
 
-void collect_eq_and_affect_bits(const char_data* ch, unsigned& immune, unsigned& m_immune,
-								unsigned& susc) {
+/** Punti per ogni bit di un APPLY_IMMUNE (+50) / M_IMMUNE (+100) / SUSC (-100).
+ *  Ogni fonte conta: due pezzi di eq resistenti al fuoco fanno +100. */
+void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
+	int pts = 0;
+	switch(loc) {
+	case APPLY_IMMUNE:
+		pts = kResistResiValue;
+		break;
+	case APPLY_M_IMMUNE:
+		pts = kResistImmValue;
+		break;
+	case APPLY_SUSC:
+		pts = kResistSuscValue;
+		break;
+	default:
+		return;
+	}
+	const auto bits = static_cast<unsigned>(mod);
+	for(std::size_t i = 0; i < p.v.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bits & bit) == 0u) {
+			continue;
+		}
+		const int sum = static_cast<int>(p.v[i]) + pts;
+		p.v[i] = static_cast<short>(std::clamp(sum, -1000, 1000));
+	}
+}
+
+/** Eq indossato + affect su char (esclusi buff/debuff APPLY_RESISTANCE e
+ *  protezioni legacy, gestiti dopo il cap in resist_apply_affect_layers). */
+[[nodiscard]] ResistanceProfile collect_eq_and_affect_points(const char_data* ch) {
+	ResistanceProfile p {};
 	for(obj_data* obj : ch->equipment) {
 		if(obj == nullptr) {
 			continue;
 		}
 		for(const auto& oa : obj->affected) {
-			resist_or_loc_bits(immune, m_immune, susc, oa.location, oa.modifier);
+			resist_add_loc_points(p, oa.location, oa.modifier);
 		}
 	}
-	for(affected_type* af = ch->affected; af != nullptr; af = af->next) {
-		resist_or_loc_bits(immune, m_immune, susc, af->location, af->modifier);
-	}
-}
-
-/** Bit OR-ati -> profilo numerico (una sola conversione, come l'OR legacy). */
-[[nodiscard]] ResistanceProfile resist_profile_from_bits(unsigned immune, unsigned m_immune,
-														 unsigned susc) {
-	ResistanceProfile p {};
-	for(std::size_t i = 0; i < p.v.size(); ++i) {
-		const unsigned bit = 1u << static_cast<unsigned>(i);
-		if(m_immune & bit) {
-			p.v[i] = kResistImmValue;
+	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
+		if(resist_is_legacy_protection_affect(*af)) {
+			continue;
 		}
-		else if(immune & bit) {
-			p.v[i] = kResistResiValue;
-		}
-		else if(susc & bit) {
-			p.v[i] = kResistSuscValue;
-		}
+		resist_add_loc_points(p, af->location, af->modifier);
 	}
 	return p;
+}
+
+/**
+ * Dopo il cap: buff degli incantesimi di protezione e debuff.
+ * base = totale gia' clampato; hi = cap normale del bit (usato per i buff senza cap).
+ * Buff: con base >= 0 fa da soglia minima, max(base, min(punti, cap));
+ *       con base < 0 (suscettibilita') si somma, min(base + punti, cap).
+ *       Piu' buff sullo stesso
+ *       elemento non si sommano, vale quello col risultato piu' alto.
+ * Debuff: sommati per ultimi, floor -100.
+ */
+[[nodiscard]] int resist_apply_affect_layers(const char_data* ch, unsigned bit, int base,
+											 int hi) {
+	int best = base;
+	int debuff = 0;
+	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
+		int pts = 0;
+		int cap = 0;
+		if(af->location == APPLY_RESISTANCE) {
+			if((static_cast<unsigned>(af->bitvector) & bit) == 0u) {
+				continue;
+			}
+			if(af->modifier < 0) {
+				debuff += af->modifier;
+				continue;
+			}
+			pts = ResistAffectPoints(af->modifier);
+			cap = ResistAffectCap(af->modifier);
+			if(cap <= 0) {
+				cap = hi;
+			}
+		}
+		else if(resist_is_legacy_protection_affect(*af)) {
+			if((static_cast<unsigned>(af->modifier) & bit) == 0u) {
+				continue;
+			}
+			pts = kProtectionResistBase;
+			cap = kProtectionResistCapMulti;
+		}
+		else {
+			continue;
+		}
+		cap = std::min(cap, static_cast<int>(kResistImmValue));
+		const int r = base < 0 ? std::min(base + pts, cap)
+							 : std::max(base, std::min(pts, cap));
+		best = std::max(best, r);
+	}
+	return std::clamp(best + debuff, static_cast<int>(kResistSuscValue),
+					  static_cast<int>(kResistImmValue));
 }
 
 void apply_class_to_profile(ResistanceProfile& out, char_data* ch) {
@@ -4594,20 +4664,19 @@ void SyncImmunities(char_data* ch) {
 	 * 1) razza numerica
 	 * 2) classe numerica
 	 * 3) NPC: base_resistance (proto/medit); PC: 0
-	 * 4) eq/affect bit OR-ati e convertiti
+	 * 4) eq/affect a punti sommati: ogni fonte APPLY_IMMUNE +50,
+	 *    APPLY_M_IMMUNE +100, APPLY_SUSC -100 per bit
 	 * 5) PG: resistenze comprate con editpool (edit + overedit)
 	 * Cap: mob ±100; PG/poly +50 / +80 se razza +100 / +100 poison-drain-charm;
 	 *      classe +100 sul bit batte il cap. Floor sempre -100.
+	 * 6) dopo il cap: buff APPLY_RESISTANCE (protezioni, col loro cap 60/65,
+	 *    non abbassano mai e non si sommano tra loro), poi debuff, floor -100.
 	 */
 	const ResistanceProfile& race = race_resistance_profile(GET_RACE(ch));
 	ResistanceProfile klass {};
 	apply_class_to_profile(klass, ch);
 
-	unsigned immune = 0;
-	unsigned m_immune = 0;
-	unsigned susc = 0;
-	collect_eq_and_affect_bits(ch, immune, m_immune, susc);
-	const ResistanceProfile from_eq = resist_profile_from_bits(immune, m_immune, susc);
+	const ResistanceProfile from_eq = collect_eq_and_affect_points(ch);
 
 	const bool npc_proto = IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF);
 	const bool pc_caps = IS_PC(ch);
@@ -4635,11 +4704,65 @@ void SyncImmunities(char_data* ch) {
 		const short hi = pc_caps
 			? resist_pc_cap_hi(race.v[i], klass.v[i], bit)
 			: kResistImmValue;
+		const int capped =
+			std::clamp(sum, static_cast<int>(kResistSuscValue), static_cast<int>(hi));
 		ch->resistance[i] = static_cast<short>(
-			std::clamp(sum, static_cast<int>(kResistSuscValue), static_cast<int>(hi)));
+			resist_apply_affect_layers(ch, bit, capped, static_cast<int>(hi)));
 	}
 	normalize_weapon_plus_resistance(ch);
 	resistance_bridge_to_bits(ch);
+}
+
+int ResistAffectEncodeBuff(int points, int cap) {
+	const int p = std::clamp(points, 0, kResistAffectCapScale - 1);
+	const int c = std::clamp(cap, 0, static_cast<int>(kResistImmValue));
+	return c * kResistAffectCapScale + p;
+}
+
+int ResistAffectPoints(int modifier) {
+	return modifier < 0 ? modifier : modifier % kResistAffectCapScale;
+}
+
+int ResistAffectCap(int modifier) {
+	return modifier < 0 ? 0 : modifier / kResistAffectCapScale;
+}
+
+int ProtectionResistModifier(char_data* caster) {
+	if(caster == nullptr) {
+		return ResistAffectEncodeBuff(kProtectionResistBase, kProtectionResistCapMulti);
+	}
+	const bool mono = HowManyClasses(caster) == 1;
+	const int sp = SpellpowerTotal(caster);
+	const int bonus = sp > 0 ? sp / (mono ? 2 : 3) : 0;
+	return ResistAffectEncodeBuff(kProtectionResistBase + bonus,
+		mono ? kProtectionResistCapMono : kProtectionResistCapMulti);
+}
+
+int NecroticPcDamageCap(const char_data* ch) {
+	if(ch == nullptr) {
+		return kResistCapPcDefault;
+	}
+	std::size_t index = 0;
+	for(unsigned b = IMM_DRAIN; b > 1u; b >>= 1) {
+		++index;
+	}
+	const ResistanceProfile& race = race_resistance_profile(GET_RACE(ch));
+	int cap = (race.v[index] >= kResistImmValue) ? kResistCapPcRacialImm
+		: kResistCapPcDefault;
+	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
+		if(af->type != SPELL_PROT_ENERGY_DRAIN) {
+			continue;
+		}
+		int prot_cap = kProtectionResistCapMulti;
+		if(af->location == APPLY_RESISTANCE && af->modifier >= 0) {
+			const int c = ResistAffectCap(static_cast<int>(af->modifier));
+			if(c > 0) {
+				prot_cap = c;
+			}
+		}
+		cap = std::max(cap, prot_cap);
+	}
+	return std::min(cap, static_cast<int>(kResistImmValue) - 1);
 }
 
 int GetEffectiveResistance(const char_data* ch, unsigned imm_bit) noexcept {

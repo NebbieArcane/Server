@@ -2516,7 +2516,27 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 						"$c0005Incantesimo : '$c0014%s$c0005'" :
 						"$c0005Spell : '$c0014%s$c0005'",
 						spell_display_name(aff->type, wants_italian_labels(ch)).c_str());
-					if(ApplyModifierBitNames(aff->location) != nullptr) {
+					if(aff->location == APPLY_RESISTANCE) {
+						/* bitvector = elemento IMM_*; modifier = punti (+ cap * 1000). */
+						const std::string elem = stat_lookup_bits(
+							static_cast<unsigned long>(static_cast<unsigned>(aff->bitvector)),
+							immunity_names_for(ch));
+						const int pts = ResistAffectPoints(aff->modifier);
+						const int cap = ResistAffectCap(aff->modifier);
+						const std::string cap_txt = cap > 0
+							? (boost::format(wants_italian_labels(ch) ?
+								" (max $c0015%d$c0005)" : " (cap $c0015%d$c0005)")
+								% cap).str()
+							: std::string();
+						stat_format(ch, wants_italian_labels(ch) ?
+							" $c0005Modifica $c0014%s %s $c0005di "
+							"$c0015%+d$c0005 punti%s" :
+							" $c0005Modifies $c0014%s %s $c0005by "
+							"$c0015%+d$c0005 points%s",
+							apply_types_for(ch)[aff->location], elem.c_str(), pts,
+							cap_txt.c_str());
+					}
+					else if(ApplyModifierBitNames(aff->location) != nullptr) {
 						stat_format(ch, wants_italian_labels(ch) ?
 							" $c0005Modifica $c0014%s$c0005: $c0015%s" :
 							" $c0005Modifies $c0014%s$c0005: $c0015%s",
@@ -2534,6 +2554,8 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 					}
 
 					const std::string aff_bits =
+						(aff->location == APPLY_RESISTANCE) ?
+						stat_lookup_bits(0UL, affected_bits_for(ch)) :
 						(aff->location != APPLY_AFF2) ?
 						stat_lookup_bits(aff->bitvector, affected_bits_for(ch)) :
 						stat_lookup_bits(aff->bitvector, affected_bits2_for(ch));
