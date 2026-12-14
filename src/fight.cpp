@@ -841,22 +841,75 @@ void reattach_or_place(char_data* ch, obj_data* obj, int prefer_pos,
 }
 
 /**
- * After off-hand dual swing: offhand was in WIELD, primary was floating.
- * If offhand was destroyed mid-hit, do not touch its pointer.
+ * After owner death (SubjectDead): floating dual weapon must not reattach to the
+ * menu PC (still CHAR_VALID_MAGIC) or it is purged silently on re-enter.
+ * Prefer the PC corpse (already at temple if instance); never leave gear on the
+ * instance floor.
  */
-void restore_dual_after_offhand_hit(char_data* ch, obj_data* primary,
-									obj_data* offhand, long fallback_room) {
-	if(char_is_valid(ch)) {
-		if(ch->equipment[WIELD] == offhand) {
-			unequip_char(ch, WIELD);
-			reattach_or_place(ch, offhand, HOLD, fallback_room);
-		}
-		/* else: 2nd arma distrutta (SALVO) — non dereferenziare offhand */
-		reattach_or_place(ch, primary, WIELD, fallback_room);
+void place_floating_weapon_after_owner_death(char_data* ch, obj_data* obj,
+											long fallback_room) {
+	if(!obj_is_unplaced(obj)) {
 		return;
 	}
-	/* SubjectDead: eq gia' sul cadavere; la primaria floating va a terra. */
-	reattach_or_place(nullptr, primary, -1, fallback_room);
+
+	const char* const pc_name =
+		(ch != nullptr && GET_NAME(ch) != nullptr && *GET_NAME(ch) != '\0')
+			? GET_NAME(ch)
+			: nullptr;
+
+	if(pc_name != nullptr) {
+		for(obj_data* o = object_list; o != nullptr; o = o->next) {
+			if(!IS_CORPSE(o) || o->oldfilename[0] == '\0') {
+				continue;
+			}
+			if(str_cmp(o->oldfilename, pc_name) != 0) {
+				continue;
+			}
+			/* Dopo il batch DEATH_CORPSE di make_corpse: log separato. */
+			character_item_loss_log(ch, obj, kItemLossDeathCorpse,
+								   "dual floating");
+			obj_to_obj(obj, o);
+			mudlog(LOG_CHECK,
+				   "dual/death: floating weapon into corpse of %s", pc_name);
+			return;
+		}
+	}
+
+	const bool instance_room =
+		fallback_room != NOWHERE && procarea_is_generated_room(fallback_room);
+	if(instance_room && real_roomp(PROCAREA_DARKSTAR_TEMPLE) != nullptr) {
+		character_item_loss_log(ch, obj, kItemLossDrop, "dual floating temple");
+		obj_to_room(obj, PROCAREA_DARKSTAR_TEMPLE);
+		mudlog(LOG_SYSERR,
+			   "dual/death: no corpse for %s, floating weapon at temple",
+			   pc_name != nullptr ? pc_name : "?");
+		return;
+	}
+
+	character_item_loss_log(ch, obj, kItemLossDrop, "dual floating");
+	reattach_or_place(nullptr, obj, -1, fallback_room);
+}
+
+/**
+ * After off-hand dual swing: offhand was in WIELD, primary was floating.
+ * If offhand was destroyed mid-hit, do not touch its pointer.
+ * SubjectDead: primary into corpse (not menu PC, not instance floor).
+ */
+void restore_dual_after_offhand_hit(char_data* ch, obj_data* primary,
+									obj_data* offhand, long fallback_room,
+									DamageResult result) {
+	if(result == SubjectDead || !char_is_valid(ch) ||
+			GET_POS(ch) == POSITION_DEAD) {
+		/* Offhand era in WIELD a make_corpse: gia' nel cadavere. */
+		place_floating_weapon_after_owner_death(ch, primary, fallback_room);
+		return;
+	}
+	if(ch->equipment[WIELD] == offhand) {
+		unequip_char(ch, WIELD);
+		reattach_or_place(ch, offhand, HOLD, fallback_room);
+	}
+	/* else: 2nd arma distrutta (SALVO) — non dereferenziare offhand */
+	reattach_or_place(ch, primary, WIELD, fallback_room);
 }
 
 void drop_stale_opponent(char_data* ch, char_data* victim) {
@@ -6007,9 +6060,9 @@ void PCAttacks(char_data* pChar) {
 #endif
 	}
 
-	/* VictimDead: rimetti in HOLD. SubjectDead: a terra (eq gia' sul cadavere). */
+	/* VictimDead: rimetti in HOLD. SubjectDead: floating → cadavere (non terra in istanza). */
 	if(last_hit == SubjectDead) {
-		reattach_or_place(nullptr, held_aside, -1, start_room);
+		place_floating_weapon_after_owner_death(pChar, held_aside, start_room);
 	}
 	else {
 		reattach_or_place(pChar, held_aside, HOLD, start_room);
@@ -6035,10 +6088,11 @@ void PCAttacks(char_data* pChar) {
 			equip_char(pChar, pTmp, WIELD);
 			/* adjust to_hit based on dex */
 			if(pChar->specials.fighting) {
-				if(combat_pulse_ended(hit(pChar, pChar->specials.fighting,
-										  TYPE_UNDEFINED))) {
+				const DamageResult offhand_hit =
+					hit(pChar, pChar->specials.fighting, TYPE_UNDEFINED);
+				if(combat_pulse_ended(offhand_hit)) {
 					restore_dual_after_offhand_hit(pChar, pWeapon, pTmp,
-												   start_room);
+												   start_room, offhand_hit);
 					return;
 				}
 			}
