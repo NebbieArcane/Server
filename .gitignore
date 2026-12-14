@@ -246,3 +246,4 @@ mysql_data/
 /tmp-odb-inspect/
 read_rent.py
 docker-compose.override.yml
+core

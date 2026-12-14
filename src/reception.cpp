@@ -1719,6 +1719,8 @@ void obj_to_store(struct obj_data* obj, struct obj_file_u* st,
 			obj_index[ obj->item_number ].number++;
 		}
 #endif
+		/* Rent, quit e forcerent estraggono di proposito: niente segnalazione. */
+		ExtractObjQuietScope quiet_extract;
 		extract_obj(obj);
 	}
 }

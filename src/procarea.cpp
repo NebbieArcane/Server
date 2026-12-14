@@ -230,6 +230,55 @@ static void procarea_boot_zone_impl() {
 		   PROCAREA_LAST_AREA_ZONE_NUM, PROCAREA_ZONE_BUFFER_TOP, PROCAREA_ZONE_NUM,
 		   PROCAREA_VNUM_BASE, PROCAREA_ZONE_TOP, PROCAREA_LAST_AREA_ZONE_NUM, PROCAREA_ZONE_PIN);
 }
+/** Oggetto legato a un PG (proprietario, istanza DB, quest, edit, gemmato o personale).
+ *  I premi dell'istanza restano fuori: nascono e muoiono con la dimensione. */
+static bool procarea_obj_is_pc_linked(const struct obj_data* obj) {
+	if(obj == nullptr || procarea_obj_is_reward(obj)) {
+		return false;
+	}
+	return obj->personal_owner[0] != '\0' || obj->db_instance_id != 0 ||
+		   IS_OBJ_STAT2(obj, ITEM2_QUEST) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL) ||
+		   IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_INSERT);
+}
+
+/** L'oggetto o qualcosa che contiene e' legato a un PG. */
+static bool procarea_tree_has_pc_linked(const struct obj_data* obj) {
+	if(obj == nullptr) {
+		return false;
+	}
+	if(procarea_obj_is_pc_linked(obj)) {
+		return true;
+	}
+	for(const struct obj_data* inner = obj->contains; inner != nullptr; inner = inner->next_content) {
+		if(procarea_tree_has_pc_linked(inner)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Una riga di log per ogni oggetto legato a un PG nell'albero (contenuto compreso). */
+static void procarea_log_pc_linked_tree(const struct obj_data* obj, long room_vnum,
+										std::string_view action) {
+	if(obj == nullptr) {
+		return;
+	}
+	if(procarea_obj_is_pc_linked(obj)) {
+		const int vnum = (obj->item_number >= 0 && obj->item_number <= top_of_objt)
+							 ? obj_index[obj->item_number].iVNum
+							 : -1;
+		const std::string action_text(action);
+		mudlog(LOG_CHECK,
+			   "procarea: instance teardown %s %s (vnum %d) room %ld owner '%s' instance_id %llu",
+			   action_text.c_str(), obj->short_description != nullptr ? obj->short_description : "?",
+			   vnum, room_vnum, obj->personal_owner,
+			   static_cast<unsigned long long>(obj->db_instance_id));
+	}
+	for(const struct obj_data* inner = obj->contains; inner != nullptr; inner = inner->next_content) {
+		procarea_log_pc_linked_tree(inner, room_vnum, action);
+	}
+}
+
 static void procarea_clear_room_contents(struct room_data* rp) {
 	if(rp == nullptr) {
 		return;
@@ -249,6 +298,17 @@ static void procarea_clear_room_contents(struct room_data* rp) {
 	while(rp->contents != nullptr) {
 		struct obj_data* obj = rp->contents;
 		obj_from_room(obj);
+		if(procarea_tree_has_pc_linked(obj)) {
+			/* Cadaveri dei PG: gia' portati al tempio alla morte, qui si estraggono
+			 * come prima (ma lasciano la traccia nel log). */
+			const bool pc_corpse = IS_CORPSE(obj) && obj->oldfilename[0] != '\0';
+			if(!pc_corpse && real_roomp(PROCAREA_DARKSTAR_TEMPLE) != nullptr) {
+				procarea_log_pc_linked_tree(obj, rp->number, "moving to temple");
+				obj_to_room(obj, PROCAREA_DARKSTAR_TEMPLE);
+				continue;
+			}
+			procarea_log_pc_linked_tree(obj, rp->number, "extracting");
+		}
 		extract_obj(obj);
 	}
 }

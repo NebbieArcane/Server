@@ -2703,6 +2703,18 @@ ACTION_FUNC(do_berserk) {
 	//WAIT_STATE(ch, PULSE_VIOLENCE*3);
 }
 
+namespace {
+/** True se vict e' ancora nella lista dei personaggi (non estratto e non liberato). */
+[[nodiscard]] bool throw_target_still_listed(const struct char_data* vict) {
+	for(const struct char_data* k = character_list; k != nullptr; k = k->next) {
+		if(k == vict) {
+			return true;
+		}
+	}
+	return false;
+}
+} // namespace
+
 void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 				  struct char_data* ch) {
 	int w = o->obj_flags.weight, sz, max_range, range, there;
@@ -2755,7 +2767,12 @@ void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 			if(spud == targ) {
 				there = 1;
 				if(range_hit(ch, targ, range, o, dir, max_range)) {
-					if(targ && GET_POS(targ) > POSITION_DEAD) {
+					/* Il colpo puo' aver ucciso ed estratto il bersaglio: targ non si
+					 * legge piu' e l'oggetto atterra comunque nella stanza del colpo. */
+					if(!throw_target_still_listed(targ)) {
+						obj_to_room(o, rm);
+					}
+					else if(GET_POS(targ) > POSITION_DEAD) {
 						if(o->obj_flags.type_flag == ITEM_MISSILE &&
 								number(1, 100) < o->obj_flags.value[ 0 ]) {
 							act("$p finisce in pezzi.", TRUE, targ, o, 0, TO_ROOM);
@@ -2771,6 +2788,9 @@ void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 						else {
 							obj_to_room(o, rm);
 						}
+					}
+					else {
+						obj_to_room(o, rm);
 					}
 					mudlog(LOG_CHECK, "Throw weapon has hit!");
 					return;

@@ -2258,6 +2258,72 @@ void object_list_new_owner(struct obj_data* list, struct char_data* ch) {
 }
 
 
+namespace {
+int g_extract_obj_quiet_depth = 0;
+
+/** Oggetto legato a un PG: proprietario, istanza DB, quest, edit, gemmato o personale
+ *  (il simbolo del clan ha il suo percorso). */
+[[nodiscard]] bool extract_obj_is_pc_linked(const struct obj_data* obj) {
+	if(clan_symbol_is_obj(obj)) {
+		return false;
+	}
+	return obj->personal_owner[0] != '\0' || obj->db_instance_id != 0 ||
+		   IS_OBJ_STAT2(obj, ITEM2_QUEST) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL) ||
+		   IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_INSERT);
+}
+
+/** Una riga di log per ogni oggetto legato a un PG nell'albero estratto. */
+void extract_obj_log_linked(const struct obj_data* obj, const std::string& where) {
+	if(obj == nullptr) {
+		return;
+	}
+	if(extract_obj_is_pc_linked(obj)) {
+		const int vnum = (obj->item_number >= 0 && obj->item_number <= top_of_objt)
+							 ? obj_index[obj->item_number].iVNum
+							 : -1;
+		mudlog(LOG_CHECK, "extract_obj: PC-linked %s (vnum %d, owner '%s', instance_id %llu) %s",
+			   obj->short_description != nullptr ? obj->short_description : "?", vnum,
+			   obj->personal_owner, static_cast<unsigned long long>(obj->db_instance_id),
+			   where.c_str());
+	}
+	for(const struct obj_data* inner = obj->contains; inner != nullptr; inner = inner->next_content) {
+		extract_obj_log_linked(inner, where);
+	}
+}
+
+/** Segnala l'estrazione di un oggetto legato a un PG che sta in una stanza o addosso a
+ *  un PG. Dentro un contenitore, o gia' staccato dal chiamante (MakeScrap, disintegrate,
+ *  junk), non c'e' niente da dire: quei percorsi hanno la loro traccia. */
+void extract_obj_audit(const struct obj_data* obj) {
+	if(g_extract_obj_quiet_depth > 0 ||
+	   (obj->contains == nullptr && !extract_obj_is_pc_linked(obj))) {
+		return;
+	}
+	std::string where;
+	if(obj->in_room != NOWHERE) {
+		where = "lying in room " + std::to_string(obj->in_room);
+	}
+	else if(obj->carried_by != nullptr && IS_PC(obj->carried_by)) {
+		where = std::string("carried by ") + GET_NAME(obj->carried_by);
+	}
+	else if(obj->equipped_by != nullptr && IS_PC(obj->equipped_by)) {
+		where = std::string("equipped by ") + GET_NAME(obj->equipped_by);
+	}
+	else {
+		return;
+	}
+	extract_obj_log_linked(obj, where);
+}
+} // namespace
+
+ExtractObjQuietScope::ExtractObjQuietScope() {
+	++g_extract_obj_quiet_depth;
+}
+
+ExtractObjQuietScope::~ExtractObjQuietScope() {
+	--g_extract_obj_quiet_depth;
+}
+
 /* Extract an object from the world */
 void extract_obj(struct obj_data* obj) {
 	struct obj_data* temp1, *temp2;
@@ -2267,6 +2333,7 @@ void extract_obj(struct obj_data* obj) {
 		mudlog(LOG_SYSERR, "obj == NULL in extract_obj (handler.c)");
 		return;
 	}
+	extract_obj_audit(obj);
 	/* oedit, forgia, string obj, write su obj: chiusi prima del free. */
 	EditorReleaseObj(obj);
 	if(obj->in_room != NOWHERE) {
