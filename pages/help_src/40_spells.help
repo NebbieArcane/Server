@@ -1887,23 +1887,36 @@ $c0013Vedi anche:$c0007 COLOR SPRAY
 | $c0011Sintassi         $c0007: cast 'prismatic spray'
 | $c0011Classi           $c0007: Mago livello 17, Stregone livello 17
 | $c0011Costo            $c0007: 40 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: Vedi effetto
+| $c0011Tipo di danno    $c0007: Energia (solo i raggi di danno)
+| $c0011Danno            $c0007: 40 / 80 / 100 (fisso) + SP AOE
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
 | $c0011Spellfail        $c0007: 0
-| $c0011Area effetto     $c0007: 1 creatura / vedi effetto
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Area effetto     $c0007: Stanza (non nel gruppo)
+| $c0011Tiro Salvezza    $c0007: Incantesimi (raggi di danno: se passa, nessun danno)
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: +d5/+d3/+d2 per SP AOE (mono/bi/multi)
+| $c0011Spellpower       $c0007: +d5/+d3/+d2 per SP AOE (mono/bi/multi) sui danni
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Questo spell fa scaturire dalle dita del caster un raggio
-|  arcobaleno che colpisce la vittima. Per ogni colore
-|  dell'arcobaleno si ottiene un effetto. Questo spell colpisce tutti
-|  coloro nella stanza che non sono raggruppati con il caster.
+|  Un fascio prismatico colpisce tutti i presenti in stanza che non
+|  sono nel tuo gruppo (immortali esclusi). Per ogni bersaglio viene
+|  scelto a caso UN solo colore (non tutti):
+|
+|    rosso     - 40 punti danno (energia), se fallisce il tiro salvezza
+|    bianco    - 80 punti danno (energia), se fallisce il tiro salvezza
+|    giallo    - 100 punti danno (energia), se fallisce il tiro salvezza
+|    verde     - effetto veleno (come poison)
+|    blu       - paralisi (come paralyze)
+|    celeste   - feeblemind
+|    violetto  - teletrasporto (come teleport)
+|
+|  I danni sono fissi (non scalano col livello); lo spellpower AOE
+|  si aggiunge solo ai tre raggi di danno. Veleno, paralisi,
+|  feeblemind e teleport usano le regole delle rispettive spell.
+|  Se un raggio di danno uccide qualcuno, lo spell si interrompe e
+|  non prosegue sugli altri bersagli.
 |
 |______________________________________________________________________
 

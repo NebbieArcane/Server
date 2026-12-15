@@ -6770,6 +6770,7 @@ int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
 
 	case SPELL_MAGIC_MISSILE:
 	case SPELL_COLOUR_SPRAY:
+	case SPELL_PRISMATIC_SPRAY:
 	case SPELL_GAS_BREATH:
 	case SPELL_METEOR_SWARM:
 	case SPELL_DISINTEGRATE:
@@ -7252,6 +7253,7 @@ int GetItemDamageType(int type) {
 		break;
 
 	case SPELL_COLOUR_SPRAY:
+	case SPELL_PRISMATIC_SPRAY:
 	case SPELL_METEOR_SWARM:
 	case SPELL_GAS_BREATH:
 	case SPELL_DISINTEGRATE:
