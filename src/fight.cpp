@@ -3712,6 +3712,139 @@ int SetVictFighting(struct char_data* ch, struct char_data* v) {
  * che la da' al posto del "manchi" cosi' l'attaccante legge una riga sola. */
 static const char* g_weapon_immunity_msg = nullptr;
 
+/* Ultimo colpo annullato da un'immunita' totale al tipo di danno (PreProcDam).
+ * Impostato da DamageTrivia, letto e azzerato da DamageMessages. */
+static bool g_damage_immunity = false;
+
+namespace {
+
+/* Testi d'immunita' per tipo di danno ($B, $D, $L: genere della vittima). */
+const DenyLines* immunity_type_lines(unsigned long bit) {
+	static const DenyLines kFire{
+		"Le tue fiamme avvolgono $N, che vi resta immers$B come fosse nat$B dal fuoco.",
+		"Le fiamme di $n ti avvolgono come un mantello senza bruciarti.",
+		"$N emerge dalle fiamme di $n senza una sola ustione."};
+	static const DenyLines kCold{
+		"Il tuo gelo si abbatte su $N, ma l'inverno non ha nulla da insegnar$D.",
+		"Il gelo di $n ti avvolge. Lo conosci da sempre.",
+		"La brina di $n ricopre $N, che non ha nemmeno un brivido."};
+	static const DenyLines kElec{
+		"Il tuo fulmine centra $N e $D scivola lungo il corpo fino a terra, innocuo.",
+		"Il fulmine di $n ti attraversa e si scarica a terra. Non senti che un formicolio.",
+		"Il fulmine di $n centra $N e si scarica a terra in un lampo innocuo."};
+	static const DenyLines kAcid{
+		"Il tuo acido investe $N, sfrigola e scivola via senza intaccarl$B.",
+		"L'acido di $n ti cola addosso fumando, ma la tua pelle non cede.",
+		"L'acido di $n fuma su $N e gocciola a terra senza intaccarl$B."};
+	static const DenyLines kForce{
+		"La tua magia si abbatte su $N e si sfalda in polvere di luce, senza scalfirl$B.",
+		"La magia di $n si abbatte su di te e si sfalda in polvere di luce.",
+		"La magia di $n si sfalda in polvere di luce contro $N, senza scalfirl$B."};
+	static const DenyLines kRadiant{
+		"La luce divina avvolge $N, ma non trova in $L nulla da purificare.",
+		"La luce di $n ti avvolge, ma non trova in te nulla da purificare.",
+		"La luce di $n avvolge $N e si spegne: non vi trova nulla da purificare."};
+	static const DenyLines kPsychic{
+		"Ti spingi nella mente di $N e trovi soltanto un muro: liscio, freddo, senza crepe.",
+		"Il pensiero di $n bussa alla tua mente e trova la porta sbarrata.",
+		"$N sostiene senza battere ciglio lo sguardo di $n."};
+	static const DenyLines kThunder{
+		"Il tuo tuono esplode addosso a $N, che non arretra di un passo.",
+		"Il tuono di $n ti esplode addosso. Lo senti rimbombare, ma non ti scuote.",
+		"Il tuono di $n esplode su $N, che resta sald$B al suo posto."};
+	static const DenyLines kNecrotic{
+		"La tua magia necrotica afferra $N, ma non trova vita da consumare.",
+		"Il tocco della morte di $n ti sfiora. Sei gia' oltre la sua portata.",
+		"L'ombra di $n si stringe attorno a $N e si dissolve senza trovare vita da consumare."};
+	static const DenyLines kPoison{
+		"Il tuo veleno raggiunge il sangue di $N e vi si spegne, inerte.",
+		"Senti il veleno di $n scorrerti nelle vene, debole come acqua.",
+		"$N non mostra il minimo segno del veleno di $n."};
+	static const DenyLines kSlash{
+		"La tua lama morde $N, ma non apre ferita: e' come colpire la roccia.",
+		"La lama di $n ti colpisce, ma non riesce a ferirti.",
+		"La lama di $n colpisce $N senza riuscire a ferirl$B."};
+	static const DenyLines kPierce{
+		"La tua punta trova $N, ma si arresta come contro la pietra.",
+		"La punta di $n ti raggiunge e si ferma, incapace di penetrare.",
+		"La punta di $n raggiunge $N e si ferma, incapace di penetrare."};
+	static const DenyLines kBlunt{
+		"Il tuo colpo si abbatte su $N con un tonfo sordo, senza farl$B vacillare.",
+		"Il colpo di $n ti si abbatte addosso, ma non vacilli nemmeno.",
+		"Il colpo di $n si abbatte su $N con un tonfo sordo, senza farl$B vacillare."};
+
+	switch(bit) {
+	case IMM_FIRE:    return &kFire;
+	case IMM_COLD:    return &kCold;
+	case IMM_ELEC:    return &kElec;
+	case IMM_ACID:    return &kAcid;
+	case IMM_ENERGY:  return &kForce;
+	case IMM_RADIANT: return &kRadiant;
+	case IMM_PSYCHIC: return &kPsychic;
+	case IMM_THUNDER: return &kThunder;
+	case IMM_DRAIN:   return &kNecrotic;
+	case IMM_POISON:  return &kPoison;
+	case IMM_SLASH:   return &kSlash;
+	case IMM_PIERCE:  return &kPierce;
+	case IMM_BLUNT:   return &kBlunt;
+	default:          return nullptr;
+	}
+}
+
+/* Incantesimi con un testo d'immunita' proprio, al posto di quello del tipo. */
+const DenyLines* immunity_spell_lines(int type) {
+	static const DenyLines kMeteor{
+		"Le tue meteore si schiantano su $N senza scalfirl$B.",
+		"Le meteore di $n si schiantano su di te senza scalfirti.",
+		"Le meteore di $n si schiantano su $N senza scalfirl$B."};
+
+	switch(type) {
+	case SPELL_METEOR_SWARM: return &kMeteor;
+	default:                 return nullptr;
+	}
+}
+
+const DenyLines* immunity_lines(int type) {
+	if(const DenyLines* lines = immunity_spell_lines(type)) {
+		return lines;
+	}
+	return immunity_type_lines(DamageTypeImmunityBit(type));
+}
+
+} // namespace
+
+bool ImmunityMessages(struct char_data* ch, struct char_data* v, int type) {
+	if(ch == nullptr || v == nullptr || ch == v || !char_is_valid(ch) || !char_is_valid(v)) {
+		return false;
+	}
+	const DenyLines* lines = immunity_lines(type);
+	if(lines == nullptr) {
+		return false;
+	}
+	std::string to_char = lines->to_char;
+	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+		append_pwp_damage(to_char, "$c0003", false, 0);
+	}
+	std::string to_vict = lines->to_vict;
+	if(IS_SET(v->player.user_flags, PWP_MODE)) {
+		append_pwp_damage(to_vict, "$c0001", false, 0);
+	}
+	/* Incantesimo dell'arma: rispetta le opzioni COMBAT di chi guarda. */
+	const bool from_weapon = g_weapon_spell_caster != nullptr && g_weapon_spell_caster == ch;
+	for_each_combat_viewer(ch, v, [&](char_data* to, CombatViewRole role) {
+		if(from_weapon) {
+			const CombatLineView view = combat_line_view(to, ch, v);
+			if(view.mode == combat_view::Mode::Hidden || view.no_weapon_spell) {
+				return;
+			}
+		}
+		const char* line = role == CombatViewRole::Attacker ? to_char.c_str() :
+						   role == CombatViewRole::Victim ? to_vict.c_str() : lines->to_room;
+		act_to_one(line, FALSE, ch, nullptr, v, to);
+	});
+	return true;
+}
+
 /* Poteri psionici: non sono magia, l'anti magic shell non li ferma.
  * Non stanno in IsMagicSpell perche' li' decidono anche l'assorbimento. */
 static bool is_psionic_attack(int type) {
@@ -3733,6 +3866,7 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 	int classe=-1;
 	int dummy,result;
 	g_weapon_immunity_msg = nullptr;
+	g_damage_immunity = false;
 	if(stuff_dam != nullptr) {
 		*stuff_dam = -1; /* -1 = niente danni all'eq */
 	}
@@ -3793,7 +3927,9 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 			classe = CLASS_BARBARIAN; /* priorita' su monk se entrambi */
 		}
 	}
+	const int dam_before_resist = dam;
 	dam = PreProcDam(v, type, dam, classe);
+	g_damage_immunity = dam_before_resist > 0 && dam == 0 && IsDamageImmune(v, type, classe);
 
 
 	/* Blocco minimo (DamageTrivia non rifattorizzata): stessa condizione di combat_denied_notify. */
@@ -3920,6 +4056,10 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 			dam = -1;
 		}
 	} /* was not breath spell */
+
+	if(dam < 0) {
+		g_damage_immunity = false; /* globo, scudo, PK: hanno gia' il loro messaggio */
+	}
 
 	if(dam > -1) {
 		const int dam_before_immunity = dam;
@@ -4103,10 +4243,19 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 	 * Il fallimento chiama damage() con 0 (dam_req == 0) -> miss.
 	 * Non vale per i colpi d'arma (TYPE_HIT..TYPE_RANGE_WEAPON): un colpo di
 	 * mischia o a distanza ridotto a 0 si legge e si conta come mancato. */
-	const char* const immunity_msg = g_weapon_immunity_msg;
-	g_weapon_immunity_msg = nullptr;
-	const bool immunity_block = immunity_msg != nullptr;
 	const bool melee_type = attacktype >= TYPE_HIT && attacktype <= TYPE_RANGE_WEAPON;
+	/* Immunita' totale al tipo di danno: testo d'immunita' al posto del colpo.
+	 * Per i colpi d'arma solo la riga dell'attaccante (come WeaponCheck). */
+	const bool damage_immune = g_damage_immunity && dam == 0;
+	g_damage_immunity = false;
+	const char* immunity_msg = g_weapon_immunity_msg;
+	g_weapon_immunity_msg = nullptr;
+	if(immunity_msg == nullptr && damage_immune && melee_type) {
+		if(const DenyLines* lines = immunity_lines(attacktype)) {
+			immunity_msg = lines->to_char;
+		}
+	}
+	const bool immunity_block = immunity_msg != nullptr;
 	const bool hit_ok_zero = (dam == 0 && dam_req > 0 && !immunity_block && !melee_type);
 
 	/* Vittima morta da un colpo che non e' di mischia: le righe compatte
@@ -4129,7 +4278,10 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 		/* Terremoto: testo col danno FINALE (dopo immunita', scudi, spellpower).
 		 * Con dam <= 0 lo stampa spell_earthquake (una volta sola). Niente
 		 * return: lo switch sotto (shock, wimpy...) deve girare lo stesso. */
-		if(dam > 0 && char_is_valid(ch) && char_is_valid(v)) {
+		if(damage_immune) {
+			ImmunityMessages(ch, v, attacktype);
+		}
+		else if(dam > 0 && char_is_valid(ch) && char_is_valid(v)) {
 			earthquake_messages(ch, v, dam);
 		}
 	}
@@ -4161,6 +4313,9 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 		if(ch->equipment[ WIELD ] && attacktype != TYPE_RANGE_WEAPON) {
 			BrittleCheck(ch,v, dam);
 		}
+	}
+	else if(damage_immune && ImmunityMessages(ch, v, attacktype)) {
+		/* immunita' al tipo di danno: niente riga di colpo da myst.dam */
 	}
 	else {
 
@@ -6730,13 +6885,8 @@ int BrittleCheck(struct char_data* ch, struct char_data* v, int dam) {
 	return FALSE;
 }
 
-int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
-	unsigned Our_Bit;
-
-	/*
-	 * long, intricate list, with the various bits and the various spells and
-	 * such determined
-	 */
+unsigned DamageTypeImmunityBit(int type) {
+	unsigned Our_Bit = 0;
 
 	switch(type) {
 	case SPELL_FIREBALL:
@@ -6833,32 +6983,52 @@ int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
 		break;
 
 	default:
-		return(dam);
 		break;
 	}
+	return Our_Bit;
+}
 
-	/*
-	 * Resistenze percentuali su resistance[] (sync gia' fatto).
-	 * Monaco (attaccante, flag passato dal caller): bypass totale, come prima.
-	 * Barbaro: tetto r>50 -> 50 (ex M_immune che dimezzava invece di azzerare).
-	 * Altri: r>=100 -> dam=-1 (immune totale).
-	 */
+namespace {
+/* Resistenza di ch (la VITTIMA) al tipo bit, con i tetti per classe
+ * dell'attaccante. Monaco: bypass totale (0). Barbaro: tetto +50. */
+int PreProcResistance(struct char_data* ch, unsigned bit, int classe) {
 	if(classe == CLASS_MONK) {
-		return dam;
+		return 0;
 	}
-
-	int r = GetEffectiveResistance(ch, Our_Bit);
-	/* Necrotic (IMM_DRAIN): un PG (qui ch e' la VITTIMA) conta al massimo +50
-	 * (+80 se la razza e' immune, fino a 60/65 con protezione dalla necrosi),
-	 * quindi non e' mai immune al danno necrotic. */
-	if(Our_Bit == IMM_DRAIN && IS_PC(ch)) {
+	int r = GetEffectiveResistance(ch, bit);
+	/* Necrotic (IMM_DRAIN): un PG conta al massimo +50 (+80 se la razza e'
+	 * immune, fino a 60/65 con protezione dalla necrosi), quindi non e' mai
+	 * immune al danno necrotic. */
+	if(bit == IMM_DRAIN && IS_PC(ch)) {
 		r = std::min(r, NecroticPcDamageCap(ch));
 	}
 	if(classe == CLASS_BARBARIAN && r > 50) {
 		r = 50;
 	}
-	if(classe != CLASS_BARBARIAN && r >= 100) {
-		return -1;
+	return r;
+}
+} // namespace
+
+bool IsDamageImmune(struct char_data* ch, int type, int classe) {
+	const unsigned bit = DamageTypeImmunityBit(type);
+	return bit != 0 && PreProcResistance(ch, bit, classe) >= 100;
+}
+
+int PreProcDam(struct char_data* ch, int type, int dam, int classe) {
+	const unsigned Our_Bit = DamageTypeImmunityBit(type);
+	if(Our_Bit == 0) {
+		return dam;
+	}
+
+	/*
+	 * Resistenze percentuali su resistance[] (sync gia' fatto).
+	 * r>=100 -> dam=0 (immune totale): il messaggio d'immunita' lo da'
+	 * DamageMessages (DamageTrivia segna il tipo in g_immunity_bit).
+	 * I -1 di globo/shield/anti-magia restano altrove: hanno gia' il loro act.
+	 */
+	const int r = PreProcResistance(ch, Our_Bit, classe);
+	if(r >= 100) {
+		return 0;
 	}
 	if(r != 0) {
 		dam -= (dam * r) / 100;

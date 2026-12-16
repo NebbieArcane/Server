@@ -76,6 +76,12 @@ void NPCAttacks(char_data* pChar) ;
 void NailThisSucker(struct char_data* ch) ;
 void PCAttacks(char_data* pChar) ;
 int PreProcDam(struct char_data* ch, int type, int dam, int classe) ;
+/** Tipo di danno (IMM_*) di un attacco, 0 se non ha resistenze. */
+[[nodiscard]] unsigned DamageTypeImmunityBit(int type);
+/** true se ch (la vittima) e' immune del tutto al danno di type; classe come PreProcDam (-1 = nessuna). */
+[[nodiscard]] bool IsDamageImmune(struct char_data* ch, int type, int classe = -1);
+/** Righe d'immunita' (attaccante, vittima, stanza) per il danno di type. false se type non ne ha. */
+bool ImmunityMessages(struct char_data* ch, struct char_data* v, int type);
 int RatioExp(struct char_data* ch, struct char_data* victim, int total) ;
 int SetCharFighting(struct char_data* ch, struct char_data* v);
 int SetVictFighting(struct char_data* ch, struct char_data* v);

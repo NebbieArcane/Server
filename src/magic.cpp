@@ -379,6 +379,7 @@ void spell_energy_drain(byte level, struct char_data* ch,
 			send_to_char("Il tuo incantesimo fallisce miseramente.\n\r", ch);
 		}
 		else {
+			ImmunityMessages(ch, victim, SPELL_ENERGY_DRAIN);
 			NecroticBackfire(ch, SpellDamageBeforeApply(ch, base_dam, SPELL_ENERGY_DRAIN, false, false));
 		}
 		return;
@@ -591,8 +592,9 @@ void spell_earthquake(byte level, struct char_data* ch,
 			// ch morto (es. fireshield): puo' essere gia' liberato.
 			return;
 		}
-		if(res == AllLiving && GET_HIT(tmp_victim) >= hp_before) {
-			// Nessun danno (immune, assorbito, annullato): scampato.
+		if(res == AllLiving && GET_HIT(tmp_victim) >= hp_before &&
+				!IsDamageImmune(tmp_victim, SPELL_EARTHQUAKE)) {
+			// Nessun danno (assorbito, annullato): scampato. Immune: l'ha detto DamageMessages.
 			earthquake_messages(ch, tmp_victim, 0);
 		}
 		// VictimDead: tmp_victim puo' essere liberato, non si tocca piu'.
