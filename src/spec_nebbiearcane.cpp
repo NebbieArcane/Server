@@ -958,7 +958,7 @@ MOBSPECIAL_FUNC(bambola)
                         ch->skills[SPELL_HEAL].learned = GetMaxLevel(ch)*3+30;
                     }
                     act("$n pronuncia le parole, '$c0015Attenta mia Signora!$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
-                    cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch->master, 0);
+                    CastClericHeal(GetMaxLevel(ch), ch, ch->master, ClericEnergyPower::Major);
                 }
                 else if((ch->master)->specials.fighting)
                 {
@@ -967,7 +967,7 @@ MOBSPECIAL_FUNC(bambola)
                         ch->skills[SPELL_HARM].learned = GetMaxLevel(ch)*3+30;
                     }
                     act("$n pronuncia le parole, '$c0015Fa male, vero?$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
-                    cast_harm(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, (ch->master)->specials.fighting, 0);
+                    CastClericHarm(GetMaxLevel(ch), ch, (ch->master)->specials.fighting, ClericEnergyPower::Major);
                 }
             }
         }
@@ -1089,7 +1089,7 @@ MOBSPECIAL_FUNC(bambola)
                             ch->skills[SPELL_HARM].learned = GetMaxLevel(ch)*3+30;
                         }
                         act("$n pronuncia le parole, '$c0015Fa male, vero?$c0007'.", TRUE, ch, 0, 0, TO_ROOM);
-                        cast_harm(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, (ch->master)->specials.fighting, 0);
+                        CastClericHarm(GetMaxLevel(ch), ch, (ch->master)->specials.fighting, ClericEnergyPower::Major);
                     }
                 }
                 break;

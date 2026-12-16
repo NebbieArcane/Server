@@ -7,6 +7,7 @@
 #ifndef __MAGIC_HPP
 #define __MAGIC_HPP
 /***************************  System  include ************************************/
+#include <string_view>
 /***************************  Local    include ************************************/
 namespace Alarmud {
 void heat_blind(struct char_data* ch);
@@ -24,6 +25,36 @@ void earthquake_messages(struct char_data* ch, struct char_data* victim, int dam
 void spell_dispel_evil(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_call_lightning(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_harm(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
+/** Narrativa dei messaggi di cura (positiva vs energia oscura sui non morti). */
+enum class HealNarration : unsigned char {
+	Clerical,  /**< "Curi $N" / tocco sacro. */
+	Necrotic,  /**< Harm/cause su non morti: nutri / rafforzi con energia oscura. */
+};
+
+/** Potenza del tocco cleric per AI (light/serious/critic/heal|harm). */
+enum class ClericEnergyPower : unsigned char {
+	Light,
+	Serious,
+	Critic,
+	Major
+};
+
+/** Cura HP (con cap) e messaggi standard; ritorna gli HP effettivamente curati. */
+int ApplyHealPoints(struct char_data* ch, struct char_data* victim, int healpoints,
+					std::string_view feel_msg = {},
+					HealNarration narration = HealNarration::Clerical);
+/** Energia negativa (harm/cause): danno necrotic sui vivi; cura i non morti. */
+void NegativeEnergyTouch(struct char_data* ch, struct char_data* victim, int amount,
+						 int spell_num, bool require_hit);
+/** Energia positiva (heal/cure): cura i vivi; danno radiant sui non morti. */
+void PositiveEnergyTouch(struct char_data* ch, struct char_data* victim, int amount,
+						 int spell_num, bool require_hit);
+/** AI: intento curativo (cure/heal sui vivi; cause/harm sui non morti). */
+void CastClericHeal(byte level, struct char_data* ch, struct char_data* victim,
+					ClericEnergyPower power);
+/** AI: intento offensivo (cause/harm sui vivi; cure/heal sui non morti). */
+void CastClericHarm(byte level, struct char_data* ch, struct char_data* victim,
+					ClericEnergyPower power);
 void spell_armor(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_astral_walk(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_teleport(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);

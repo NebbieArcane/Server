@@ -164,10 +164,10 @@ ROOMSPECIAL_FUNC(Magic_Fountain) {
 			cast_stone_skin(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
 			break;
 		case 3:
-			cast_cure_serious(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(Fountain_Level, ch, ch, ClericEnergyPower::Serious);
 			break;
 		case 4:
-			cast_cure_light(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(Fountain_Level, ch, ch, ClericEnergyPower::Light);
 			break;
 		case 5:
 			cast_armor(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
@@ -212,10 +212,10 @@ ROOMSPECIAL_FUNC(Magic_Fountain) {
 			cast_poison(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
 			break;
 		case 18:
-			cast_cause_light(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHarm(Fountain_Level, ch, ch, ClericEnergyPower::Light);
 			break;
 		case 19:
-			cast_cause_critic(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHarm(Fountain_Level, ch, ch, ClericEnergyPower::Critic);
 			break;
 		case 20:
 			cast_dispel_magic(Fountain_Level, ch, "", SPELL_TYPE_SPELL, ch, 0);
@@ -264,7 +264,7 @@ int DruidAttackSpells(struct char_data* ch, struct char_data* vict, int level) {
 	case 6:
 	case 7:
 		act("$n pronuncia le parole, '$c0015yow!$c0007'.", 1, ch, 0, 0, TO_ROOM);
-		cast_cause_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+		CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Light);
 		return(FALSE);
 		break;
 	case 8:
@@ -280,7 +280,7 @@ int DruidAttackSpells(struct char_data* ch, struct char_data* vict, int level) {
 		}
 		else {
 			act("$n pronuncia le parole, '$c0015ouch$c0007'.", 1, ch, 0, 0, TO_ROOM);
-			cast_cause_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Serious);
 			return(FALSE);
 		}
 		break;
@@ -293,7 +293,7 @@ int DruidAttackSpells(struct char_data* ch, struct char_data* vict, int level) {
 	case 20:
 	case 21:
 		act("$n pronuncia le parole, '$c0015OUCH!$c0007'.", 1, ch, 0, 0, TO_ROOM);
-		cast_cause_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+		CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Critic);
 		return(FALSE);
 	case 22:
 	case 23:
@@ -325,7 +325,7 @@ int DruidAttackSpells(struct char_data* ch, struct char_data* vict, int level) {
 		}
 		else {
 			act("$n pronuncia le parole, '$c0015OUCH!$c0007'.", 1, ch, 0, 0, TO_ROOM);
-			cast_cause_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Critic);
 			return(FALSE);
 		}
 		break;
@@ -1305,7 +1305,7 @@ MOBSPECIAL_FUNC(cleric) {
 			if(lspell >= 20  && (GET_MANA(ch) >= 50 || injuried == ch)) {
 				act("$n pronuncia le parole, '$c0015Woah! Adesso si' che va bene!$c0007'.",
 					1, ch,0,0,TO_ROOM);
-				cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, injuried, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, injuried, ClericEnergyPower::Major);
 				if(injuried != ch) {
 					mudlog(LOG_CHECK, "heal su player - prima: %d",GET_MANA(ch));
 					GET_MANA(ch) -= 50;
@@ -1315,7 +1315,7 @@ MOBSPECIAL_FUNC(cleric) {
 			else if(lspell > 12 && (GET_MANA(ch) >= 11 || injuried == ch)) {
 				act("$n pronuncia le parole, '$c0015Hey! Va decisamente meglio!$c0007'.", 1,
 					ch, 0, 0, TO_ROOM);
-				cast_cure_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, injuried, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, injuried, ClericEnergyPower::Critic);
 				if(injuried != ch) {
 					GET_MANA(ch) -= 11;
 					alter_mana(ch,0);
@@ -1324,7 +1324,7 @@ MOBSPECIAL_FUNC(cleric) {
 			else if(lspell > 8 && (GET_MANA(ch) >= 9 || injuried == ch)) {
 				act("$n pronuncia le parole, '$c0015Va molto meglio, ora!$c0007'.", 1, ch,0,0,
 					TO_ROOM);
-				cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, injuried, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, injuried, ClericEnergyPower::Serious);
 				if(injuried != ch) {
 					GET_MANA(ch) -= 9;
 					alter_mana(ch,0);
@@ -1332,7 +1332,7 @@ MOBSPECIAL_FUNC(cleric) {
 			}
 			else if(GET_MANA(ch) >= 5 || injuried == ch) {
 				act("$n pronuncia le parole, '$c0015Va meglio!$c0007'.", 1, ch,0,0,TO_ROOM);
-				cast_cure_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, injuried, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, injuried, ClericEnergyPower::Light);
 				if(injuried != ch) {
 					GET_MANA(ch) -= 5;
 					alter_mana(ch,0);
@@ -1523,7 +1523,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 2:
 		case 3:
 			act("$n pronuncia le parole, '$c0015Moo ha ha!$c0007'.",1,ch,0,0,TO_ROOM);
-			cast_cause_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Light);
 			if(ch->desc) {
 				GET_MANA(ch) -= 8;
 				alter_mana(ch,0);
@@ -1558,7 +1558,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 9:
 		case 10:
 			act("$n pronuncia le parole, '$c0015Prendi questo!$c0007'.",1,ch,0,0,TO_ROOM);
-			cast_cause_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Critic);
 			if(ch->desc) {
 				GET_MANA(ch) -= 11;
 				alter_mana(ch,0);
@@ -1595,7 +1595,7 @@ MOBSPECIAL_FUNC(cleric) {
 			}
 			else {
 				act("$n pronuncia le parole, '$c0015Prendi questo$c0007'.",1,ch,0,0,TO_ROOM);
-				cast_cause_critic(GetMaxLevel(ch),ch,"",SPELL_TYPE_SPELL, vict, 0);
+				CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Critic);
 				if(ch->desc) {
 					GET_MANA(ch) -= 11;
 					alter_mana(ch,0);
@@ -1608,7 +1608,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 19:
 		default:
 			act("$n pronuncia le parole, '$c0015Fa male, vero?$c0007'.",1,ch,0,0,TO_ROOM);
-			cast_harm(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Major);
 			if(ch->desc) {
 				GET_MANA(ch) -= 35;
 				alter_mana(ch,0);
@@ -1674,7 +1674,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 5:
 			act("$n pronuncia le parole, '$c0015Mi sento meglio, ora!$c0007'.", 1, ch,0,0,
 				TO_ROOM);
-			cast_cure_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Light);
 			if(ch->desc) {
 				GET_MANA(ch) -= 5;
 				alter_mana(ch,0);
@@ -1687,7 +1687,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 10:
 			act("$n pronuncia le parole, '$c0015Mi sento molto meglio, ora!$c0007'.", 1, ch,
 				0, 0, TO_ROOM);
-			cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
 			if(ch->desc) {
 				GET_MANA(ch) -= 9;
 				alter_mana(ch,0);
@@ -1701,7 +1701,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 16:
 			act("$n pronuncia le parole, '$c0015Hey! Mi sento veramente meglio!$c0007'.", 1,
 				ch, 0, 0, TO_ROOM);
-			cast_cure_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Critic);
 			if(ch->desc) {
 				GET_MANA(ch) -= 11;
 				alter_mana(ch,0);
@@ -1711,7 +1711,7 @@ MOBSPECIAL_FUNC(cleric) {
 		case 18: /* heal */
 			act("$n pronuncia le parole, '$c0015Woah! Adesso si' che sto bene!$c0007'.", 1,
 				ch, 0, 0, TO_ROOM);
-			cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Major);
 			if(ch->desc) {
 				GET_MANA(ch) -= 50;
 				alter_mana(ch,0);
@@ -1729,7 +1729,7 @@ MOBSPECIAL_FUNC(cleric) {
 			else {
 				act("$n pronuncia le parole, '$c0015Woah! Adesso si' che sto bene!$c0007'.", 1,
 					ch, 0,0,TO_ROOM);
-				cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Major);
 				if(ch->desc) {
 					GET_MANA(ch) -= 50;
 					alter_mana(ch,0);
@@ -5107,16 +5107,16 @@ void DruidHeal(struct char_data* ch, int level) {
 	if(level > 13) {
 		act("$n pronuncia le parole, '$c0015Woah! I feel GOOD! Heh.$c0007'.",
 			1, ch,0,0,TO_ROOM);
-		cast_cure_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Critic);
 	}
 	else if(level > 8) {
 		act("$n pronuncia le parole, '$c0015I feel much better now!$c0007'.",
 			1, ch,0,0,TO_ROOM);
-		cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
 	}
 	else {
 		act("$n pronuncia le parole, '$c0015I feel good!$c0007'.", 1, ch,0,0,TO_ROOM);
-		cast_cure_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Light);
 	}
 }
 

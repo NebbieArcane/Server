@@ -383,59 +383,36 @@ void spell_resurrection(byte level, struct char_data* ch,
 
 void spell_cause_light(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(ch && victim);
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	dam = dice(1,8);
-
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	damage(ch, victim, dam, SPELL_CAUSE_LIGHT, 5);
-
+	/* Stesso ammontare di cure light: 1d8 + SP cure minori (no dadi attacco). */
+	const int dam = dice(1, 8) + SpellpowerMinorCureBonus(ch);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_CAUSE_LIGHT, true);
 }
 
 void spell_cause_critical(byte level, struct char_data* ch,
 						  struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(ch && victim);
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	dam = dice(3,8) + 3;
-
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	damage(ch, victim, dam, SPELL_CAUSE_CRITICAL, 5);
-
+	const int dam = dice(3, 8) + 3 + SpellpowerMinorCureBonus(ch);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_CAUSE_CRITICAL, true);
 }
 
 void spell_cause_serious(byte level, struct char_data* ch,
 						 struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(ch && victim);
 
-	dam = dice(2,8) + 2;
-
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	damage(ch, victim, dam, SPELL_CAUSE_SERIOUS, 5);
-
+	const int dam = dice(2, 8) + 2 + SpellpowerMinorCureBonus(ch);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_CAUSE_SERIOUS, true);
 }
 
 void spell_cure_serious(byte level, struct char_data* ch,
 						struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-    char buf[MAX_STRING_LENGTH];
-
 	if(!ch && victim) {
 		send_to_char("Chi vuoi curare?",ch);
 		mudlog(LOG_SYSERR,"Cure serious failed ch && victim");
@@ -444,49 +421,12 @@ void spell_cure_serious(byte level, struct char_data* ch,
 
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	healpoints = dice(2,8)+2 + SpellpowerMinorCureBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-        healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim,0);
+	const int healpoints = dice(2,8)+2 + SpellpowerMinorCureBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_CURE_SERIOUS, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim,0);
-	}
-
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0) {
-        send_to_char("Ti senti meglio!\n\r", victim);
-    }
-
-	update_pos(victim);
-#if 0
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch)) {
-		GET_ALIGNMENT(ch)+=2;
-	}
-#endif
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti meglio!\n\r");
 }
 
 void spell_mana(byte level, struct char_data* ch,

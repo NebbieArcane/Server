@@ -22,6 +22,7 @@
 #include "handler.hpp"
 #include "interpreter.hpp"
 #include "regen.hpp"
+#include "magic.hpp"
 #include "spell_parser.hpp"
 #include "spells2.hpp"
 #include "utility.hpp"
@@ -227,7 +228,7 @@ bool try_smart_heal(char_data* mob) {
 
 	act("$n pronuncia le parole, '$c0015Woah! Adesso si' che va bene!$c0007'.",
 		FALSE, mob, 0, 0, TO_ROOM);
-	cast_heal(level, mob, "", SPELL_TYPE_SPELL, target, 0);
+	CastClericHeal(level, mob, target, ClericEnergyPower::Major);
 	GET_MANA(mob) -= 50;
 	alter_mana(mob, 0);
 	return true;

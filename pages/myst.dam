@@ -698,6 +698,76 @@ $N$c0007 ha bisogno di rifocillarsi!~
 $c0007~
 Il tuo corpo immortale non ha bisogno di cibo ne' di acqua.~
 $N$c0007 non sembra avere bisogno di cibo ne' di acqua.~
+M
+ 15
+$c0015Il tuo tocco poderoso riduce $N$c0015 in cenere.~
+$c0015Il tocco poderoso di $n$c0015 ti brucia fino a ucciderti.~
+$c0015Il tocco poderoso di $n$c0015 riduce $N$c0015 in cenere.~
+$c0015Il tuo tocco poderoso non trova presa su $N$c0015.~
+$c0015Schivi il tocco poderoso di $n$c0015.~
+$c0015$N$c0015 evita il tocco poderoso di $n$c0015.~
+$c0015Il tuo tocco poderoso brucia la carne non morta di $N$c0015.~
+$c0015Il tocco poderoso di $n$c0015 ti brucia profondamente.~
+$c0015Il tocco poderoso di $n$c0015 brucia $N$c0015.~
+$c0004Il tuo tocco poderoso non ha effetto su $N$c0004.~
+$c0004Ignori il tocco poderoso di $n$c0004.~
+$c0004$N$c0004 ignora il tocco poderoso di $n$c0004.~
+M
+ 16
+$c0015Il tuo tocco leggero uccide $N$c0015.~
+$c0015Il tocco leggero di $n$c0015 ti brucia fino a ucciderti.~
+$c0015Il tocco leggero di $n$c0015 uccide $N$c0015.~
+$c0015Il tuo tocco leggero non trova presa su $N$c0015.~
+$c0015Schivi il tocco leggero di $n$c0015.~
+$c0015$N$c0015 evita il tocco leggero di $n$c0015.~
+$c0015Il tuo tocco leggero brucia $N$c0015.~
+$c0015Il tocco leggero di $n$c0015 ti brucia.~
+$c0015Il tocco leggero di $n$c0015 brucia $N$c0015.~
+$c0004Il tuo tocco leggero non ha effetto su $N$c0004.~
+$c0004Ignori il tocco leggero di $n$c0004.~
+$c0004$N$c0004 ignora il tocco leggero di $n$c0004.~
+M
+ 28
+$c0015Una luce intensa riduce $N$c0015 in cenere.~
+$c0015La luce intensa emessa da $n$c0015 ti brucia fino a ucciderti.~
+$c0015La luce intensa emessa da $n$c0015 riduce $N$c0015 in cenere.~
+$c0015La tua luce intensa non trova presa su $N$c0015.~
+$c0015Schivi la luce intensa emessa da $n$c0015.~
+$c0015$N$c0015 evita la luce intensa emessa da $n$c0015.~
+$c0015Una luce intensa brucia la carne non morta di $N$c0015.~
+$c0015La luce intensa emessa da $n$c0015 ti brucia.~
+$c0015La luce intensa emessa da $n$c0015 brucia $N$c0015.~
+$c0004La tua luce intensa non ha effetto su $N$c0004.~
+$c0004Ignori la luce intensa emessa da $n$c0004.~
+$c0004$N$c0004 ignora la luce intensa emessa da $n$c0004.~
+M
+ 83
+$c0015Il tuo tocco uccide $N$c0015.~
+$c0015Il tocco di $n$c0015 ti brucia fino a ucciderti.~
+$c0015Il tocco di $n$c0015 uccide $N$c0015.~
+$c0015Il tuo tocco non trova presa su $N$c0015.~
+$c0015Schivi il tocco di $n$c0015.~
+$c0015$N$c0015 evita il tocco di $n$c0015.~
+$c0015Il tuo tocco brucia $N$c0015.~
+$c0015Il tocco di $n$c0015 ti brucia.~
+$c0015Il tocco di $n$c0015 brucia $N$c0015.~
+$c0004Il tuo tocco non ha effetto su $N$c0004.~
+$c0004Ignori il tocco di $n$c0004.~
+$c0004$N$c0004 ignora il tocco di $n$c0004.~
+M
+ 168
+$c0015Una luce uccide $N$c0015.~
+$c0015La luce emessa da $n$c0015 ti brucia fino a ucciderti.~
+$c0015La luce emessa da $n$c0015 uccide $N$c0015.~
+$c0015La tua luce non trova presa su $N$c0015.~
+$c0015Schivi la luce emessa da $n$c0015.~
+$c0015$N$c0015 evita la luce emessa da $n$c0015.~
+$c0015Una luce brucia $N$c0015.~
+$c0015La luce emessa da $n$c0015 ti brucia.~
+$c0015La luce emessa da $n$c0015 brucia $N$c0015.~
+$c0004La tua luce non ha effetto su $N$c0004.~
+$c0004Ignori la luce emessa da $n$c0004.~
+$c0004$N$c0004 ignora la luce emessa da $n$c0004.~
 
 $~
 

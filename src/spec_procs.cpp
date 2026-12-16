@@ -38,6 +38,7 @@
 #include "fight.hpp"
 #include "handler.hpp"
 #include "interpreter.hpp"
+#include "magic.hpp"
 #include "magic2.hpp"
 #include "mobact.hpp"
 #include "opinion.hpp"
@@ -2531,8 +2532,8 @@ int GreyParamedic(struct char_data* ch, int cmd, char* arg, struct char_data* mo
 
 							act("$n utters the words 'judicandus dies'.",
 								1, ch, 0, 0, TO_ROOM);
-							cast_cure_light(GetMaxLevel(ch), ch, "",
-											SPELL_TYPE_SPELL, most_hurt, 0);
+							CastClericHeal(GetMaxLevel(ch), ch, most_hurt,
+											ClericEnergyPower::Light);
 							return(TRUE);
 						}
 					}
@@ -2546,8 +2547,8 @@ int GreyParamedic(struct char_data* ch, int cmd, char* arg, struct char_data* mo
 
 						act("$n utters the words 'die punk'.",
 							1, ch, 0, 0, TO_ROOM);
-						cast_cause_light(GetMaxLevel(ch), ch, "",
-										 SPELL_TYPE_SPELL, most_hurt, 0);
+						CastClericHarm(GetMaxLevel(ch), ch, most_hurt,
+										 ClericEnergyPower::Light);
 						return(TRUE);
 					}
 					else {
@@ -2610,8 +2611,8 @@ MOBSPECIAL_FUNC(AmberParamedic) {
 
 							act("$n utters the words 'judicandus dies'.",
 								1, ch, 0, 0, TO_ROOM);
-							cast_cure_light(GetMaxLevel(ch), ch, "",
-											SPELL_TYPE_SPELL, most_hurt, 0);
+							CastClericHeal(GetMaxLevel(ch), ch, most_hurt,
+											ClericEnergyPower::Light);
 							return(TRUE);
 						}
 					}
@@ -2625,8 +2626,8 @@ MOBSPECIAL_FUNC(AmberParamedic) {
 
 						act("$n utters the words 'die punk'.",
 							1, ch, 0, 0, TO_ROOM);
-						cast_cause_light(GetMaxLevel(ch), ch, "",
-										 SPELL_TYPE_SPELL, most_hurt, 0);
+						CastClericHarm(GetMaxLevel(ch), ch, most_hurt,
+										 ClericEnergyPower::Light);
 						return(TRUE);
 					}
 					else {
@@ -4961,8 +4962,8 @@ MOBSPECIAL_FUNC(paramedics) {
 
 						act("$n utters the words 'judicandus dies' in unison.",
 							1, ch, 0, 0, TO_ROOM);
-						cast_cure_light(GetMaxLevel(ch), ch, "",
-										SPELL_TYPE_SPELL, most_hurt, 0);
+						CastClericHeal(GetMaxLevel(ch), ch, most_hurt,
+										ClericEnergyPower::Light);
 						return(TRUE);
 					}
 				}
@@ -6930,8 +6931,8 @@ void RakdaMinor(struct char_data* ch, struct char_data* vict) {
 	case 7:
 		act("$c0013Una pagina di Rakda si stacca e si posa sulle tue ferite.$c0007", TRUE, ch, 0,0,TO_CHAR);
 		act("$c0013Una strana pagina colorata svolazzando si posa sulle ferite di $n.$c0007", TRUE, ch, 0,0,TO_ROOM);
-		cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
-		cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
 		break;
 	case 8:
 		act("$c0013Attorno a $n crescono decine di biancospini che lo ostacolano$c0007", TRUE, vict, 0,0,TO_ROOM);

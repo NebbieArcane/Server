@@ -392,6 +392,11 @@ static SpellNameIt spell_name_it(int type) {
 	case SPELL_CAUSE_CRITICAL:   return {"ferita critica", true, false};
 	case SPELL_CAUSE_LIGHT:      return {"ferita leggera", true, false};
 	case SPELL_CAUSE_SERIOUS:    return {"ferita grave", true, false};
+	case SPELL_CURE_CRITIC:      return {"tocco poderoso", false, false};
+	case SPELL_CURE_LIGHT:       return {"tocco leggero", false, false};
+	case SPELL_CURE_SERIOUS:     return {"tocco", false, false};
+	case SPELL_HEAL:             return {"luce intensa", true, false};
+	case SPELL_MINOR_HEAL:       return {"luce", true, false};
 	case SPELL_CHAIN_LIGHTNING:  return {"fulmini a catena", false, true};
 	case SPELL_CHILL_TOUCH:      return {"tocco gelido", false, false};
 	case SPELL_COLOUR_SPRAY:     return {"raggio multicolore", false, false};
@@ -3742,8 +3747,8 @@ const DenyLines* immunity_type_lines(unsigned long bit) {
 		"La magia di $n si sfalda in polvere di luce contro $N, senza scalfirl$B."};
 	static const DenyLines kRadiant{
 		"La luce divina avvolge $N, ma non trova in $L nulla da purificare.",
-		"La luce di $n ti avvolge, ma non trova in te nulla da purificare.",
-		"La luce di $n avvolge $N e si spegne: non vi trova nulla da purificare."};
+		"La luce emessa da $n ti avvolge, ma non trova in te nulla da purificare.",
+		"La luce emessa da $n avvolge $N e si spegne: non vi trova nulla da purificare."};
 	static const DenyLines kPsychic{
 		"Ti spingi nella mente di $N e trovi soltanto un muro: liscio, freddo, senza crepe.",
 		"Il pensiero di $n bussa alla tua mente e trova la porta sbarrata.",
@@ -6930,6 +6935,11 @@ unsigned DamageTypeImmunityBit(int type) {
 		break;
 
 	case SPELL_SUNRAY:
+	case SPELL_HEAL:
+	case SPELL_MINOR_HEAL:
+	case SPELL_CURE_LIGHT:
+	case SPELL_CURE_SERIOUS:
+	case SPELL_CURE_CRITIC:
 		Our_Bit = IMM_RADIANT;
 		break;
 
@@ -6943,6 +6953,11 @@ unsigned DamageTypeImmunityBit(int type) {
 		break;
 
 	case SPELL_ENERGY_DRAIN:
+	case SPELL_HARM:
+	case SPELL_MINOR_HARM:
+	case SPELL_CAUSE_LIGHT:
+	case SPELL_CAUSE_SERIOUS:
+	case SPELL_CAUSE_CRITICAL:
 		Our_Bit = IMM_DRAIN;
 		break;
 

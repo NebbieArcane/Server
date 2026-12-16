@@ -47,6 +47,7 @@
 #include "spec_procs2.hpp"
 #include "spec_procs4.hpp"
 #include "spell_parser.hpp"
+#include "spells1.hpp"
 #include "spells2.hpp"
 #include "object_instance.hpp"
 #include "character_item_loss.hpp"
@@ -674,35 +675,194 @@ void spell_call_lightning(byte level, struct char_data* ch,
 
 
 
+namespace {
+
+void append_heal_pwp(std::string& msg, struct char_data* who, int healpoints) {
+	if(!IS_SET(who->player.user_flags, PWP_MODE)) {
+		return;
+	}
+	msg += " $c0014[";
+	msg += std::to_string(healpoints);
+	msg += "]$c0007";
+}
+
+} // namespace
+
+int ApplyHealPoints(struct char_data* ch, struct char_data* victim, int healpoints,
+					std::string_view feel_msg, HealNarration narration) {
+	if(ch == nullptr || victim == nullptr || healpoints <= 0) {
+		return 0;
+	}
+
+	const int room = hit_limit(victim) - GET_HIT(victim);
+	healpoints = std::min(healpoints, std::max(0, room));
+	if(healpoints <= 0) {
+		return 0;
+	}
+
+	GET_HIT(victim) += healpoints;
+	alter_hit(victim, 0);
+	update_pos(victim);
+
+	const bool necrotic = (narration == HealNarration::Necrotic);
+	const char* room_other = necrotic
+		? "$c0015$n$c0015 nutre $N$c0015 con energia oscura."
+		: "$c0015$n$c0015 cura $N$c0015.";
+	const char* room_self = necrotic
+		? "$c0015$n$c0015 si nutre di energia oscura."
+		: "$c0015$n$c0015 si cura.";
+
+	if(ch != victim) {
+		std::string to_char = necrotic ? "$c0015Rafforzi $N$c0015 con energia oscura."
+									   : "$c0015Curi $N$c0015.";
+		append_heal_pwp(to_char, ch, healpoints);
+		act(to_char.c_str(), false, ch, nullptr, victim, TO_CHAR);
+		act(room_other, false, ch, nullptr, victim, TO_NOTVICT);
+		std::string to_vict = necrotic ? "$c0015$n$c0015 ti nutre con energia oscura."
+									   : "$c0015$n$c0015 ti cura.";
+		append_heal_pwp(to_vict, victim, healpoints);
+		act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
+	}
+	else {
+		act(room_self, false, ch, nullptr, victim, TO_NOTVICT);
+		std::string to_self = necrotic ? "$c0015Ti nutri di energia oscura."
+									   : "$c0015Ti curi.";
+		append_heal_pwp(to_self, victim, healpoints);
+		act(to_self.c_str(), false, ch, nullptr, victim, TO_VICT);
+	}
+
+	if(!feel_msg.empty()) {
+		send_to_char(std::string(feel_msg).c_str(), victim);
+	}
+	return healpoints;
+}
+
+void NegativeEnergyTouch(struct char_data* ch, struct char_data* victim, int amount,
+						 int spell_num, bool require_hit) {
+	if(ch == nullptr || victim == nullptr || amount <= 0) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		ApplyHealPoints(ch, victim, amount, "L'energia oscura ti rafforza!\n\r",
+						HealNarration::Necrotic);
+		return;
+	}
+	if(GET_RACE(ch) == RACE_GOD) {
+		amount = 0;
+	}
+	if(require_hit && !HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
+		amount = 0;
+	}
+	damage(ch, victim, amount, spell_num, 5);
+}
+
+void PositiveEnergyTouch(struct char_data* ch, struct char_data* victim, int amount,
+						 int spell_num, bool require_hit) {
+	if(ch == nullptr || victim == nullptr || amount <= 0) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		if(GET_RACE(ch) == RACE_GOD) {
+			amount = 0;
+		}
+		if(require_hit && !HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
+			amount = 0;
+		}
+		/* amount gia' include SP cura; niente dadi d'attacco extra. */
+		SpellpowerSuppressGuard no_double_sp;
+		damage(ch, victim, amount, spell_num, 5);
+		return;
+	}
+	ApplyHealPoints(ch, victim, amount);
+}
+
+namespace {
+
+void cast_positive_energy(byte level, struct char_data* ch, struct char_data* victim,
+						  ClericEnergyPower power) {
+	switch(power) {
+	case ClericEnergyPower::Light:
+		cast_cure_light(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Serious:
+		cast_cure_serious(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Critic:
+		cast_cure_critic(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Major:
+		cast_heal(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	}
+}
+
+void cast_negative_energy(byte level, struct char_data* ch, struct char_data* victim,
+						  ClericEnergyPower power) {
+	switch(power) {
+	case ClericEnergyPower::Light:
+		cast_cause_light(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Serious:
+		cast_cause_serious(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Critic:
+		cast_cause_critic(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Major:
+		cast_harm(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	}
+}
+
+} // namespace
+
+void CastClericHeal(byte level, struct char_data* ch, struct char_data* victim,
+					ClericEnergyPower power) {
+	if(ch == nullptr || victim == nullptr) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		cast_negative_energy(level, ch, victim, power);
+	}
+	else {
+		cast_positive_energy(level, ch, victim, power);
+	}
+}
+
+void CastClericHarm(byte level, struct char_data* ch, struct char_data* victim,
+					ClericEnergyPower power) {
+	if(ch == nullptr || victim == nullptr) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		cast_positive_energy(level, ch, victim, power);
+	}
+	else {
+		cast_negative_energy(level, ch, victim, power);
+	}
+}
+
 void spell_harm(byte level, struct char_data* ch,
 				struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(victim && ch);
 	if(level <0 || level >ABS_MAX_LVL) {
 		return;
 	}
 
-	dam = GET_HIT(victim) - dice(1,4);
-
+	/* Base storica: lascia 1d4 PV (cap 100). SP come heal (cure maggiori),
+	 * non i dadi d'attacco. */
+	int dam = GET_HIT(victim) - dice(1, 4);
 	if(dam < 0) {
 		dam = 100;    /* Kill the suffering bastard */
 	}
-	else {
-		if(GET_RACE(ch) == RACE_GOD) {
-			dam = 0;
-		}
-		if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-			dam = 0;
-		}
-	}
-	dam = MIN(dam, 100);
+	dam = MIN(dam, 100) + SpellpowerMajorHealBonus(ch);
 
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch)) {
+	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !IsUndead(victim)) {
 		apply_alignment_delta(ch, -4);
 	}
 
-	damage(ch, victim, dam, SPELL_HARM, 5);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_HARM, true);
 }
 
 
@@ -1066,9 +1226,6 @@ void spell_cure_blind(byte level, struct char_data* ch,
 
 void spell_cure_critic(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-    char buf[MAX_STRING_LENGTH];
-
 	if(!victim) {
 		send_to_char("Chi vuoi curare?",ch);
 		mudlog(LOG_SYSERR,"Cure critic faile check");
@@ -1079,56 +1236,17 @@ void spell_cure_critic(byte level, struct char_data* ch,
 		return;
 	}
 
-	healpoints = dice(3,8)+3 + SpellpowerMinorCureBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-        healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim,0);
+	const int healpoints = dice(3,8)+3 + SpellpowerMinorCureBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_CURE_CRITIC, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim,0);
-	}
-
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0) {
-    	send_to_char("Ti senti decisamente meglio!\n\r", victim);
-    }
-
-	update_pos(victim);
-	/*
-	  if (IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL( ch ) )
-	    GET_ALIGNMENT(ch)+=3;
-	*/
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti decisamente meglio!\n\r");
 }
 
 
 void spell_cure_light(byte level, struct char_data* ch,
 					  struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-    char buf[MAX_STRING_LENGTH];
-
 	if(!victim) {
 		send_to_char("Chi vuoi curare?",ch);
 		mudlog(LOG_SYSERR,"Cure light failed check");
@@ -1139,47 +1257,12 @@ void spell_cure_light(byte level, struct char_data* ch,
 		return;
 	}
 
-	healpoints = dice(1,8) + SpellpowerMinorCureBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-        healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim,0);
+	const int healpoints = dice(1,8) + SpellpowerMinorCureBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_CURE_LIGHT, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim,0);
-	}
-
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0) {
-        send_to_char("Ti senti leggermente meglio!\n\r", victim);
-    }
-	update_pos(victim);
-	/*
-	  if (IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL( ch ) )
-	    GET_ALIGNMENT(ch)+=1;
-	*/
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti leggermente meglio!\n\r");
 }
 
 
@@ -1470,110 +1553,80 @@ void spell_enchant_weapon(byte level, struct char_data* ch,
 
 void spell_heal(byte level, struct char_data* ch,
 				struct char_data* victim, struct obj_data* obj) {
-    char buf[MAX_STRING_LENGTH];
-    int healpoints;
-
-	if(!victim) {
-		send_to_char("Chi vuoi curare?",ch);
-		mudlog(LOG_SYSERR,"Heal failde check");
+	if(victim == nullptr) {
+		send_to_char("Chi vuoi curare?", ch);
+		mudlog(LOG_SYSERR, "Heal failde check");
 		return;
 	}
 
+	const int base_heal = 100 + SpellpowerMajorHealBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, base_heal, SPELL_HEAL, true);
+		return;
+	}
 
 	spell_cure_blind(level, ch, victim, obj);
 
-	const int base_heal = 100 + SpellpowerMajorHealBonus(ch);
-    healpoints = base_heal;
+	/* Heal lascia sempre un piccolo margine sotto il massimo (dice 1d4). */
+	const int limit = hit_limit(victim);
+	int healpoints = base_heal;
 	GET_HIT(victim) += healpoints;
 
-	if(GET_HIT(victim) >= hit_limit(victim)) {
-        healpoints = base_heal - (GET_HIT(victim) - hit_limit(victim));
-
-        if(GET_HIT(victim) == hit_limit(victim))
-        {
-            GET_HIT(victim) = hit_limit(victim)-dice(1,4);
-            healpoints = GET_HIT(victim) - hit_limit(victim);
-        }
-        else
-        {
-            GET_HIT(victim) = hit_limit(victim)-dice(1,4);
-            healpoints = healpoints + (GET_HIT(victim) - hit_limit(victim));
-        }
+	if(GET_HIT(victim) >= limit) {
+		healpoints = base_heal - (GET_HIT(victim) - limit);
+		GET_HIT(victim) = limit - dice(1, 4);
+		healpoints += GET_HIT(victim) - limit;
 	}
-    alter_hit(victim,0);
+	alter_hit(victim, 0);
 	update_pos(victim);
 
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-        {
-            if(healpoints < 0)
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0001[%d]$c0007", healpoints);
-            else
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        }
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-        {
-            if(healpoints < 0)
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0001[%d]$c0007", healpoints);
-            else
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        }
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
+	const auto append_heal_pwp_signed = [](std::string& msg, struct char_data* who, int amount) {
+		if(!IS_SET(who->player.user_flags, PWP_MODE)) {
+			return;
+		}
+		msg += (amount < 0) ? " $c0001[" : " $c0014[";
+		msg += std::to_string(amount);
+		msg += "]$c0007";
+	};
 
-        /* Full heal (non capped): base 100 + spellpower, non il vecchio == 100 fisso. */
-        if(healpoints == base_heal && IS_PC(victim) && HasClass(ch, CLASS_CLERIC) && IS_PC(ch))
-        {
-            if(IS_POLY(ch))
-            {
-                ch->desc->original->specials.achievements[CLASS_ACHIE][ACHIE_CLERIC_1] += 1;
-                if(!IS_SET(ch->desc->original->specials.act,PLR_ACHIE))
-                    SET_BIT(ch->desc->original->specials.act, PLR_ACHIE);
-            }
-            else
-            {
-                ch->specials.achievements[CLASS_ACHIE][ACHIE_CLERIC_1] += 1;
-                if(!IS_SET(ch->specials.act,PLR_ACHIE))
-                    SET_BIT(ch->specials.act, PLR_ACHIE);
-            }
+	if(ch != victim) {
+		std::string to_char = "$c0015Curi $N$c0015.";
+		append_heal_pwp_signed(to_char, ch, healpoints);
+		act(to_char.c_str(), false, ch, nullptr, victim, TO_CHAR);
+		act("$c0015$n$c0015 cura $N$c0015.", false, ch, nullptr, victim, TO_NOTVICT);
+		std::string to_vict = "$c0015$n$c0015 ti cura.";
+		append_heal_pwp_signed(to_vict, victim, healpoints);
+		act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
 
-            CheckAchie(ch, ACHIE_CLERIC_1, CLASS_ACHIE);
-        }
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-        {
-            if(healpoints < 0)
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0001[%d]$c0007", healpoints);
-            else
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        }
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0)  {
-        send_to_char("$c0015Senti un caldo formicolio pervadere il tuo corpo.\n\r", victim);
-    }
-	/* ACIDUS 2003 l'heal su se stessi non fa cambiare align */
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !(ch == victim)) {
-		apply_alignment_delta(ch, 5);
+		/* Full heal (non capped): base 100 + spellpower, non il vecchio == 100 fisso. */
+		if(healpoints == base_heal && IS_PC(victim) && HasClass(ch, CLASS_CLERIC) && IS_PC(ch)) {
+			struct char_data* achie_ch = IS_POLY(ch) ? ch->desc->original : ch;
+			achie_ch->specials.achievements[CLASS_ACHIE][ACHIE_CLERIC_1] += 1;
+			if(!IS_SET(achie_ch->specials.act, PLR_ACHIE)) {
+				SET_BIT(achie_ch->specials.act, PLR_ACHIE);
+			}
+			CheckAchie(ch, ACHIE_CLERIC_1, CLASS_ACHIE);
+		}
+	}
+	else {
+		act("$c0015$n$c0015 si cura.", false, ch, nullptr, victim, TO_NOTVICT);
+		std::string to_self = "$c0015Ti curi.";
+		append_heal_pwp_signed(to_self, victim, healpoints);
+		act(to_self.c_str(), false, ch, nullptr, victim, TO_VICT);
 	}
 
+	if(healpoints > 0) {
+		send_to_char("$c0015Senti un caldo formicolio pervadere il tuo corpo.\n\r", victim);
+	}
+	/* ACIDUS 2003 l'heal su se stessi non fa cambiare align */
+	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && ch != victim) {
+		apply_alignment_delta(ch, 5);
+	}
 }
 
 
 void spell_minor_heal(byte level, struct char_data* ch,
 					  struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-	char buf[MAX_STRING_LENGTH];
-
 	if(!victim) {
 		send_to_char("Chi vuoi curare?", ch);
 		mudlog(LOG_SYSERR, "Minor heal failed check");
@@ -1584,74 +1637,31 @@ void spell_minor_heal(byte level, struct char_data* ch,
 		return;
 	}
 
-	healpoints = 60 + SpellpowerMajorHealBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-		healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim, 0);
+	const int healpoints = 60 + SpellpowerMajorHealBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_MINOR_HEAL, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim, 0);
-	}
-
-	if(ch != victim) {
-		sprintf(buf, "$c0015Curi $N$c0015.");
-		if(IS_SET(ch->player.user_flags, PWP_MODE)) {
-			std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf),
-						  " $c0014[%d]$c0007", healpoints);
-		}
-		act(buf, FALSE, ch, 0, victim, TO_CHAR);
-		act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-		sprintf(buf, "$c0015$n$c0015 ti cura.");
-		if(IS_SET(victim->player.user_flags, PWP_MODE)) {
-			std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf),
-						  " $c0014[%d]$c0007", healpoints);
-		}
-		act(buf, FALSE, ch, 0, victim, TO_VICT);
-	}
-	if(ch == victim) {
-		act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-		sprintf(buf, "$c0015Ti curi.");
-		if(IS_SET(victim->player.user_flags, PWP_MODE)) {
-			std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf),
-						  " $c0014[%d]$c0007", healpoints);
-		}
-		act(buf, FALSE, ch, 0, victim, TO_VICT);
-	}
-
-	if(healpoints > 0) {
-		send_to_char("Ti senti meglio!\n\r", victim);
-	}
-
-	update_pos(victim);
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti meglio!\n\r");
 }
 
 
 void spell_minor_harm(byte level, struct char_data* ch,
 					  struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(victim && ch);
 	if(level < 0 || level > ABS_MAX_LVL) {
 		return;
 	}
 
-	dam = 60 + SpellpowerMajorHealBonus(ch);
+	/* Stesso ammontare di minor heal: 60 + bonus cure maggiori. */
+	const int dam = 60 + SpellpowerMajorHealBonus(ch);
 
-	if(GET_RACE(ch) == RACE_GOD) {
-		dam = 0;
-	}
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch)) {
+	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !IsUndead(victim)) {
 		apply_alignment_delta(ch, -4);
 	}
 
-	damage(ch, victim, dam, SPELL_MINOR_HARM, 5);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_MINOR_HARM, true);
 }
 
 

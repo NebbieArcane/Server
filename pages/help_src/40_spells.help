@@ -1434,24 +1434,26 @@ $c0013Vedi anche:$c0007 MOUNT
 |                    Paladino livello 9, Mago livello 50
 |                    Stregone livello 50
 | $c0011Costo            $c0007: 5 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 1d8 + SP minore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 1d8 + SP minore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 10
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 1d8 punti vita, piu' il bonus spellpower da cura minore.
+|  Sui vivi cura 1d8 punti vita, piu' il bonus spellpower da cura
+|  minore. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire).
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 CURE SERIOUS, CURE CRITIC, HEAL
+$c0013Vedi anche:$c0007 CURE SERIOUS, CURE CRITIC, HEAL, CAUSE LIGHT
 
 #
 "CURE SERIOUS"
@@ -1461,24 +1463,26 @@ $c0013Vedi anche:$c0007 CURE SERIOUS, CURE CRITIC, HEAL
 |                    Stregone livello 45
 |                    Paladino livello 50
 | $c0011Costo            $c0007: 9 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 2d8+2 + SP minore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 2d8+2 + SP minore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 14
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 2d8+2 punti vita, piu' il bonus spellpower da cura minore.
+|  Sui vivi cura 2d8+2 punti vita, piu' il bonus spellpower da cura
+|  minore. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire).
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 CURE LIGHT, CURE CRITIC, HEAL
+$c0013Vedi anche:$c0007 CURE LIGHT, CURE CRITIC, HEAL, CAUSE SERIOUS
 
 #
 "CURE CRITIC" "CURE CRITICAL"
@@ -1487,51 +1491,54 @@ $c0013Vedi anche:$c0007 CURE LIGHT, CURE CRITIC, HEAL
 | $c0011Classi           $c0007: Chierico livello 10
 |                    Druido livello 13
 | $c0011Costo            $c0007: 11 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 3d8+3 + SP minore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 3d8+3 + SP minore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
 | $c0011Spellfail        $c0007: 30
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 3d8+3 punti vita, piu' il bonus spellpower da cura minore.
+|  Sui vivi cura 3d8+3 punti vita, piu' il bonus spellpower da cura
+|  minore. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire).
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 CURE LIGHT, CURE SERIOUS, HEAL
+$c0013Vedi anche:$c0007 CURE LIGHT, CURE SERIOUS, HEAL, CAUSE CRITICAL
 
 #
 "MINOR HEAL"
 
 | $c0011Sintassi         $c0007: cast 'minor heal' <bersaglio>
-| $c0011Classi           $c0007: Chierico livello 20 (mono o biclasse con Mago/Stregone)
-|                    Druido livello 25 (mono)
-|                    Paladino livello 30
+| $c0011Classi           $c0007: Chierico livello 20, Druido livello 25,
+|                    Paladino livello 30 (vedi restrizioni)
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 60 + bonus cure grandi
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 60 + SP maggiore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
-| $c0011Spellfail        $c0007: 80
+| $c0011Spellfail        $c0007: 310
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 60 punti vita, piu' lo stesso bonus delle cure maggiori
-|  in base allo Spellpower:
+|  Sui vivi cura 60 punti vita, piu' il bonus spellpower da cura
+|  maggiore:
 |  - una classe: SP*3
 |  - due classi: SP*2
 |  - tre o piu': SP*1
+|  Sui non morti invece infligge altrettanto danno radiante (tocco:
+|  deve colpire).
 |
 | $c0015Restrizioni (apprendere e cast):$c0007
 |
@@ -1549,27 +1556,28 @@ $c0013Vedi anche:$c0007 HEAL, CURE CRITIC, MINOR HARM
 | $c0011Sintassi         $c0007: cast 'heal' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 25
 | $c0011Costo            $c0007: 50 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: fino a 100 + SP maggiore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 100 + SP maggiore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
-| $c0011Spellfail        $c0007: 310
+| $c0011Spellfail        $c0007: 500
 | $c0011Area effetto     $c0007: 1 creatura / tank del gruppo
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura fino a 100 punti vita piu' il bonus spellpower da cura
+|  Sui vivi cura 100 punti vita piu' il bonus spellpower da cura
 |  maggiore, lasciando tipicamente 1d4 sotto il massimo. Rimuove
 |  anche blindness. Senza bersaglio cura automaticamente il tank del
-|  gruppo.
+|  gruppo. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire) e non rimuove la cecita'.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 MINOR HEAL, CURE BLIND, CURE CRITIC
+$c0013Vedi anche:$c0007 MINOR HEAL, CURE BLIND, CURE CRITIC, HARM
 
 #
 "CURE BLIND" "CURE BLINDNESS"
@@ -1682,21 +1690,23 @@ $c0013Vedi anche:$c0007 POISON
 | $c0011Sintassi         $c0007: cast 'cause light' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 1, Druido livello 2
 | $c0011Costo            $c0007: 8 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 1d8
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 1d8 + SP minore (come cure light)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 10
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi, come cure)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Causa 1d8 punti danno se riesci a toccare la vittima. Irrita
-|  comunque il bersaglio.
+|  Gemello offensivo di cure light: 1d8 piu' il bonus spellpower da
+|  cura minore. Sui vivi, se colpisci, infligge danno necrotico
+|  (irrita comunque il bersaglio). Sui non morti invece li cura della
+|  stessa quantita' (senza bisogno di colpire).
 |
 |______________________________________________________________________
 
@@ -1709,21 +1719,23 @@ $c0013Vedi anche:$c0007 CAUSE SERIOUS, CAUSE CRITICAL, CURE LIGHT
 | $c0011Classi           $c0007: Chierico livello 7, Druido livello 8
 |                    Stregone livello 45
 | $c0011Costo            $c0007: 9 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 2d8+2
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 2d8+2 + SP minore (come cure serious)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 14
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi, come cure)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Causa 2d8+2 punti danno se riesci a toccare la vittima. Irrita
-|  comunque il bersaglio.
+|  Gemello offensivo di cure serious: 2d8+2 piu' il bonus spellpower
+|  da cura minore. Sui vivi, se colpisci, infligge danno necrotico
+|  (irrita comunque il bersaglio). Sui non morti invece li cura della
+|  stessa quantita' (senza bisogno di colpire).
 |
 |______________________________________________________________________
 
@@ -1736,20 +1748,23 @@ $c0013Vedi anche:$c0007 CAUSE LIGHT, CAUSE CRITICAL, CURE SERIOUS
 | $c0011Classi           $c0007: Chierico livello 10
 |                    Druido livello 13
 | $c0011Costo            $c0007: 11 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 3d8+3
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 3d8+3 + SP minore (come cure critic)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
 | $c0011Spellfail        $c0007: 20
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi, come cure)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Causa 3d8+3 punti danno se riesci a toccare la vittima.
+|  Gemello offensivo di cure critic: 3d8+3 piu' il bonus spellpower
+|  da cura minore. Sui vivi, se colpisci, infligge danno necrotico.
+|  Sui non morti invece li cura della stessa quantita' (senza bisogno
+|  di colpire).
 |
 |______________________________________________________________________
 
@@ -1761,21 +1776,25 @@ $c0013Vedi anche:$c0007 CAUSE LIGHT, CAUSE SERIOUS, CURE CRITIC
 | $c0011Sintassi         $c0007: cast 'harm' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 25
 | $c0011Costo            $c0007: 35 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: Elevato (deve colpire)
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: fino a 100 (lascia 1d4 PV) + SP maggiore
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
-| $c0011Spellfail        $c0007: 200
+| $c0011Spellfail        $c0007: 500
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi, come heal)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Infligge gravi danni per contatto. Deve riuscire a colpire la
-|  vittima.
+|  Sui vivi, se colpisci, riduce i PV della vittima a 1d4 (danno
+|  massimo 100) e aggiunge lo stesso bonus spellpower delle cure
+|  maggiori (SP*3 mono, SP*2 bi, SP*1 multi). Sui non morti invece
+|  li cura di quella stessa quantita' (senza bisogno di colpire).
+|  Contro un altro giocatore riduce leggermente l'allineamento del
+|  caster.
 |
 |______________________________________________________________________
 
@@ -1787,27 +1806,25 @@ $c0013Vedi anche:$c0007 MINOR HARM, HEAL
 | $c0011Sintassi         $c0007: cast 'minor harm' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 20
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 60 + bonus cure grandi, poi +dadi SP
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 60 + SP maggiore (come minor heal)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
-| $c0011Spellfail        $c0007: 80
+| $c0011Spellfail        $c0007: 310
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: cure +SP*3/+SP*2/+SP; attacco +d8/+d5/+d3
+| $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Gemello offensivo di minor heal. Se colpisci, il danno e' in due
-|  parti:
-|  1) base: 60 punti piu' lo stesso bonus delle cure maggiori
-|     (SP*3 mono, SP*2 bi, SP*1 multi);
-|  2) in piu': i dadi tipici delle spell d'attacco
-|     (SP dadi da 8 mono, da 5 bi, da 3 multi).
-|  Se manchi il colpo, il danno e' zero. Contro un altro giocatore
-|  riduce leggermente l'allineamento del caster.
+|  Gemello offensivo di minor heal: 60 punti piu' lo stesso bonus
+|  spellpower da cura maggiore (SP*3 mono, SP*2 bi, SP*1 multi).
+|  Sui vivi, se colpisci, infligge danno necrotico; se manchi il
+|  danno e' zero. Contro un altro giocatore riduce leggermente
+|  l'allineamento del caster. Sui non morti invece li cura della
+|  stessa quantita' (senza bisogno di colpire).
 |
 | $c0015Restrizioni (apprendere e cast):$c0007
 |
