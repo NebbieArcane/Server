@@ -1039,9 +1039,9 @@ void heal_v15_edit_listino(DB* db) {
 		}
 	}
 
-	/* Pool PG: il seed e' ora il prezzo di TABELLA (base ovunque; l'editpool
-	 * applica x1.5 in codice). Riallinea le sole righe ancora ai vecchi valori
-	 * di seed (= tabella / 1.5); righe modificate dal portale non si toccano. */
+	/* Pool PG: il seed torna al prezzo BASE (= tabella / 1.5; l'editpool
+	 * applica x1.5 in codice). Riporta indietro le sole righe ancora ai valori
+	 * di seed x1.5 introdotti il 4/12; righe modificate dal portale non si toccano. */
 	try {
 		struct PoolSeedMove {
 			const char* code;
@@ -1053,12 +1053,12 @@ void heal_v15_edit_listino(DB* db) {
 			int new_den;
 		};
 		static const PoolSeedMove kMoves[] = {
-			{"hit", 3000000L, 3, 1, 4500000L, 9, 2},
-			{"mana", 1500000L, 22, 15, 2250000L, 11, 5},
-			{"move", 1000000L, 1, 1, 1500000L, 3, 2},
-			{"mana_regen", 3000000L, 44, 15, 4500000L, 22, 5},
-			{"hit_regen", 3000000L, 44, 15, 4500000L, 22, 5},
-			{"move_regen", 2000000L, 4, 1, 3000000L, 6, 1},
+			{"hit", 4500000L, 9, 2, 3000000L, 3, 1},
+			{"mana", 2250000L, 11, 5, 1500000L, 22, 15},
+			{"move", 1500000L, 3, 2, 1000000L, 1, 1},
+			{"mana_regen", 4500000L, 22, 5, 3000000L, 44, 15},
+			{"hit_regen", 4500000L, 22, 5, 3000000L, 44, 15},
+			{"move_regen", 3000000L, 6, 1, 2000000L, 4, 1},
 		};
 		for(const PoolSeedMove& m : kMoves) {
 			std::ostringstream sql;

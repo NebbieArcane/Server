@@ -8969,11 +8969,11 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 } // namespace
 
 /**
- * Costo sulle unita' applicate (il seed del listino e' il prezzo di tabella):
- * - il giocatore paga sempre tabella x artifact_mult (1.5) nell'editpool
- * - XP: (tabella x 1.5 x mult) / n_classi, scalati A OGNI classe
+ * Costo sulle unita' applicate (il seed del listino e' il prezzo base = tabella / 1.5):
+ * - il giocatore paga sempre base x artifact_mult (1.5) nell'editpool
+ * - XP: (base x 1.5 x mult) / n_classi, scalati A OGNI classe
  *   (totale = valore x n_classi)
- * - rune: ceil(tabella x 1.5)  - mai x mult classi, mai /n_classi
+ * - rune: ceil(base x 1.5)  - mai x mult classi, mai /n_classi
  * mult: mono 1.0, bi kObjValueClassMultBi, tri kObjValueClassMultTri.
  */
 std::pair<long, int> editpool_cost_for_units_n(EditPoolField field, int units,

@@ -233,7 +233,7 @@ bool obj_edit_listino_pc_pool_spec(int location, ObjEditListinoSpec& out) noexce
 			return false;
 		}
 		fill_scalar_spec(*e, out);
-		/* Su oggetto la base del pool e' il seed (= prezzo di tabella), come
+		/* Su oggetto la base del pool e' il seed (= prezzo base, tabella / 1.5), come
 		 * AffectSlotValue; poi 2x malus ed eventuale Artifact in quote.
 		 * Spellfail (prezzo senza Artifact) mantiene il x artifact_mult storico. */
 		if(e->apply_loc == APPLY_SPELLFAIL) {

@@ -37,9 +37,9 @@ namespace Alarmud {
 
 /* Seed del listino unico: unica sorgente dei default (e fallback se il DB
  * e' vuoto o manca una riga). Prezzi BASE, senza moltiplicatore artifact.
- * Campi pool (hit/mana/move/regen): qui c'e' il prezzo di TABELLA del listino
- * pubblico (HP 10 = 45 Mxp / 45 rune, Mana 10 = 22.5 / 22, Move 10 = 15 / 15,
- * regen 5 = 22.5 / 22, Move regen 5 = 15 / 30), che e' la base ovunque:
+ * Campi pool (hit/mana/move/regen): qui c'e' il prezzo BASE, cioe' la tabella
+ * del listino pubblico / 1.5 (HP 10 = 30 Mxp / 30 rune, Mana 10 = 15 Mxp,
+ * Move 10 = 10 Mxp, regen 5 = 15 Mxp, Move regen 5 = 10 Mxp):
  *  - editpool sul PG: base x artifact_mult (1.5) su xp e rune, poi xp x classi;
  *  - oggetto (bonus esistente / recupero malus PAID_MALUS): base, x2 il malus,
  *    x1.5 se Artifact. */
@@ -94,12 +94,12 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"wis", "Saggezza", "stat", 15000000L, 15, 1, 1, 3, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_WIS, 0UL, 0, "", 1, 1},
 	{"con", "Costituzione", "unused", 0L, 0, 1, 1, 0, 1, 0, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_CON, 0UL, 0, "", 1, 0},
 	{"chr", "Carisma", "stat", 15000000L, 10, 1, 1, 3, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_CHR, 0UL, 0, "", 1, 1},
-	{"mana", "Mana", "pool", 2250000L, 11, 5, 1, 0, 1, 0, 1, 150, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA, 0UL, 0, "", 10, 1},
-	{"hit", "Hit", "pool", 4500000L, 9, 2, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT, 0UL, 0, "", 10, 1},
-	{"move", "Move", "pool", 1500000L, 3, 2, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE, 0UL, 0, "", 10, 1},
-	{"mana_regen", "Mana regen", "pool", 4500000L, 22, 5, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA_REGEN, 0UL, 0, "", 5, 1},
-	{"hit_regen", "Hit regen", "pool", 4500000L, 22, 5, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT_REGEN, 0UL, 0, "", 5, 1},
-	{"move_regen", "Move regen", "pool", 3000000L, 6, 1, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE_REGEN, 0UL, 0, "", 5, 1},
+	{"mana", "Mana", "pool", 1500000L, 22, 15, 1, 0, 1, 0, 1, 150, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA, 0UL, 0, "", 10, 1},
+	{"hit", "Hit", "pool", 3000000L, 3, 1, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT, 0UL, 0, "", 10, 1},
+	{"move", "Move", "pool", 1000000L, 1, 1, 1, 0, 1, 0, 1, 100, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE, 0UL, 0, "", 10, 1},
+	{"mana_regen", "Mana regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MANA_REGEN, 0UL, 0, "", 5, 1},
+	{"hit_regen", "Hit regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT_REGEN, 0UL, 0, "", 5, 1},
+	{"move_regen", "Move regen", "pool", 2000000L, 4, 1, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE_REGEN, 0UL, 0, "", 5, 1},
 	{"spellfail", "Spellfail", "pool", 20000000L, 24, 1, -1, 0, 1, 0, 1, 100, "", 50, 1, 24, 20000000L, 100000L, 50, APPLY_SPELLFAIL, 0UL, 0, "", 1, 1},
 	{"ac", "Classe armatura", "combat", 10000000L, 15, 1, -1, 40, 10, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_AC, 0UL, 0, "", 1, 1},
 	{"hitroll", "Hitroll", "combat", 45000000L, 50, 1, 1, 2, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_HITROLL, 0UL, 0, "", 1, 1},
@@ -360,7 +360,7 @@ namespace {
 	const auto& rules = edit_listino_rules_cache();
 	const int den = rules.malus_mult_den > 0 ? rules.malus_mult_den : 1;
 	const long malus = (unit * static_cast<long>(rules.malus_mult_num)) / den;
-	/* Il seed delle voci pool (on_pc) e' gia' il prezzo di tabella: su un
+	/* Il seed delle voci pool (on_pc) e' il prezzo base (= tabella / 1.5): su un
 	 * OGGETTO (bonus esistente o recupero malus con PAID_MALUS) vale cosi' com'e',
 	 * poi x2 malus ed eventuale Artifact. Il x1.5 dell'editpool sta solo in
 	 * edit_listino_normal_cost (personaggio). */
