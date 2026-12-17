@@ -861,6 +861,198 @@ void AppendAffectDeltaLines(std::ostringstream& out, int loc, long total_delta,
 	return out.str();
 }
 
+[[nodiscard]] const char** ListinoPieceApplyNames(bool italian) noexcept {
+	return italian ? apply_types_ita : apply_types;
+}
+
+/** Emette righe pezzo in stile edits list (senza prefisso "+ by"). */
+void AppendListinoPieceNumeric(std::vector<std::string>& lines, int loc, long amount,
+							   const char* tag, bool italian) {
+	if(amount == 0 || !tag) {
+		return;
+	}
+	std::ostringstream row;
+	row << TypeName(loc, ListinoPieceApplyNames(italian)) << ' ';
+	if(amount > 0) {
+		row << '+' << amount;
+	}
+	else {
+		row << amount;
+	}
+	row << " [" << tag << "]";
+	lines.push_back(row.str());
+}
+
+void AppendListinoPieceBit(std::vector<std::string>& lines, int loc, unsigned long bits,
+						   const char* tag, bool italian) {
+	if(bits == 0 || !tag) {
+		return;
+	}
+	const char** names = ApplyModifierBitNames(loc, italian);
+	if(names == nullptr) {
+		return;
+	}
+	std::ostringstream row;
+	row << TypeName(loc, ListinoPieceApplyNames(italian)) << ' '
+		<< format_bit_names(bits, names) << " [" << tag << "]";
+	lines.push_back(row.str());
+}
+
+/**
+ * Bit vs baseline: spezza in [delta] wiz e [trasferimento] se broker_delta
+ * contiene bit presenti nell'aggiunta (stesso canale event del broker numerico).
+ */
+void AppendListinoPieceBitDeltas(std::vector<std::string>& lines, int loc,
+								 unsigned long now, unsigned long before,
+								 unsigned long long instance_id, bool italian) {
+	const unsigned long added = now & ~before;
+	const unsigned long removed = before & ~now;
+	unsigned long broker_bits = 0UL;
+#if USE_MYSQL
+	if(instance_id != 0 && added != 0) {
+		broker_bits =
+			AffectModAsBits(object_instance_sum_broker_delta(instance_id, loc)) & added;
+	}
+#else
+	(void)instance_id;
+#endif
+	AppendListinoPieceBit(lines, loc, added & ~broker_bits, "delta", italian);
+	AppendListinoPieceBit(lines, loc, broker_bits, "trasferimento", italian);
+	if(removed != 0) {
+		const char** names = ApplyModifierBitNames(loc, italian);
+		if(names != nullptr) {
+			std::ostringstream row;
+			row << "- " << TypeName(loc, ListinoPieceApplyNames(italian)) << ' '
+				<< format_bit_names(removed, names) << " [delta]";
+			lines.push_back(row.str());
+		}
+	}
+}
+
+/** Stesso split di AppendAffectDeltaLines, formato edits list. */
+void AppendListinoPieceNumericDeltas(std::vector<std::string>& lines, int loc,
+									 long total_delta, unsigned long long instance_id,
+									 bool italian) {
+	long broker = 0;
+#if USE_MYSQL
+	if(instance_id != 0) {
+		broker = object_instance_sum_broker_delta(instance_id, loc);
+	}
+#else
+	(void)instance_id;
+#endif
+	if(total_delta == 0) {
+		if(broker != 0) {
+			AppendListinoPieceNumeric(lines, loc, broker, "trasferimento", italian);
+		}
+		return;
+	}
+	if(loc == APPLY_AC) {
+		if(total_delta >= 0) {
+			broker = 0;
+		}
+		else {
+			if(broker > 0) {
+				broker = 0;
+			}
+			if(broker < total_delta) {
+				broker = total_delta;
+			}
+		}
+	}
+	else {
+		if(total_delta <= 0) {
+			broker = 0;
+		}
+		else {
+			if(broker < 0) {
+				broker = 0;
+			}
+			if(broker > total_delta) {
+				broker = total_delta;
+			}
+		}
+	}
+	const long wiz = total_delta - broker;
+	if(loc != APPLY_AC && total_delta < 0 && broker == 0) {
+		AppendListinoPieceNumeric(lines, loc, total_delta, "delta", italian);
+		return;
+	}
+	AppendListinoPieceNumeric(lines, loc, wiz, "delta", italian);
+	AppendListinoPieceNumeric(lines, loc, broker, "trasferimento", italian);
+}
+
+[[nodiscard]] std::vector<std::string> BuildListinoPieceEditLines(
+	const struct obj_data* edited, const struct obj_data* original, bool italian) {
+	std::vector<std::string> lines;
+	if(!edited || !original) {
+		return lines;
+	}
+	const unsigned long long iid = edited->db_instance_id;
+
+	const auto a = SumAffectsByLocation(edited);
+	const auto b = SumAffectsByLocation(original);
+	auto ia = a.begin();
+	auto ib = b.begin();
+	while(ia != a.end() || ib != b.end()) {
+		if(ib == b.end() || (ia != a.end() && ia->first < ib->first)) {
+			if(ApplyModifierBitNames(ia->first) != nullptr) {
+				AppendListinoPieceBitDeltas(lines, ia->first, AffectModAsBits(ia->second),
+											0UL, iid, italian);
+			}
+			else if(!IsCombatChannelApply(ia->first)) {
+				AppendListinoPieceNumericDeltas(lines, ia->first, ia->second, iid,
+												italian);
+			}
+			++ia;
+		}
+		else if(ia == a.end() || (ib != b.end() && ib->first < ia->first)) {
+			if(ApplyModifierBitNames(ib->first) != nullptr) {
+				AppendListinoPieceBitDeltas(lines, ib->first, 0UL,
+											AffectModAsBits(ib->second), iid, italian);
+			}
+			else if(!IsCombatChannelApply(ib->first)) {
+				AppendListinoPieceNumeric(lines, ib->first, -ib->second, "delta",
+										  italian);
+			}
+			++ib;
+		}
+		else {
+			if(ApplyModifierBitNames(ia->first) != nullptr) {
+				AppendListinoPieceBitDeltas(lines, ia->first, AffectModAsBits(ia->second),
+											AffectModAsBits(ib->second), iid, italian);
+			}
+			else if(!IsCombatChannelApply(ia->first)) {
+				AppendListinoPieceNumericDeltas(lines, ia->first, ia->second - ib->second,
+												iid, italian);
+			}
+			++ia;
+			++ib;
+		}
+	}
+
+	{
+		const CombatChannelDeltas c = ComputeCombatChannelDeltas(a, b, true);
+		const auto emit = [&](int loc, long delta) {
+			if(delta != 0) {
+				AppendListinoPieceNumericDeltas(lines, loc, delta, iid, italian);
+			}
+		};
+		emit(APPLY_HITNDAM, c.hitndam);
+		emit(APPLY_HITNSP, c.hitnsp);
+		emit(APPLY_HITROLL, c.hitroll);
+		emit(APPLY_DAMROLL, c.damroll);
+		emit(APPLY_SPELLPOWER, c.spellpower);
+	}
+
+	/* Solo ARTIFACT e' opzione di edit listinabile sul flag extra. */
+	if(IS_OBJ_STAT(edited, ITEM_IMMUNE) && !IS_OBJ_STAT(original, ITEM_IMMUNE)) {
+		lines.emplace_back(italian ? "ARTEFATTO [delta]" : "ARTIFACT [delta]");
+	}
+
+	return lines;
+}
+
 [[nodiscard]] bool IsMarkedEdited(const struct obj_data* obj) noexcept {
 	return IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL);
 }
@@ -1186,6 +1378,12 @@ CombatChannelDeltas ComputeObjCombatChannelDeltas(const struct obj_data* edited,
 	const auto a = edited ? SumAffectsByLocation(edited) : kEmpty;
 	const auto b = baseline ? SumAffectsByLocation(baseline) : kEmpty;
 	return ComputeCombatChannelDeltas(a, b, credit_losses);
+}
+
+std::vector<std::string> FormatListinoPieceEditLines(const struct obj_data* edited,
+													   const struct obj_data* baseline,
+													   bool italian) {
+	return BuildListinoPieceEditLines(edited, baseline, italian);
 }
 
 std::string FormatListinoXpAmount(long xp_total, int n_classes) {

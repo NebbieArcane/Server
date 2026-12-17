@@ -29,6 +29,7 @@
 #include "modify.hpp"
 #include "edit_pool.hpp"
 #include "edit_listino.hpp"
+#include "obj_value.hpp"
 #include "procarea_legacy_drop.hpp"
 
 #include <boost/date_time/posix_time/posix_time.hpp>
@@ -3751,19 +3752,156 @@ void send_edit_totals_page(struct char_data* ch, const std::string& text) {
 	}
 }
 
+/**
+ * Elenco pezzi con edit listinabili / trasferimento / ARTIFACT vs baseline
+ * (create per procarea, proto altrimenti). Vuoto se nessun pezzo qualifica.
+ */
+[[nodiscard]] std::string format_edit_pieces_list(const char* name, bool italian) {
+	std::ostringstream out;
+	out << "\n\r$c0015" << (italian ? "Elenco pezzi" : "Piece list") << ":$c0007\n\r";
+
+	if(!name || !*name) {
+		out << "  $c0008-$c0007\n\r";
+		return out.str();
+	}
+
+	DB* db = Sql::getMysql();
+	if(!db) {
+		out << "  $c0008-$c0007\n\r";
+		return out.str();
+	}
+
+	struct PieceRef {
+		unsigned long long id{0};
+		std::string short_desc;
+	};
+	std::vector<PieceRef> pieces;
+
+	try {
+		odb::connection_ptr cp(db->connection());
+		auto& mc = static_cast<odb::mysql::connection&>(*cp);
+		MYSQL* h = mc.handle();
+
+		std::string esc;
+		esc.resize(std::strlen(name) * 2 + 1);
+		esc.resize(mysql_real_escape_string(
+			h, esc.data(), name, static_cast<unsigned long>(std::strlen(name))));
+
+		unsigned long long toon_id = 0;
+		{
+			std::ostringstream sql;
+			sql << "SELECT id FROM toon WHERE LOWER(name)=LOWER('" << esc
+				<< "') LIMIT 1";
+			if(mysql_query(h, sql.str().c_str()) == 0) {
+				if(MYSQL_RES* res = mysql_store_result(h)) {
+					if(MYSQL_ROW row = mysql_fetch_row(res)) {
+						if(row[0]) {
+							toon_id = strtoull(row[0], nullptr, 10);
+						}
+					}
+					mysql_free_result(res);
+				}
+			}
+		}
+
+		std::ostringstream sql;
+		sql << "SELECT oi.id, oi.short_desc FROM object_instance oi WHERE "
+			   "(oi.deleted = 0 OR oi.deleted IS NULL) "
+			   "AND (oi.source IS NULL OR oi.source <> '"
+			<< kObjInstSourceClanSymbol << "') AND (";
+		if(toon_id != 0) {
+			sql << "oi.owner_toon_id=" << toon_id << " OR ";
+		}
+		sql << "LOWER(oi.owner_name)=LOWER('" << esc << "')) ORDER BY oi.id ASC";
+
+		if(mysql_query(h, sql.str().c_str()) == 0) {
+			if(MYSQL_RES* res = mysql_store_result(h)) {
+				while(MYSQL_ROW row = mysql_fetch_row(res)) {
+					if(!row[0]) {
+						continue;
+					}
+					PieceRef p {};
+					p.id = strtoull(row[0], nullptr, 10);
+					if(row[1]) {
+						p.short_desc = row[1];
+					}
+					pieces.push_back(std::move(p));
+				}
+				mysql_free_result(res);
+			}
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "format_edit_pieces_list: %s", e.what());
+		out << "  $c0009errore lettura pezzi$c0007\n\r";
+		return out.str();
+	}
+
+	unsigned shown = 0;
+	for(const PieceRef& p : pieces) {
+		struct obj_data* obj = object_instance_materialize(p.id);
+		if(!obj) {
+			continue;
+		}
+		struct obj_data* baseline = object_edit_load_baseline(obj);
+		if(!baseline) {
+			extract_obj(obj);
+			continue;
+		}
+		const std::vector<std::string> lines =
+			FormatListinoPieceEditLines(obj, baseline, italian);
+		extract_obj(baseline);
+		extract_obj(obj);
+		if(lines.empty()) {
+			continue;
+		}
+		++shown;
+		std::string title = strip_color_codes(p.short_desc);
+		while(!title.empty() && title.front() == ' ') {
+			title.erase(title.begin());
+		}
+		if(title.empty()) {
+			title = "?";
+		}
+		out << "  $c0014#" << p.id << "$c0007  " << title << "\n\r";
+		for(const std::string& line : lines) {
+			/* Valore colorato, tag [delta]/[trasferimento] neutro. */
+			const auto tag_pos = line.rfind(" [");
+			if(tag_pos != std::string::npos) {
+				out << "    $c0011" << line.substr(0, tag_pos) << "$c0007"
+					<< line.substr(tag_pos) << "\n\r";
+			}
+			else {
+				out << "    $c0011" << line << "$c0007\n\r";
+			}
+		}
+		out << "\n\r";
+	}
+
+	if(shown == 0) {
+		out << "  $c0008"
+			<< (italian ? "(nessun pezzo con edit o trasferimento)"
+						: "(no pieces with edit or transfer)")
+			<< "$c0007\n\r";
+	}
+	return out.str();
+}
+
 } // namespace
 
-void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
+void object_instance_show_edit_totals(struct char_data* ch, const char* name,
+									  bool with_list) {
 	if(!ch) {
 		return;
 	}
 	if(!name || !*name) {
-		send_to_char("Uso: show edits <nome>\n\r", ch);
+		send_to_char("Uso: show edits <nome> [list]\n\r", ch);
 		return;
 	}
 	if(isdigit(static_cast<unsigned char>(*name))) {
-		send_to_char("Uso: show edits <nome>  (non un numero; per la lista: show db)\n\r",
-					 ch);
+		send_to_char(
+			"Uso: show edits <nome> [list]  (non un numero; per la lista: show db)\n\r",
+			ch);
 		return;
 	}
 
@@ -3782,12 +3920,17 @@ void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
 		break;
 	}
 
-	send_edit_totals_page(
-		ch, format_edit_totals_staff(data, wants_italian_labels(ch),
-									 wants_short_en_phys_labels(ch)));
+	const bool italian = wants_italian_labels(ch);
+	std::string text =
+		format_edit_totals_staff(data, italian, wants_short_en_phys_labels(ch));
+	if(with_list) {
+		text += format_edit_pieces_list(data.canon.empty() ? name : data.canon.c_str(),
+										italian);
+	}
+	send_edit_totals_page(ch, text);
 }
 
-void object_instance_show_own_edits(struct char_data* ch) {
+void object_instance_show_own_edits(struct char_data* ch, bool with_list) {
 	if(!ch) {
 		return;
 	}
@@ -3824,9 +3967,13 @@ void object_instance_show_own_edits(struct char_data* ch) {
 	}
 	data.n_clan_symbols = count_held_clan_symbols(pc);
 
-	send_edit_totals_page(
-		ch, format_edit_totals_player(data, wants_italian_labels(ch),
-									  wants_short_en_phys_labels(ch)));
+	const bool italian = wants_italian_labels(ch);
+	std::string text =
+		format_edit_totals_player(data, italian, wants_short_en_phys_labels(ch));
+	if(with_list) {
+		text += format_edit_pieces_list(name, italian);
+	}
+	send_edit_totals_page(ch, text);
 }
 
 bool object_instance_owner_dam_sp_totals(const char* owner_name, ObjInstDamSpTotals& out) {
@@ -5687,14 +5834,17 @@ obj_data* object_instance_load_stored(int item_number, unsigned long long instan
 	return nullptr;
 }
 
-void object_instance_show_edit_totals(struct char_data* ch, const char* name) {
+void object_instance_show_edit_totals(struct char_data* ch, const char* name,
+									  bool with_list) {
 	(void)name;
+	(void)with_list;
 	if(ch) {
 		send_to_char("MySQL non abilitato.\n\r", ch);
 	}
 }
 
-void object_instance_show_own_edits(struct char_data* ch) {
+void object_instance_show_own_edits(struct char_data* ch, bool with_list) {
+	(void)with_list;
 	if(ch) {
 		send_to_char("MySQL non abilitato.\n\r", ch);
 	}

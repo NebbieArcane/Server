@@ -989,7 +989,7 @@ void assign_command_pointers() {
 	AddCommand( "wield",                do_wield,           CMD_WIELD,                  POSITION_RESTING,   TUTTI                   );
 	AddCommand( "look",                 do_look,            CMD_LOOK,                   POSITION_RESTING,   TUTTI                   );  /*   15 */
 	AddCommand( "score",                do_score,           CMD_SCORE,                  POSITION_DEAD,      TUTTI                   );
-	AddCommand( "edits",                do_edits,           CMD_EDITS,                  POSITION_DEAD,      TUTTI                   );
+	AddCommand( "edits",                do_edits,           CMD_EDITS,                  POSITION_DEAD,      PRINCIPE                );
 	AddCommand( "configure",            do_configure,       CMD_CONFIGURE,              POSITION_DEAD,      QUESTMASTER             );
 	AddCommand( "dispelconf",           do_dispelconf,      CMD_DISPELCONF,             POSITION_DEAD,      QUESTMASTER             ); /* alias → configure dispel */
 	AddCommand( "say",                  do_new_say,         CMD_SAY,                    POSITION_RESTING,   TUTTI                   );

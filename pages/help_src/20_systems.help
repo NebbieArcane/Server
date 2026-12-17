@@ -2570,8 +2570,8 @@ $c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
 #
 "EDITS" "LISTINO EDIT" "EDIT POOL"
 
-| $c0011Sintassi         $c0007: edits
-| $c0011Classi           $c0007: Tutti
+| $c0011Sintassi         $c0007: edits [list]
+| $c0011Classi           $c0007: Tutti (dal livello 51)
 | $c0011Costo            $c0007: Nessuno
 | $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
@@ -2586,7 +2586,7 @@ $c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
 | $c0015Effetto:$c0007
 |
 |  Mostra quanto hai editato sul personaggio e quanto sei vicino ai
-|  tetti del listino.
+|  tetti del listino. Richiede livello principe (51) o superiore.
 |
 |  $c0015Pool listino (PG)$c0007: hit, mana, move, regen e spellfail
 |  (valore attuale / cap). Sono i bonus sul toon (editpool).
@@ -2599,11 +2599,17 @@ $c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
 |  DAMROLL+SPELLPOWER e HITROLL rispetto ai massimi (es. DAM+SP 30,
 |  pezzi 21), piu' stats e spell dagli edit.
 |
+|  $c0015LIST$c0007: aggiunge al riepilogo il dettaglio degli edit o
+|  dei trasferimenti presenti sul pezzo. Ogni riga indica se e' edit
+|  $c0015[delta]$c0007, trasferimento $c0015[trasferimento]$c0007, o
+|  flag ARTIFACT aggiunto. I nomi (IT/EN) seguono $c0015set labels$c0007.
+|  I pezzi non editati non vengono visualizzati.
+|
 |  Vale solo per te: non puoi guardare il listino di altri.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 SORAYA, TRASFERISCI, DISTRUGGI
+$c0013Vedi anche:$c0007 SORAYA, TRASFERISCI, DISTRUGGI, SET
 
 #
 "TRASFERISCI" "TRASFORMA" "TRASFERIMENTO" "TRANSFER"

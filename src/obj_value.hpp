@@ -231,5 +231,15 @@ struct CombatChannelDeltas {
 	const struct obj_data* edited, const struct obj_data* baseline,
 	bool credit_losses = false);
 
+/**
+ * Righe pezzo per `edits list` / `show edits <nome> list`: solo affect con
+ * [delta]/[trasferimento] e flag ARTIFACT aggiunto vs baseline. Vuoto se il
+ * pezzo non ha edit listinabili (create/rolled puri).
+ * italian: nomi apply/bit come set labels IT (apply_types_ita / *\_ita).
+ */
+[[nodiscard]] std::vector<std::string> FormatListinoPieceEditLines(
+	const struct obj_data* edited, const struct obj_data* baseline,
+	bool italian = false);
+
 } // namespace Alarmud
 #endif // __OBJ_VALUE_HPP

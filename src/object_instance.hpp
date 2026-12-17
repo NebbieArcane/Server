@@ -163,14 +163,17 @@ void object_instance_show_list(char_data* ch, const char* filter,
  * Totali edit di un PG: pool attivo + over (character_stats) e delta
  * affects vs prototipo (base_vnum) sulle object_instance attive di cui e'
  * owner (no clan_symbol). Vista staff (show edits).
+ * Con with_list: aggiunge l'elenco pezzi con [delta]/[trasferimento]/ARTIFACT.
  */
-void object_instance_show_edit_totals(char_data* ch, const char* name);
+void object_instance_show_edit_totals(char_data* ch, const char* name,
+									  bool with_list = false);
 
 /**
  * Riepilogo listino del proprio PG (comando player edits): pool + cap eq,
  * senza Over/Warn. Se poly, usa il personaggio originale.
+ * Con with_list: aggiunge l'elenco pezzi con [delta]/[trasferimento]/ARTIFACT.
  */
-void object_instance_show_own_edits(char_data* ch);
+void object_instance_show_own_edits(char_data* ch, bool with_list = false);
 
 /**
  * Somma delta edit DAM+SP del PG (HITNDAM→dam, HITNSP→sp), come show edits.
@@ -344,7 +347,8 @@ inline obj_data* object_edit_load_baseline(const obj_data*) {
 	return nullptr;
 }
 inline void object_instance_show_list(char_data*, const char*, bool = false) {}
-inline void object_instance_show_edit_totals(char_data*, const char*) {}
+inline void object_instance_show_edit_totals(char_data*, const char*, bool = false) {}
+inline void object_instance_show_own_edits(char_data*, bool = false) {}
 inline bool object_instance_owner_dam_sp_totals(const char*, ObjInstDamSpTotals& out) {
 	out = {};
 	return false;

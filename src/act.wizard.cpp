@@ -10397,7 +10397,7 @@ ACTION_FUNC(do_show) {
 							   "  show rare (only liv>=58)\n\r"
 							   "  show rooms (zone#|death|private)\n\r"
 							   "  show items (location/storage)\n\r"
-							   "  show edits <name>\n\r"
+							   "  show edits <name> [list]\n\r"
 							   "  show db [n|name|owner]\n\r"
 							   "  show db deleted [n|name|owner]\n\r"
 							   "  show db history <n>\n\r"
@@ -10699,12 +10699,20 @@ ACTION_FUNC(do_show) {
 	else if(is_abbrev(buf, "edits") || is_abbrev(buf, "edit")) {
 #if USE_MYSQL
 		char who[MAX_INPUT_LENGTH];
-		only_argument(arg, who);
+		char mode[MAX_INPUT_LENGTH];
+		arg = one_argument(arg, who);
+		only_argument(arg, mode);
 		if(!*who) {
-			send_to_char("Uso: show edits <nome>\n\r", ch);
+			send_to_char("Uso: show edits <nome> [list]\n\r", ch);
 		}
 		else {
-			object_instance_show_edit_totals(ch, who);
+			const bool with_list = *mode && is_abbrev(mode, "list");
+			if(*mode && !with_list) {
+				send_to_char("Uso: show edits <nome> [list]\n\r", ch);
+			}
+			else {
+				object_instance_show_edit_totals(ch, who, with_list);
+			}
 		}
 #else
 		send_to_char("MySQL non abilitato.\n\r", ch);
@@ -10769,7 +10777,7 @@ ACTION_FUNC(do_show) {
 							   "  show rare (only liv>=58)\n\r"
 							   "  show rooms (zone#|death|private)\n\r"
 							   "  show items (location/storage)\n\r"
-							   "  show edits <name>\n\r"
+							   "  show edits <name> [list]\n\r"
 							   "  show db [n|name|owner]\n\r"
 							   "  show db deleted [n|name|owner]\n\r"
 							   "  show db history <n>\n\r"

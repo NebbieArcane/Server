@@ -115,7 +115,7 @@ Sintassi:
   show rooms <zona#|death|private>
   show items
   show rare                    (livello alto)
-  show edits <nome>            (riepilogo listino edit PG)
+  show edits <nome> [list]     (riepilogo listino edit PG; vedi SHOW EDITS)
   show db [n|nome|owner]       (lista instance attive, numeri densi 1..N)
   show db deleted [n|nome|owner]
   show db history <n>
@@ -125,24 +125,69 @@ Sintassi:
 Per show objects: colonne VNUM, rnum, count (in-memory), db (inventori
 MySQL), names. Asterisco = file edit in objects/ senza prototipo in memoria.
 
-$c0015show edits <nome>$c0007
-  Riepilogo listino: pezzi 0/21, pool e over (hit/mana/move/regen/SF),
-  resistenze PG a gruppi (fisiche/magiche/status/altro, tutte anche a 0,
-  over tra parentesi dove previsto),
-  cap DAM+SP/HR/AC (delta vs proto), stats, spell e warn pezzo.
-  Esclusi simboli clan. Funziona anche offline.
-  SF solo nel Pool (editpool), non ripetuto sulla riga Cap.
-  Spell: "totali" (OR attuale sui pezzi + mancanti listino) e
-  "da edit" (bit aggiunti vs proto). Niente piu' Resi/Imm a bit
-  (le resistenze sono numeriche sul PG).
-
 show db elenca solo gli edit attivi (non soft-deleted).
 I numeri sono di lista (si rinumerano dopo odelete), non il pk MySQL.
 Alias lista: show instances (compatibile).
 I simboli del clan migrati compaiono come instance (owner = principe),
 non come file objects/ nel range 34k.
 
-$c0013Vedi anche$c0007: SHOW LOSS, OLOAD, OSAVE, STAT, WHERE, ODELETE, EDITPOOL
+$c0013Vedi anche$c0007: SHOW EDITS, SHOW LOSS, OLOAD, OSAVE, STAT, WHERE,
+ODELETE, EDITPOOL
+
+
+#
+"SHOW EDITS"
+
+$c0014Livello minimo$c0007: 53 (Dio minore)
+
+Come $c0015edits$c0007 del player, ma su un PG a scelta (anche offline).
+I simboli del clan non contano nei pezzi.
+
+Sintassi:
+  show edits <nome>
+  show edits <nome> list
+
+$c0015show edits <nome>$c0007
+  Mostra il riepilogo listino del PG.
+
+  $c0015Personaggio$c0007
+  - Pool listino: hit, mana, move, regen, spellfail (valore / cap).
+  - Over: se presente, compare tra parentesi dopo il valore listino
+    (es. spellfail 40/100 (10/50) = 40 di listino + 10 di over).
+  - Resistenze: tutte, anche a 0, divise in gruppi
+    (fisiche, magiche, status, altro). Sono quelle comprate sul PG,
+    non quelle sugli oggetti.
+
+  $c0015Equipaggiamento$c0007
+  - Pezzi edit: quanti pezzi contano sul tetto (es. 15/21).
+  - Tetti combat: DAM+SP e hitroll (delta rispetto a create/proto),
+    piu' AC totale da edit.
+  - Stats e spell dagli edit.
+  - Spell "totali": cosa c'e' ora sui pezzi; "da edit": solo cio'
+    aggiunto rispetto a create/proto; "Mancano": slot listino ancora
+    vuoti.
+  - Warn: pezzi oltre i tetti per pezzo (es. dam+3 su un solo item).
+
+  Esempio: $c0015show edits ladyhawk$c0007
+
+$c0015show edits <nome> list$c0007
+  Come sopra, piu' sotto l'elenco pezzo per pezzo (stesso formato
+  di $c0015edits list$c0007). Ogni riga dice cosa c'e' in piu' sul
+  pezzo e da dove viene:
+    [delta]           edit (wiz / portale)
+    [trasferimento]   trasferimento da Soraya
+    ARTIFACT          flag artifact aggiunto
+  I pezzi non editati non vengono visualizzati.
+  I nomi (IT/EN) seguono $c0015set labels$c0007.
+
+  Esempio: $c0015show edits ladyhawk list$c0007
+    #640  Orecchino della Goccia di Rugiada
+      ARTIFACT [delta]
+    #731  Elmo dei Rami Intrecciati
+      DAMROLL +1 [delta]
+      RESISTANCE FIRE [delta]
+
+$c0013Vedi anche$c0007: SHOW, EDITPOOL, EDITS
 
 
 #

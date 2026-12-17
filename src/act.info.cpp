@@ -2182,8 +2182,15 @@ ACTION_FUNC(do_edits) {
 		mudlog(LOG_SYSERR, "ch==nullptr in do_edits (act.info.cpp)");
 		return;
 	}
-	/* Solo sul proprio toon: argomenti ignorati (no spiare altri). */
-	object_instance_show_own_edits(ch);
+	/* Solo sul proprio toon: argomento opzionale "list" (no spiare altri). */
+	char mode[MAX_INPUT_LENGTH];
+	only_argument(arg, mode);
+	const bool with_list = *mode && is_abbrev(mode, "list");
+	if(*mode && !with_list) {
+		send_to_char("Uso: edits [list]\n\r", ch);
+		return;
+	}
+	object_instance_show_own_edits(ch, with_list);
 }
 
 ACTION_FUNC(do_status) {
