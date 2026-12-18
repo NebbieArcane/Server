@@ -170,7 +170,7 @@ void legacy_old_rent_to_new(const old_obj_file_u& old_st, obj_file_u& st) {
 	}
 }
 
-} /* anonymous — re-open after helpers that must stay file-local */
+} /* anonymous - re-open after helpers that must stay file-local */
 
 void legacy_convert_old_rent_to_new(const old_obj_file_u& old_st, obj_file_u& st) {
 	legacy_old_rent_to_new(old_st, st);

@@ -1866,7 +1866,7 @@ void save_obj(struct char_data* ch, struct obj_cost* cost, int bDelete) {
 
 #if USE_MYSQL && INVENTORY_SAVE_INCREMENTAL
 	/* Rent/forcerent (bDelete): save to DB before extract_obj frees items; flat keeps
-	 * db_inventory_id snapshot only — never dereference item.obj after strip. */
+	 * db_inventory_id snapshot only - never dereference item.obj after strip. */
 	if(collect_rent_flat && bDelete) {
 		s_inventory_flat_collect = &rent_flat;
 		fill_obj_file_u(ch, cost, &st, 0);
@@ -3187,7 +3187,7 @@ int ReadObjs(FILE* fl, struct obj_file_u* st) {
 
 	/*
 	 * Pre-extra_flags2 rents use 592-byte records. A file padded to 600*N can be
-	 * fread as "new" successfully but with garbled objects from slot 1 on —
+	 * fread as "new" successfully but with garbled objects from slot 1 on -
 	 * fall back to old layout when the decode looks insane.
 	 */
 	if(!legacy_rent_inventory_looks_sane(*st) && start >= 0) {

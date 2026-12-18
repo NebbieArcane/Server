@@ -1312,7 +1312,7 @@ using HealStepFn = void (*)(DB*);
  */
 constexpr HealStepFn kHealByVersion[] = {
 	nullptr,  /* 0 */
-	nullptr,  /* 1 — schema base via create_schema */
+	nullptr,  /* 1 - schema base via create_schema */
 	heal_v2,  /* 2 */
 	heal_v3,  /* 3 */
 	heal_v4,  /* 4 */
@@ -1324,10 +1324,10 @@ constexpr HealStepFn kHealByVersion[] = {
 	heal_v10, /* 10 */
 	heal_v11, /* 11 */
 	heal_v12, /* 12 */
-	heal_v13, /* 13 — object_instance_extradesc */
-	heal_v14, /* 14 — character_item_loss */
-	heal_v15, /* 15 — vault*, paid_level, load_room INT, inventory overflow, edit_pool_event, toon_name_history, combat_view, spell_balance */
-	heal_v16, /* 16 — DROP character_resistance.value */
+	heal_v13, /* 13 - object_instance_extradesc */
+	heal_v14, /* 14 - character_item_loss */
+	heal_v15, /* 15 - vault*, paid_level, load_room INT, inventory overflow, edit_pool_event, toon_name_history, combat_view, spell_balance */
+	heal_v16, /* 16 - DROP character_resistance.value */
 };
 
 constexpr odb::schema_version kHealStepsMax =
@@ -1343,7 +1343,7 @@ void account_schema_apply_through(DB* db, odb::schema_version target_version) {
 	}
 	if(target_version > kHealStepsMax) {
 		mudlog(LOG_SYSERR,
-			   "schema heal: target version %llu > last heal step %llu — "
+			   "schema heal: target version %llu > last heal step %llu - "
 			   "aggiungere heal_vN in odb_schema_heal.cpp",
 			   static_cast<unsigned long long>(target_version),
 			   static_cast<unsigned long long>(kHealStepsMax));
@@ -1393,7 +1393,7 @@ odb::schema_version account_schema_heal(DB* db, odb::schema_version target_versi
 			   static_cast<unsigned long long>(after));
 	} else if(after < target_version) {
 		mudlog(LOG_SYSERR,
-			   "schema heal: cannot advance to %llu — heal steps only to %llu",
+			   "schema heal: cannot advance to %llu - heal steps only to %llu",
 			   static_cast<unsigned long long>(target_version),
 			   static_cast<unsigned long long>(kHealStepsMax));
 	} else {

@@ -216,7 +216,7 @@ static bool place_affect_modifier(struct obj_data* obj, int location,
 		}
 		obj->affected[slot].location = static_cast<sh_int>(location);
 	}
-	/* modifier e' int su obj_affected_type: NON castare a sh_int — bitvector
+	/* modifier e' int su obj_affected_type: NON castare a sh_int - bitvector
 	 * APPLY_SPELL (es. AFF_SCRYING=67108864) andrebbero a 0 e scrub li cancella. */
 	obj->affected[slot].modifier = modifier;
 	return true;
@@ -442,7 +442,7 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 /**
  * Proto usato per il delta listino. Hit-n-dam / hit-n-sp: se il proto ha
  * hit/dam (o hit/sp) separati e nessuno slot combinato, il proto "vero" e'
- * il max degli assi — altrimenti +1 sul combinato partiva da 0 e poteva
+ * il max degli assi - altrimenti +1 sul combinato partiva da 0 e poteva
  * settare sotto i bonus proto.
  */
 [[nodiscard]] static int listino_proto_base_for_delta(const struct obj_data* obj,
@@ -1639,7 +1639,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		entries.push_back(j);
 	}
 
-	/* Immunita' Concesse — solo clear se gia' presenti (niente vendita su eq). */
+	/* Immunita' Concesse - solo clear se gia' presenti (niente vendita su eq). */
 	static const struct {
 		unsigned bit;
 		const char* slug;
@@ -1678,7 +1678,7 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		entries.push_back(j);
 	}
 
-	/* Spell editabili — listino https://www.nebbiearcane.it/listino-edits/
+	/* Spell editabili - listino https://www.nebbiearcane.it/listino-edits/
 	 * Spy = AFF_SCRYING (APPLY_SPELL); Danger Sense = AFF2_DANGER_SENSE (APPLY_AFF2). */
 	static const struct {
 		int location;

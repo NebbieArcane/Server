@@ -4,7 +4,7 @@
 | $c0011Sintassi         $c0007: cast 'ice storm'
 | $c0011Classi           $c0007: Mago livello 11, Stregone livello 11
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Freddo
 | $c0011Danno            $c0007: livello*d4
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -58,7 +58,7 @@ $c0013Vedi anche:$c0007 POSIZIONE
 | $c0011Sintassi         $c0007: cast 'paralyze' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 20, Stregone livello 20
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: 4 + livello del caster in ore
 | $c0011Lag              $c0007: 3 round
@@ -116,7 +116,7 @@ $c0013Vedi anche:$c0007 CHILL TOUCH
 | $c0011Classi           $c0007: Druido livello 1, Chierico livello 4
 |                    Mago livello 5, Stregone livello 5
 | $c0011Costo            $c0007: 10 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: livello del caster in ore
 | $c0011Lag              $c0007: 1 round
@@ -556,7 +556,7 @@ $c0013Vedi anche:$c0007 FLEE
 | $c0011Sintassi         $c0007: cast 'meteor swarm' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 36, Stregone livello 36
 | $c0011Costo            $c0007: 35 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Vedi effetto
 | $c0011Lag              $c0007: 2 round
@@ -638,7 +638,7 @@ $c0013Vedi anche:$c0007 BASH
 | $c0011Sintassi         $c0007: cast 'know monster' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 9, Stregone livello 9
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Vedi effetto
 | $c0011Lag              $c0007: 1 round
@@ -673,7 +673,7 @@ $c0013Vedi anche:$c0007 BASH
 | $c0011Sintassi         $c0007: cast 'firestorm'
 | $c0011Classi           $c0007: Druido livello 22
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 2d8
 | $c0011Durata           $c0007: Vedi effetto
 | $c0011Lag              $c0007: 1 round
@@ -757,7 +757,7 @@ $c0013Vedi anche:$c0007 POWER WORD KILL, BLINDNESS
 | $c0011Classi           $c0007: Druido livello 25, Mago livello 25
 |                    Stregone livello 25
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: 1d6*livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -928,7 +928,7 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Sintassi         $c0007: cast 'cone of cold'
 | $c0011Classi           $c0007: Mago livello 17, Stregone livello 17
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Freddo
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1039,7 +1039,7 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Sintassi         $c0007: cast 'magic missile' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 1, Stregone livello 1
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: 1d4+1/2
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -1063,7 +1063,7 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Sintassi         $c0007: cast 'chill touch' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 4, Stregone livello 4
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Freddo
 | $c0011Danno            $c0007: 1d3
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -1090,7 +1090,7 @@ $c0013Vedi anche:$c0007 MAGIC MISSILE
 | $c0011Sintassi         $c0007: cast 'burning hands'
 | $c0011Classi           $c0007: Mago livello 6, Stregone livello 6
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 1d4+1/livello.
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1116,7 +1116,7 @@ $c0013Vedi anche:$c0007 CHILL TOUCH
 | $c0011Sintassi         $c0007: cast 'shocking grasp' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 2, Stregone livello 2
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: -
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -1143,7 +1143,7 @@ $c0013Vedi anche:$c0007 BURNING HANDS
 | $c0011Classi           $c0007: Mago livello 10, Stregone livello 10
 |                    Chierico livello 50
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: 1d6/livello.
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1242,7 +1242,7 @@ $c0013Vedi anche:$c0007 LIGHTNING BOLT
 | $c0011Sintassi         $c0007: cast 'incendiary cloud'
 | $c0011Classi           $c0007: Mago livello 17, Stregone livello 17
 | $c0011Costo            $c0007: 40 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 1d10*livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -1268,7 +1268,7 @@ $c0013Vedi anche:$c0007 LIGHTNING BOLT
 | $c0011Sintassi         $c0007: cast 'disintegrate'
 | $c0011Classi           $c0007: Mago livello 48, Stregone livello 48
 | $c0011Costo            $c0007: 45 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -1295,7 +1295,7 @@ $c0013Vedi anche:$c0007 PSIONIC DISINTEGRATE
 | $c0011Sintassi         $c0007: cast 'mirror images'
 | $c0011Classi           $c0007: -
 | $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: 1d4 + livello/5 ore (per immagine)
 | $c0011Lag              $c0007: -
@@ -1842,7 +1842,7 @@ $c0013Vedi anche:$c0007 HARM, MINOR HEAL
 | $c0011Sintassi         $c0007: cast 'fireball'
 | $c0011Classi           $c0007: Mago livello 25, Stregone livello 25
 | $c0011Costo            $c0007: 50 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -1874,7 +1874,7 @@ $c0013Vedi anche:$c0007 COLOR SPRAY
 | $c0011Sintassi         $c0007: cast 'acid blast' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 6, Stregone livello 6
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Acido
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -2728,7 +2728,7 @@ $c0013Vedi anche:$c0007 Fireshield
 | $c0011Sintassi         $c0007: cast 'flamestrike' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 15
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 6d8 fuoco (meta' col save)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -2753,7 +2753,7 @@ $c0013Vedi anche:$c0007 Fireshield
 | $c0011Sintassi         $c0007: cast 'earthquake'
 | $c0011Classi           $c0007: Chierico livello 15
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Tuono
 | $c0011Danno            $c0007: 2d8 + livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -2827,7 +2827,7 @@ $c0013Vedi anche:$c0007 Fireshield
 | $c0011Classi           $c0007: Druido livello 18
 |                    Chierico livello 45
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -3202,7 +3202,7 @@ $c0013Vedi anche:$c0007 CREATE FOOD
 | $c0011Sintassi         $c0007: cast 'poison' <bersaglio|cibo|bevanda>
 | $c0011Classi           $c0007: Druido livello 8, Chierico livello 13
 | $c0011Costo            $c0007: 10 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Veleno
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: 2*livello ore, o permanente su cibo e bevande
 | $c0011Lag              $c0007: 2 round
@@ -3355,7 +3355,7 @@ $c0013Vedi anche:$c0007 SNARE
 | $c0011Sintassi         $c0007: cast 'sunray' <bersaglio>
 | $c0011Classi           $c0007: Druido livello 27
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Radiante
 | $c0011Danno            $c0007: 6d8 su undead; cecita' area
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -3966,7 +3966,7 @@ $c0013Vedi anche:$c0007 ENTANGLE
 | $c0011Sintassi         $c0007: cast 'heat stuff' <bersaglio>
 | $c0011Classi           $c0007: Druido livello 23
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: -2 DEX, regen ridotto
 | $c0011Durata           $c0007: livello del caster (ore)
 | $c0011Lag              $c0007: 1 round
@@ -4021,7 +4021,7 @@ $c0013Vedi anche:$c0007 TIME
 | $c0011Sintassi         $c0007: cast 'change form' <creatura>
 | $c0011Classi           $c0007: Druido livello 12
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: finche' non usi return
 | $c0011Lag              $c0007: 1 round
@@ -4822,7 +4822,7 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 | $c0011Sintassi         $c0007: cast 'holy word'
 | $c0011Classi           $c0007: Pergamene / oggetti (non apprendibile)
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Radiante
 | $c0011Danno            $c0007: scala col livello del bersaglio
 | $c0011Durata           $c0007: istantanea (+ effetti secondari)
 | $c0011Lag              $c0007: 2 round
@@ -4854,7 +4854,7 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 | $c0011Sintassi         $c0007: cast 'unholy word'
 | $c0011Classi           $c0007: Pergamene / oggetti (non apprendibile)
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Necrotico
 | $c0011Danno            $c0007: scala col livello del bersaglio
 | $c0011Durata           $c0007: istantanea (+ effetti secondari)
 | $c0011Lag              $c0007: 2 round

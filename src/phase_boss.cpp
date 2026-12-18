@@ -31,7 +31,7 @@ namespace Alarmud {
 namespace {
 
 /*--------------------------------------------------------------------------
- * PhaseBoss — engine (fasi + telegraph / interrupt).
+ * PhaseBoss - engine (fasi + telegraph / interrupt).
  * Dati / profili: phase_boss_config.{hpp,cpp}
  * Special: M <vnum> PhaseBoss [id]  (profilo da token .spe o da vnum).
  *--------------------------------------------------------------------------*/

@@ -222,7 +222,7 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"resist_psychic", "Resistenza psychic (num)", "resist_num", 3000000L, 18, 5, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	{"resist_thunder", "Resistenza thunder (num)", "resist_num", 3000000L, 18, 5, 1, 100, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, 0, 0UL, 0, "", 1, 1},
 	/*
-	 * drain/poison/charm — prezzi Nebbie (bit sito = da 0):
+	 * drain/poison/charm - prezzi Nebbie (bit sito = da 0):
 	 *  drain/poison: immu 100M/100r; resi 30M/35r → over = resto 70M/65r
 	 *    listino step1 600k 7/10; over step10 (5 slot) xp=14M rune=13
 	 *  charm: solo immu 60M/60r (niente resi a listino) → 600k/0.6r su 1..100

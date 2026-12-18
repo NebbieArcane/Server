@@ -1781,7 +1781,7 @@ void boot_spells() {
 		   /*align       */ 0,
 		   /*ostile      */ 0);
 
-	/* cast_mana — object-only mana refill (potions/wands/staves) */
+	/* cast_mana - object-only mana refill (potions/wands/staves) */
 	spello(100,
 		   /*beats       */ 12,
 		   /*min position*/ POSITION_FIGHTING,

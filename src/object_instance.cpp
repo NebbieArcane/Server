@@ -2086,7 +2086,7 @@ bool object_instance_latest_event_line(unsigned long long instance_id, char* buf
 		}
 		snprintf(buf, buflen, "%s by %s at %s%s%s", best.kind.c_str(), actor.c_str(),
 				 boost::posix_time::to_simple_string(best.at).c_str(),
-				 shown.empty() ? "" : " — ", shown.c_str());
+				 shown.empty() ? "" : " - ", shown.c_str());
 		return true;
 		});
 	}
@@ -2819,7 +2819,7 @@ void accumulate_obj_affects(const struct obj_data* obj, AffectTotals& tot) {
 /**
  * Create-baseline solo per premi Dimensione (rolled nello snapshot).
  * Gli edit god/portale tengono il create gia' "pieno" di edit: vs create
- * i delta sarebbero tutti 0 — per quelli si usa il proto mondo.
+ * i delta sarebbero tutti 0 - per quelli si usa il proto mondo.
  */
 [[nodiscard]] bool instance_uses_create_baseline(const std::string& source,
 												 int extra_flags2) noexcept {
@@ -3680,7 +3680,7 @@ std::string format_edit_totals_staff(const EditTotalsData& data, bool italian,
 	(void)tot_sf;
 
 	std::ostringstream out;
-	out << "$c0015Edit " << data.canon << "$c0007 — $c0014pezzi$c0007 "
+	out << "$c0015Edit " << data.canon << "$c0007 - $c0014pezzi$c0007 "
 		<< ratio_color(data.n_instances, kListinoMaxPieces) << data.n_instances
 		<< '/' << kListinoMaxPieces << "$c0007\n\r";
 	append_edits_block(out, italian ? "Caratteristiche" : "Attributes",
@@ -4751,13 +4751,13 @@ void object_instance_where(struct char_data* ch, unsigned long long instance_id)
 	const unsigned list_n = object_instance_active_list_num(instance_id);
 	const unsigned del_n = object_instance_deleted_list_num(instance_id);
 	if(list_n > 0) {
-		snprintf(buf, sizeof(buf), "Lista attivi #%u — online:\n\r", list_n);
+		snprintf(buf, sizeof(buf), "Lista attivi #%u - online:\n\r", list_n);
 	}
 	else if(del_n > 0) {
-		snprintf(buf, sizeof(buf), "Lista cancellati #%u — online:\n\r", del_n);
+		snprintf(buf, sizeof(buf), "Lista cancellati #%u - online:\n\r", del_n);
 	}
 	else {
-		snprintf(buf, sizeof(buf), "Edit (pk %llu) — online:\n\r",
+		snprintf(buf, sizeof(buf), "Edit (pk %llu) - online:\n\r",
 				 static_cast<unsigned long long>(instance_id));
 	}
 	send_to_char(buf, ch);
@@ -4769,25 +4769,25 @@ void object_instance_where(struct char_data* ch, unsigned long long instance_id)
 		++found;
 		const char* label = obj->short_description ? obj->short_description : obj->name;
 		if(obj->carried_by) {
-			snprintf(buf, sizeof(buf), "  %s — inventario di %s (room %d)\n\r", label,
+			snprintf(buf, sizeof(buf), "  %s - inventario di %s (room %d)\n\r", label,
 					 GET_NAME_DESC(obj->carried_by),
 					 obj->carried_by->in_room);
 		}
 		else if(obj->equipped_by) {
-			snprintf(buf, sizeof(buf), "  %s — equip di %s (room %d)\n\r", label,
+			snprintf(buf, sizeof(buf), "  %s - equip di %s (room %d)\n\r", label,
 					 GET_NAME_DESC(obj->equipped_by),
 					 obj->equipped_by->in_room);
 		}
 		else if(obj->in_obj) {
-			snprintf(buf, sizeof(buf), "  %s — dentro %s\n\r", label,
+			snprintf(buf, sizeof(buf), "  %s - dentro %s\n\r", label,
 					 obj->in_obj->short_description ? obj->in_obj->short_description
 													: obj->in_obj->name);
 		}
 		else if(obj->in_room != NOWHERE) {
-			snprintf(buf, sizeof(buf), "  %s — room %d\n\r", label, obj->in_room);
+			snprintf(buf, sizeof(buf), "  %s - room %d\n\r", label, obj->in_room);
 		}
 		else {
-			snprintf(buf, sizeof(buf), "  %s — (posizione sconosciuta)\n\r", label);
+			snprintf(buf, sizeof(buf), "  %s - (posizione sconosciuta)\n\r", label);
 		}
 		send_to_char(buf, ch);
 	}

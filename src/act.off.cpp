@@ -1423,7 +1423,7 @@ ACTION_FUNC(do_bash) {
 		}
 	}
 
-	/* PhaseBoss: niente early-return — sotto forziamo il miss (rimbalzo + lag al PG). */
+	/* PhaseBoss: niente early-return - sotto forziamo il miss (rimbalzo + lag al PG). */
 
 	if(MOUNTED(victim)) {
 		send_to_char("Non puoi colpire la cavalcatura di qualcun altro!\n\r", ch);
@@ -1498,7 +1498,7 @@ ACTION_FUNC(do_bash) {
 	 */
 	bash_ok = !(percent > MIN(100, ch->skills[ SKILL_BASH ].learned));
 #endif
-	/* PhaseBoss: la carica rimbalza sempre — stesso lag/seduta del miss. */
+	/* PhaseBoss: la carica rimbalza sempre - stesso lag/seduta del miss. */
 	const bool bash_phase_boss = phase_boss_resists_crowd_control(victim);
 	if(bash_phase_boss) {
 		bash_ok = false;

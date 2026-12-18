@@ -2344,21 +2344,21 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 
 			auto resist_value_color = [](short rv) -> const char* {
 				if(rv >= 100) {
-					return "$c0015"; /* WHITE — immunita' piena */
+					return "$c0015"; /* WHITE - immunita' piena */
 				}
 				if(rv >= 50) {
-					return "$c0010"; /* LT_GREEN — resistenza */
+					return "$c0010"; /* LT_GREEN - resistenza */
 				}
 				if(rv > 0) {
-					return "$c0011"; /* YELLOW — parziale */
+					return "$c0011"; /* YELLOW - parziale */
 				}
 				if(rv <= -100) {
-					return "$c0001"; /* RED — vulnerabilita' piena */
+					return "$c0001"; /* RED - vulnerabilita' piena */
 				}
 				if(rv <= -50) {
-					return "$c0009"; /* LT_RED — susc forte */
+					return "$c0009"; /* LT_RED - susc forte */
 				}
-				return "$c0003"; /* BROWN — susc lieve */
+				return "$c0003"; /* BROWN - susc lieve */
 			};
 
 			/* Header UI sempre IT; nomi tipo da set labels. */
@@ -2378,7 +2378,7 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 					if(!line.empty()) {
 						line += "$c0007, ";
 					}
-					line += "$c0014"; /* LT_CYAN — nome */
+					line += "$c0014"; /* LT_CYAN - nome */
 					line += resist_names[ri];
 					line += " ";
 					line += resist_value_color(rv);
@@ -12781,7 +12781,7 @@ ACTION_FUNC(do_osave) {
 			}
 		}
 
-		/* Opzionale: force | <vnum_originale> — aggiorna char_vnum (prototipo listino). */
+		/* Opzionale: force | <vnum_originale> - aggiorna char_vnum (prototipo listino). */
 		bool force_original = false;
 		int original_vnum = 0;
 		if(*field3) {

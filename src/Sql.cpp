@@ -216,7 +216,7 @@ void Sql::dbUpdate() {
         } catch (std::exception &e) {
           mudlog(LOG_SYSERR, "DB error: %s", e.what());
           mudlog(LOG_ALWAYS,
-                 "schema migrate failed — running idempotent heal toward %llu",
+                 "schema migrate failed - running idempotent heal toward %llu",
                  static_cast<unsigned long long>(cv));
         }
       }

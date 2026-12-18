@@ -913,7 +913,7 @@ void restore_dual_after_offhand_hit(char_data* ch, obj_data* primary,
 		unequip_char(ch, WIELD);
 		reattach_or_place(ch, offhand, HOLD, fallback_room);
 	}
-	/* else: 2nd arma distrutta (SALVO) — non dereferenziare offhand */
+	/* else: 2nd arma distrutta (SALVO) - non dereferenziare offhand */
 	reattach_or_place(ch, primary, WIELD, fallback_room);
 }
 
@@ -2508,7 +2508,7 @@ void grant_group_kill_exp(char_data* beneficiary, int total, const char_data* vi
 	}
 	if(total < 0) {
 		mudlog(LOG_SYSERR,
-			"group_gain: total=%d negativo per %s (victim=%s exp=%d) — skip",
+			"group_gain: total=%d negativo per %s (victim=%s exp=%d) - skip",
 			total,
 			GET_NAME(beneficiary),
 			victim != nullptr ? GET_NAME_DESC(victim) : "?",
@@ -2616,7 +2616,7 @@ void group_gain(struct char_data* ch, struct char_data* victim) {
 			if(member->master->in_room == member->in_room) {
 				if(total < 0) {
 					mudlog(LOG_SYSERR,
-						"group_gain: total=%d negativo charm->%s (victim=%s) — skip",
+						"group_gain: total=%d negativo charm->%s (victim=%s) - skip",
 						total, GET_NAME(member->master),
 						GET_NAME_DESC(victim));
 				}

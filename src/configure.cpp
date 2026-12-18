@@ -191,7 +191,7 @@ void configure_usage(char_data* ch) {
 
 void configure_dimensione_menu(char_data* ch) {
 	send_to_char(
-		"$c0014configure dimensione$c0007 — sottocomandi:\n\r"
+		"$c0014configure dimensione$c0007 - sottocomandi:\n\r"
 		"  $c0015densita$c0007 | $c0015premi$c0007 | $c0015livelli$c0007 | "
 		"$c0015kit$c0007 | $c0015scorta$c0007\n\r"
 		"Esempio: $c0014configure dimensione densita$c0007\n\r"

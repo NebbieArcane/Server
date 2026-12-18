@@ -180,9 +180,9 @@ struct InterruptDef {
 	int id;
 	unsigned long class_bits;
 	bool is_spell;
-	const char* emote_self;  /* TO_CHAR — attaccante */
-	const char* emote_vict;  /* TO_VICT — target (PvP) */
-	const char* emote_room;  /* TO_NOTVICT — spettatori */
+	const char* emote_self;  /* TO_CHAR - attaccante */
+	const char* emote_vict;  /* TO_VICT - target (PvP) */
+	const char* emote_room;  /* TO_NOTVICT - spettatori */
 	const char* lag_self;
 	const char* lag_room;
 	const char* lag_vict;

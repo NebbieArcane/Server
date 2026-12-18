@@ -37,9 +37,9 @@ constexpr int kSwordAncients = 25000;
 constexpr int kSwordAncientsLast = kSwordAncients + 20;
 constexpr int kHuntMaxLevel = 30;
 
-/** Room 25003: The End of the Trail — ingresso abisso e' down. */
+/** Room 25003: The End of the Trail - ingresso abisso e' down. */
 constexpr int kAbyssTrailEnd = 25003;
-/** Room 25011: The Gate — uscita verso 25013 e' north. */
+/** Room 25011: The Gate - uscita verso 25013 e' north. */
 constexpr int kAbyssGateRoom = 25011;
 
 bool abyss_gatekeeper_blocks(const struct char_data* mob, int cmd) {

@@ -164,7 +164,7 @@ void build_defaults() {
 		{IMM_CHARM, "charm", "Charm"},
 		{IMM_HOLD, "hold", "Hold"},
 		{IMM_NONMAG, "nonmag", "Non-magic"},
-		/* Weapon +N (IMM_PLUS*): resistenze mob, non listino toon — disabilitate. */
+		/* Weapon +N (IMM_PLUS*): resistenze mob, non listino toon - disabilitate. */
 		{IMM_PLUS1, "plus1", "Weapon +1 (solo mob)"},
 		{IMM_PLUS2, "plus2", "Weapon +2 (solo mob)"},
 		{IMM_PLUS3, "plus3", "Weapon +3 (solo mob)"},
@@ -382,7 +382,7 @@ void parse_entries_json(const Json& root) {
 	}
 	portal["type_catalog"] = catalog;
 	portal["comment"] =
-		"types: slug ITEM_* — spunta = visibile in inventario e editabile "
+		"types: slug ITEM_* - spunta = visibile in inventario e editabile "
 		"(primo edit). Senza spunta: nascosto, salvo pezzi gia' personalizzati "
 		"(EDIT / instance / owner) che restano visibili per ri-edit. "
 		"Sempre esclusi RARO/TAN/HAS-GEMS/simbolo. Edit OK anche indossati "
@@ -507,7 +507,7 @@ void load_from_disk() {
 				}
 				portal["types"] = types;
 				portal["comment"] =
-					"types: slug ITEM_* — spunta = visibile e editabile nel portale.";
+					"types: slug ITEM_* - spunta = visibile e editabile nel portale.";
 				upgraded["object_portal"] = portal;
 				if(write_file_text(g_config_path, upgraded.dump(2))) {
 					mudlog(LOG_CHECK,
@@ -525,7 +525,7 @@ void load_from_disk() {
 			return;
 		}
 		catch(const std::exception& e) {
-			mudlog(LOG_SYSERR, "edit_system_config: parse error %s — using defaults",
+			mudlog(LOG_SYSERR, "edit_system_config: parse error %s - using defaults",
 				   e.what());
 		}
 	}

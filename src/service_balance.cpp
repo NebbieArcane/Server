@@ -250,7 +250,7 @@ void save_map_to_db(const KeyMap& map) {
 void dump_derent(char_data* ch) {
 	const DerentBalanceConfig& c = g_derent;
 	std::ostringstream os;
-	os << "$c0014=== Derent (RentEditor) — prezzi ===$c0007\n\r"
+	os << "$c0014=== Derent (RentEditor) - prezzi ===$c0007\n\r"
 	   << cfg_kv("rune", c.rune) << cfg_sep << cfg_kv("exp", c.exp) << cfg_sep
 	   << cfg_kv("gold", c.gold) << "\n\r"
 	   << "Uso: $c0014configure derent set <chiave> <val>$c0007 | "
@@ -261,7 +261,7 @@ void dump_derent(char_data* ch) {
 void dump_disincanta(char_data* ch) {
 	const DisincantaBalanceConfig& c = g_disincanta;
 	std::ostringstream os;
-	os << "$c0014=== Disincanta (AffectSlotRemover) — prezzi ===$c0007\n\r"
+	os << "$c0014=== Disincanta (AffectSlotRemover) - prezzi ===$c0007\n\r"
 	   << cfg_kv("rune", c.rune) << cfg_sep << cfg_kv("exp", c.exp) << cfg_sep
 	   << cfg_kv("coins", c.coins) << "\n\r"
 	   << "Uso: $c0014configure disincanta set <chiave> <val>$c0007 | "

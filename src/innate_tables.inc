@@ -3,7 +3,7 @@
  *ALARMUD* See COPYING for licence information
  *ALARMUD*/
 /*
- * Tratti innati razza / classe — unica sorgente dati.
+ * Tratti innati razza / classe - unica sorgente dati.
  *
  * Resistenze: profili signed -100..+100 per bit IMM_* (indice = posizione bit).
  * In tabella i numeri sono espliciti via resist(IMM_*, valore, ...):
@@ -100,7 +100,7 @@ template<typename... Rest>
 	return p;
 }
 
-/** Bit presenti (valore != 0) in un profilo — per StripRaceImmunityBase. */
+/** Bit presenti (valore != 0) in un profilo - per StripRaceImmunityBase. */
 [[nodiscard]] constexpr unsigned resist_profile_bits(const ResistanceProfile& p) {
 	unsigned out = 0;
 	for(std::size_t i = 0; i < p.v.size(); ++i) {

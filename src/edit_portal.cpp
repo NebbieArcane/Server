@@ -3746,7 +3746,7 @@ struct ToonInventoryEditScan {
 				/*
 				 * Artifact da solo = listino flag (XP oppure rune via slider).
 				 * Con edit gia' sul pezzo, o waive_artifact_fee (pacchetto con
-				 * affect pagati): costo flag 0 — il +50% e' sul listino affect.
+				 * affect pagati): costo flag 0 - il +50% e' sul listino affect.
 				 */
 				const bool waive =
 					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
@@ -4067,7 +4067,7 @@ struct ToonInventoryEditScan {
 				}
 				if(edit_system_pool_target(field.c_str()) != EditSystemTarget::Character) {
 					return fail_apply(
-						"campo pool configurato sull'oggetto — usa apply-affect (APPLY)",
+						"campo pool configurato sull'oggetto - usa apply-affect (APPLY)",
 						400);
 				}
 			}

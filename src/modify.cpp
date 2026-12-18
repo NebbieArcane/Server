@@ -1359,7 +1359,7 @@ static const std::vector<int>& reboot_slots_get() {
 }
 
 /*
- * REBOOT.DONE — riga data YYYY-MM-DD, poi HHMM degli slot gia' eseguiti oggi.
+ * REBOOT.DONE - riga data YYYY-MM-DD, poi HHMM degli slot gia' eseguiti oggi.
  */
 static bool slot_done_today(const struct tm& now, int slot_min) {
 	FILE* f = fopen(kRebootDoneFile, "r");
@@ -1525,7 +1525,7 @@ static void reboottime_show(struct char_data* ch) {
 	send_to_char(buf, ch);
 
 	if(slots.empty()) {
-		send_to_char("  (nessuno — reboot automatici disattivati)\n\r", ch);
+		send_to_char("  (nessuno - reboot automatici disattivati)\n\r", ch);
 	}
 	else {
 		for(int slot : slots) {
@@ -1535,7 +1535,7 @@ static void reboottime_show(struct char_data* ch) {
 			const int now_min = now_tm.tm_hour * 60 + now_tm.tm_min;
 			const char* stato = done ? "fatto"
 								: (now_min >= slot ? "in ritardo" : "in attesa");
-			snprintf(buf, sizeof(buf), "  %s  — %s\n\r", colon, stato);
+			snprintf(buf, sizeof(buf), "  %s  - %s\n\r", colon, stato);
 			send_to_char(buf, ch);
 		}
 	}
@@ -1659,7 +1659,7 @@ ACTION_FUNC(do_reboottime) {
 			if(overdue) {
 				send_to_char(
 					"$c0015Attenzione$c0007: uno o piu' orari sono gia' scaduti "
-					"e non risultano fatti oggi — la sequenza reboot partira' "
+					"e non risultano fatti oggi - la sequenza reboot partira' "
 					"entro un minuto.\n\r",
 					ch);
 			}

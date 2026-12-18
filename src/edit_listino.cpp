@@ -329,7 +329,7 @@ void overlay_from_db() {
 			   loaded, rules_n);
 	}
 	catch(const odb::exception& e) {
-		mudlog(LOG_SYSERR, "edit_listino load (ODB): %s — uso i default", e.what());
+		mudlog(LOG_SYSERR, "edit_listino load (ODB): %s - uso i default", e.what());
 	}
 
 	/* Etichette cap_group: tabella assente o errore -> restano i default, no crash. */
@@ -363,7 +363,7 @@ void overlay_from_db() {
 		}
 	}
 	catch(const std::exception& e) {
-		mudlog(LOG_SYSERR, "edit_listino cap_group load: %s — uso i default",
+		mudlog(LOG_SYSERR, "edit_listino cap_group load: %s - uso i default",
 			   e.what());
 	}
 }
@@ -1191,7 +1191,7 @@ namespace {
 
 void send_wiz_help(char_data* ch) {
 	send_to_char(
-		"$c0014configure editpool$c0007 — listino unico (solo campi on_pc=1).\n\r"
+		"$c0014configure editpool$c0007 - listino unico (solo campi on_pc=1).\n\r"
 		"  $c0015configure editpool$c0007\n\r"
 		"  $c0015configure editpool set <chiave> <valore>$c0007\n\r"
 		"  $c0015configure editpool reload$c0007\n\r"

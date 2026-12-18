@@ -2587,7 +2587,7 @@ static void procarea_for_each_resolved_member(const ProcAreaInstance& inst, Fn&&
 	return count;
 }
 
-/** Roster iscritto all'istanza (owner + member_names, dedup) — stabile allo spawn. */
+/** Roster iscritto all'istanza (owner + member_names, dedup) - stabile allo spawn. */
 [[nodiscard]] static int procarea_roster_pc_count(const ProcAreaInstance& inst) {
 	std::unordered_set<std::string_view> names;
 	if(!inst.owner_name.empty()) {
@@ -4922,7 +4922,7 @@ struct HirelingForm {
 
 [[nodiscard]] HirelingForm hire_form_for(unsigned long class_bit, HireAlignBucket align) {
 	const int a = static_cast<int>(align);
-	/* [class][good/neut/evil] — always !IsHumanoid (no wear). */
+	/* [class][good/neut/evil] - always !IsHumanoid (no wear). */
 	if(class_bit == CLASS_MAGIC_USER || class_bit == CLASS_SORCERER) {
 		static constexpr HirelingForm kMu[3] = {
 			{ RACE_ELEMENT, "beholder occhio cristallo scorta luce",
