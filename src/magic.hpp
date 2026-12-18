@@ -64,7 +64,7 @@ void spell_clone(byte level, struct char_data* ch, struct char_data* victim, str
 void spell_control_weather(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_create_food(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_create_water(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
-void spell_cure_blind(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
+void spell_cure_blind(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj, bool notify_if_not_blind = true);
 void spell_cure_critic(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_cure_light(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_curse(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);

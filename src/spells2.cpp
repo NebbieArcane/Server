@@ -1243,7 +1243,7 @@ void cast_cure_blind(byte level, struct char_data* ch, const char* arg, int type
 		break;
 	case SPELL_TYPE_STAFF:
 		staff_for_each(ch, StaffTargets::Others, StaffOptions{}, [&](char_data* v) {
-			spell_cure_blind(level, ch, v, nullptr);
+			spell_cure_blind(level, ch, v, nullptr, false);
 		});
 		break;
 	default :

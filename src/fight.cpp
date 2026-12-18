@@ -6924,7 +6924,6 @@ unsigned DamageTypeImmunityBit(int type) {
 		break;
 
 	case SPELL_MAGIC_MISSILE:
-	case SPELL_COLOUR_SPRAY:
 	case SPELL_PRISMATIC_SPRAY:
 	case SPELL_GAS_BREATH:
 	case SPELL_METEOR_SWARM:
@@ -6935,6 +6934,7 @@ unsigned DamageTypeImmunityBit(int type) {
 		break;
 
 	case SPELL_SUNRAY:
+	case SPELL_COLOUR_SPRAY:
 	case SPELL_HEAL:
 	case SPELL_MINOR_HEAL:
 	case SPELL_CURE_LIGHT:

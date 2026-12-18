@@ -1199,24 +1199,45 @@ void spell_create_water(byte level, struct char_data* ch,
 
 
 void spell_cure_blind(byte level, struct char_data* ch,
-					  struct char_data* victim, struct obj_data* obj) {
+					  struct char_data* victim, struct obj_data* obj,
+					  bool notify_if_not_blind) {
 
-	if(!victim || level <0 || level > ABS_MAX_LVL) {
+	if(!victim || level < 0 || level > ABS_MAX_LVL) {
 		return;
 	}
 
+	bool cured = false;
 	if(IS_AFFECTED(victim, AFF_BLIND)) {
 		REMOVE_BIT(victim->specials.affected_by, AFF_BLIND);
-		send_to_char("Torni a $c0015vedere$c0007 di nuovo!\n\r", victim);
+		cured = true;
 	}
 
 	if(affected_by_spell(victim, SPELL_BLINDNESS)) {
 		affect_from_char(victim, SPELL_BLINDNESS);
+		cured = true;
+	}
+
+	if(cured) {
 		send_to_char("Torni a $c0015vedere$c0007 di nuovo!\n\r", victim);
+		if(ch && ch != victim) {
+			act("Restituisci la $c0015vista$c0007 a $N!", FALSE, ch, 0, victim, TO_CHAR);
+			act("$n restituisce la $c0015vista$c0007 a $N!", FALSE, ch, 0, victim, TO_NOTVICT);
+		}
+		else {
+			act("$n torna a $c0015vedere$c0007 di nuovo!", FALSE, victim, 0, 0, TO_ROOM);
+		}
+	}
+	else if(notify_if_not_blind && ch) {
+		if(ch == victim) {
+			act("Non sei ciec$b.", FALSE, ch, 0, 0, TO_CHAR);
+		}
+		else {
+			act("$N non sembra ciec$B.", FALSE, ch, 0, victim, TO_CHAR);
+		}
 	}
 
 	/* ACIDUS 2003 l'heal su se stessi non fa cambiare align */
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !(ch == victim)) {
+	if(ch && IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !(ch == victim)) {
 		apply_alignment_delta(ch, 1);
 	}
 
@@ -1565,7 +1586,7 @@ void spell_heal(byte level, struct char_data* ch,
 		return;
 	}
 
-	spell_cure_blind(level, ch, victim, obj);
+	spell_cure_blind(level, ch, victim, obj, false);
 
 	/* Heal lascia sempre un piccolo margine sotto il massimo (dice 1d4). */
 	const int limit = hit_limit(victim);
