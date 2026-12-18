@@ -2600,9 +2600,16 @@ $c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
 |  pezzi 21), piu' stats e spell dagli edit.
 |
 |  $c0015LIST$c0007: aggiunge al riepilogo il dettaglio degli edit o
-|  dei trasferimenti presenti sul pezzo. Ogni riga indica se e' edit
-|  $c0015[delta]$c0007, trasferimento $c0015[trasferimento]$c0007, o
-|  flag ARTIFACT aggiunto. I nomi (IT/EN) seguono $c0015set labels$c0007.
+|  dei trasferimenti presenti sul pezzo. Ogni riga indica da dove
+|  viene il bonus:
+|    $c0015[delta]$c0007           edit (wiz / portale), incluso
+|      ARTIFACT pagato a parte
+|    $c0015[trasferimento]$c0007   effetto passato da Soraya
+|    $c0015[ereditato]$c0007       ARTIFACT gia' sul pezzo di
+|      riferimento (non un edit nuovo in lista): tipico dei premi
+|      Dimensione al primo trasferimento, o dopo aver pagato per
+|      togliere un malus dal pezzo. Con labels EN: [inherited].
+|  I nomi (IT/EN) seguono $c0015set labels$c0007.
 |  I pezzi non editati non vengono visualizzati.
 |
 |  Vale solo per te: non puoi guardare il listino di altri.

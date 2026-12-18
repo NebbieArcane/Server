@@ -232,9 +232,10 @@ struct CombatChannelDeltas {
 	bool credit_losses = false);
 
 /**
- * Righe pezzo per `edits list` / `show edits <nome> list`: solo affect con
- * [delta]/[trasferimento] e flag ARTIFACT aggiunto vs baseline. Vuoto se il
- * pezzo non ha edit listinabili (create/rolled puri).
+ * Righe pezzo per `edits list` / `show edits <nome> list`: affect con
+ * [delta]/[trasferimento]; ARTIFACT [delta] se aggiunto vs baseline, oppure
+ * [ereditato]/[inherited] se gia' in create su procarea o PAID_MALUS.
+ * Vuoto se il pezzo non ha edit listinabili (create/rolled puri).
  * italian: nomi apply/bit come set labels IT (apply_types_ita / *\_ita).
  */
 [[nodiscard]] std::vector<std::string> FormatListinoPieceEditLines(

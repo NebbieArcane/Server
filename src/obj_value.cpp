@@ -1045,9 +1045,20 @@ void AppendListinoPieceNumericDeltas(std::vector<std::string>& lines, int loc,
 		emit(APPLY_SPELLPOWER, c.spellpower);
 	}
 
-	/* Solo ARTIFACT e' opzione di edit listinabile sul flag extra. */
-	if(IS_OBJ_STAT(edited, ITEM_IMMUNE) && !IS_OBJ_STAT(original, ITEM_IMMUNE)) {
-		lines.emplace_back(italian ? "ARTEFATTO [delta]" : "ARTIFACT [delta]");
+	/* Solo ARTIFACT e' opzione di edit listinabile sul flag extra.
+	 * - pezzo si / baseline no → [delta] (edit wiz / costo secco flag)
+	 * - entrambi si su premio procarea o PAID_MALUS → [ereditato]/[inherited]
+	 *   (gia' in create-baseline: transfer ensure_b o rebase malus); proto
+	 *   mondo con ARTIFACT resta senza riga. */
+	if(IS_OBJ_STAT(edited, ITEM_IMMUNE)) {
+		if(!IS_OBJ_STAT(original, ITEM_IMMUNE)) {
+			lines.emplace_back(italian ? "ARTEFATTO [delta]" : "ARTIFACT [delta]");
+		}
+		else if(procarea_obj_is_reward(edited) ||
+				IS_OBJ_STAT2(edited, ITEM2_PAID_MALUS)) {
+			lines.emplace_back(italian ? "ARTEFATTO [ereditato]"
+									   : "ARTIFACT [inherited]");
+		}
 	}
 
 	return lines;

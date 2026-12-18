@@ -174,18 +174,25 @@ $c0015show edits <nome> list$c0007
   Come sopra, piu' sotto l'elenco pezzo per pezzo (stesso formato
   di $c0015edits list$c0007). Ogni riga dice cosa c'e' in piu' sul
   pezzo e da dove viene:
-    [delta]           edit (wiz / portale)
+    [delta]           edit (wiz / portale), incluso ARTIFACT
+                      pagato a parte
     [trasferimento]   trasferimento da Soraya
-    ARTIFACT          flag artifact aggiunto
+    [ereditato]       ARTIFACT gia' nella baseline di confronto
+                      (create premio Dimensione al primo transfer,
+                      o create dopo PAID_MALUS). Non e' un delta
+                      wiz nuovo: il pezzo e' artifact, ma lo era
+                      gia' nello snapshot. EN: [inherited].
+                      Se il proto mondo ha gia' ARTIFACT e non
+                      e' procarea/PAID_MALUS, la riga non compare.
   I pezzi non editati non vengono visualizzati.
   I nomi (IT/EN) seguono $c0015set labels$c0007.
 
   Esempio: $c0015show edits ladyhawk list$c0007
     #640  Orecchino della Goccia di Rugiada
       ARTIFACT [delta]
-    #731  Elmo dei Rami Intrecciati
-      DAMROLL +1 [delta]
-      RESISTANCE FIRE [delta]
+    #712  una lanterna dalle rune sussurranti
+      DAMROLL +2 [trasferimento]
+      ARTEFATTO [ereditato]
 
 $c0013Vedi anche$c0007: SHOW, EDITPOOL, EDITS
 
