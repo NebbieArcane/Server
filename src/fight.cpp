@@ -3854,6 +3854,7 @@ bool ImmunityMessages(struct char_data* ch, struct char_data* v, int type) {
  * Non stanno in IsMagicSpell perche' li' decidono anche l'assorbimento. */
 static bool is_psionic_attack(int type) {
 	switch(type) {
+	case SKILL_PSIONIC_BLAST:
 	case SKILL_MIND_BURN:
 	case SKILL_PSYCHIC_CRUSH:
 	case SKILL_ULTRA_BLAST:
@@ -6935,6 +6936,7 @@ unsigned DamageTypeImmunityBit(int type) {
 
 	case SPELL_SUNRAY:
 	case SPELL_COLOUR_SPRAY:
+	case SKILL_HOLY_WARCRY:
 	case SPELL_HEAL:
 	case SPELL_MINOR_HEAL:
 	case SPELL_CURE_LIGHT:
@@ -6943,6 +6945,7 @@ unsigned DamageTypeImmunityBit(int type) {
 		Our_Bit = IMM_RADIANT;
 		break;
 
+	case SKILL_PSIONIC_BLAST:
 	case SKILL_PSYCHIC_CRUSH:
 	case SKILL_ULTRA_BLAST:
 		Our_Bit = IMM_PSYCHIC;
