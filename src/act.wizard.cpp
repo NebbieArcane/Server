@@ -96,6 +96,7 @@
 #include "legacy_import.hpp"
 #include "toon_migration.hpp"
 #include "toon_nuke_blacklist.hpp"
+#include "edit_portal_lock.hpp"
 #include "spec_procs2.hpp"
 #include "obj_value.hpp"
 #include "password.hpp"
@@ -12016,6 +12017,21 @@ ACTION_FUNC(do_ghost) {		// ghost aggiornato per usare il DB
 					 ch);
 		return;
 	}
+
+#if USE_MYSQL
+	{
+		const std::string ghost_name {find_name};
+		const toonPtr pg = Sql::getOne<toon>(toonQuery::name == ghost_name);
+		const unsigned long long toon_id = pg ? pg->id : 0ULL;
+		if(edit_portal_session_blocks_login(Sql::getMysql(), toon_id, ghost_name.c_str())) {
+			send_to_char("Quel PG ha una sessione attiva sul portale edit (o un salvataggio in corso): "
+						 "riprova quando ha chiuso.\n\r", ch);
+			mudlog(LOG_CHECK, "do_ghost: %s bloccato su %s (sessione/job portale edit)",
+				   GET_NAME(ch), ghost_name.c_str());
+			return;
+		}
+	}
+#endif
 
 	switch(wizard_load_char_store(find_name, tmp_store)) {
 	case WizardCharLoadStatus::Nuked:

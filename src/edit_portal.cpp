@@ -94,6 +94,11 @@ std::unordered_set<unsigned long long> g_online_ids;
 std::unordered_set<std::string> g_online_names; /* lowercase */
 /* Cache nome -> id (riempita dal worker quando ha entrambi). Il pulse non fa SQL. */
 std::unordered_map<std::string, unsigned long long> g_online_name_to_id;
+/* Generazione dello snapshot (sotto g_online_mu): il worker aspetta che il
+ * game loop ne pubblichi una nuova prima di check online / apply. */
+unsigned long long g_online_generation {0ULL};
+std::condition_variable g_online_cv;
+constexpr std::chrono::milliseconds kFreshSnapshotTimeout {3000};
 
 [[nodiscard]] std::string online_name_key(const std::string& name) {
 	std::string out;
@@ -378,7 +383,22 @@ void refresh_online_snapshot() {
 		}
 		g_online_ids.swap(ids);
 		g_online_names.swap(names);
+		++g_online_generation;
 	}
+	g_online_cv.notify_all();
+}
+
+/**
+ * Solo dal worker: attende che il game loop pubblichi uno snapshot preso DOPO
+ * questa chiamata (niente lag di un pulse). Non tocca mai le liste live.
+ * false se il game loop non risponde entro il timeout (il chiamante fallisce chiuso).
+ */
+[[nodiscard]] bool wait_fresh_online_snapshot() {
+	std::unique_lock<std::mutex> lock(g_online_mu);
+	const unsigned long long target = g_online_generation + 1ULL;
+	return g_online_cv.wait_for(lock, kFreshSnapshotTimeout, [target] {
+		return g_online_generation >= target || !g_portal_running.load();
+	}) && g_online_generation >= target;
 }
 
 /** Solo snapshot (mutex). Mai liste live del mondo. */
@@ -4987,7 +5007,17 @@ void portal_worker_main() {
 		}
 		std::string response;
 		try {
-			response = handle_internal(job.path, job.body);
+			/* Check online e scritture sul PG: snapshot fresco dal game loop. */
+			if((job_may_write_character(job.path) || job.path == "/internal/is-online") &&
+			   !wait_fresh_online_snapshot()) {
+				mudlog(LOG_SYSERR, "edit_portal: snapshot online non aggiornato in tempo (%s)",
+					   job.path.c_str());
+				response = json_error(
+					"impossibile verificare lo stato del PG sul MUD: riprova tra un attimo", 503);
+			}
+			else {
+				response = handle_internal(job.path, job.body);
+			}
 		}
 		catch(...) {
 			response = json_error("errore interno", 500);
