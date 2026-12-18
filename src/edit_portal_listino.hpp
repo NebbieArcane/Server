@@ -131,8 +131,7 @@ struct portal_pool_quote {
 	long mxp_frac = 0;
 };
 
-/** Chiavi portale: hit/mana/move/regen + resist_<tipo>|res_<tipo>|<tipo>.
- *  Spellfail sul PG non passa dal portale (resta su editpool nel MUD). */
+/** Chiavi portale: hit/mana/move/regen/spellfail + resist_<tipo>|res_<tipo>|<tipo>. */
 [[nodiscard]] bool portal_pool_parse_field_key(const char* key, EditPoolField& out) noexcept;
 /** Codice listino (hit, resist_drain, …) per un campo pool/resi. */
 [[nodiscard]] const char* portal_pool_listino_code(EditPoolField field) noexcept;

@@ -484,6 +484,7 @@ bool portal_pool_parse_field_key(const char* key, EditPoolField& out) noexcept {
 		{"hp_regen", EditPoolField::HpRegen},
 		{"mana_regen", EditPoolField::ManaRegen},
 		{"move_regen", EditPoolField::MoveRegen},
+		{"spellfail", EditPoolField::Spellfail},
 	};
 	for(const auto& m : kMap) {
 		if(std::strcmp(key, m.key) == 0) {

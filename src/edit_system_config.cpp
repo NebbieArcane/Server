@@ -4,6 +4,7 @@
  *ALARMUD*/
 #include "edit_system_config.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -129,9 +130,11 @@ void build_defaults() {
 	portal_type_reset_defaults();
 	currencies_reset_defaults();
 	g_entries.clear();
-	const char* pool_fields[] = {"hit", "mana", "move", "hit_regen", "mana_regen", "move_regen"};
-	const char* pool_labels[] = {"Hit points", "Mana", "Move", "Hit regen", "Mana regen", "Move regen"};
-	for(int i = 0; i < 6; ++i) {
+	const char* pool_fields[] = {"hit", "mana", "move", "hit_regen",
+								 "mana_regen", "move_regen", "spellfail"};
+	const char* pool_labels[] = {"Hit points", "Mana", "Move", "Hit regen",
+								 "Mana regen", "Move regen", "Spellfail"};
+	for(int i = 0; i < 7; ++i) {
 		Entry e;
 		e.id = std::string("pool.") + pool_fields[i];
 		e.kind = "pool";
@@ -476,6 +479,22 @@ void load_from_disk() {
 			const bool had_portal =
 				root.find("object_portal") != root.end() && root["object_portal"].is_object();
 			parse_entries_json(root);
+			/* Config salvate prima dell'arrivo di spellfail sul portale: aggiungi
+			 * pool.spellfail in RAM (target character, abilitato) se manca. */
+			const bool has_spellfail = std::any_of(
+				g_entries.begin(), g_entries.end(), [](const Entry& e) {
+					return e.kind == "pool" && e.pool_field == "spellfail";
+				});
+			if(!has_spellfail) {
+				Entry sf;
+				sf.id = "pool.spellfail";
+				sf.kind = "pool";
+				sf.pool_field = "spellfail";
+				sf.target = EditSystemTarget::Character;
+				sf.enabled = true;
+				sf.label = "Spellfail";
+				g_entries.push_back(std::move(sf));
+			}
 			g_loaded = true;
 			if(!had_portal) {
 				Json upgraded = root;

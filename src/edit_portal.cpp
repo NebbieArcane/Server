@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <charconv>
 #include <cctype>
 #include <cerrno>
 #include <cstdlib>
@@ -26,6 +27,7 @@
 #include <iomanip>
 #include <mutex>
 #include <sstream>
+#include <system_error>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -1885,8 +1887,26 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	return quote_from_pool(q);
 }
 
+/** Spellfail PG: colonne character_stats.edit_spellfail / overedit_spellfail
+ *  (fuori da char_edit_pool_data, come su char_data). */
+struct PortalSpellfailPool {
+	int edit = 0;
+	int over = 0;
+};
+
+[[nodiscard]] int portal_sql_int(const char* s) noexcept {
+	if(s == nullptr || *s == '\0') {
+		return 0;
+	}
+	int v = 0;
+	const char* end = s + std::strlen(s);
+	const auto [ptr, ec] = std::from_chars(s, end, v);
+	return (ec == std::errc{} && ptr != s) ? v : 0;
+}
+
 [[nodiscard]] sh_int pool_field_current(const char_edit_pool_data& pool,
-										EditPoolField field) noexcept {
+										EditPoolField field,
+										const PortalSpellfailPool& sf = {}) noexcept {
 	switch(field) {
 	case EditPoolField::Hp:
 		return pool.edit_hp;
@@ -1901,13 +1921,41 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	case EditPoolField::MoveRegen:
 		return pool.edit_move_regen;
 	case EditPoolField::Spellfail:
-		return 0; /* spellfail PG: character_stats.edit_spellfail, non gestito dal portale */
+		return static_cast<sh_int>(sf.edit);
 	}
 	return 0;
 }
 
+[[nodiscard]] sh_int pool_field_over(const char_edit_pool_data& pool,
+									 EditPoolField field,
+									 const PortalSpellfailPool& sf = {}) noexcept {
+	switch(field) {
+	case EditPoolField::Hp:
+		return pool.overedit_hp;
+	case EditPoolField::Mana:
+		return pool.overedit_mana;
+	case EditPoolField::Move:
+		return pool.overedit_move;
+	case EditPoolField::HpRegen:
+		return pool.overedit_hp_regen;
+	case EditPoolField::ManaRegen:
+		return pool.overedit_mana_regen;
+	case EditPoolField::MoveRegen:
+		return pool.overedit_move_regen;
+	case EditPoolField::Spellfail:
+		return static_cast<sh_int>(sf.over);
+	}
+	return 0;
+}
+
+/** Over pool dal portale: solo spellfail (over_cap listino, es. 50). */
+[[nodiscard]] bool portal_pool_over_supported(EditPoolField field) noexcept {
+	return field == EditPoolField::Spellfail;
+}
+
 [[nodiscard]] bool load_edit_pool_for_toon(unsigned long long toon_id,
-										   char_edit_pool_data& pool) {
+										   char_edit_pool_data& pool,
+										   PortalSpellfailPool* sf = nullptr) {
 	DB* db = Sql::getMysql();
 	if(!db || toon_id == 0) {
 		return false;
@@ -1920,6 +1968,7 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 			"SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, edit_mana_regen, "
 			"edit_move_regen, overedit_hp, overedit_mana, overedit_move, "
 			"overedit_hp_regen, overedit_mana_regen, overedit_move_regen, "
+			"edit_spellfail, overedit_spellfail, "
 			"edit_pool_migrated "
 			"FROM character_stats WHERE toon_id = " +
 			std::to_string(toon_id) + " LIMIT 1";
@@ -1949,7 +1998,11 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 			static_cast<sh_int>(row[10] ? std::atoi(row[10]) : 0);
 		pool.overedit_move_regen =
 			static_cast<sh_int>(row[11] ? std::atoi(row[11]) : 0);
-		pool.migrated = static_cast<ubyte>(row[12] ? std::atoi(row[12]) : 0);
+		if(sf != nullptr) {
+			sf->edit = portal_sql_int(row[12]);
+			sf->over = portal_sql_int(row[13]);
+		}
+		pool.migrated = static_cast<ubyte>(row[14] ? std::atoi(row[14]) : 0);
 		mysql_free_result(res);
 		return true;
 	}
@@ -1958,7 +2011,8 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	}
 }
 
-[[nodiscard]] Json pool_to_json(const char_edit_pool_data& pool) {
+[[nodiscard]] Json pool_to_json(const char_edit_pool_data& pool,
+								const PortalSpellfailPool& sf = {}) {
 	Json j;
 	j["hit"] = pool.edit_hp;
 	j["mana"] = pool.edit_mana;
@@ -1972,6 +2026,8 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	j["over_hit_regen"] = pool.overedit_hp_regen;
 	j["over_mana_regen"] = pool.overedit_mana_regen;
 	j["over_move_regen"] = pool.overedit_move_regen;
+	j["spellfail"] = sf.edit;
+	j["over_spellfail"] = sf.over;
 	j["migrated"] = pool.migrated ? 1 : 0;
 	Json caps = Json::object();
 	caps["hit"] = kEditPoolMaxHit;
@@ -1980,7 +2036,11 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	caps["hit_regen"] = kEditPoolMaxHitRegen;
 	caps["mana_regen"] = kEditPoolMaxManaRegen;
 	caps["move_regen"] = kEditPoolMaxMoveRegen;
+	caps["spellfail"] = edit_pool_field_cap(EditPoolField::Spellfail);
 	j["caps"] = caps;
+	Json over_caps = Json::object();
+	over_caps["spellfail"] = edit_listino_over_cap("spellfail");
+	j["over_caps"] = over_caps;
 	return j;
 }
 
@@ -2298,7 +2358,8 @@ struct ToonInventoryEditScan {
 	const int edited_pieces = scan.edited_pieces;
 
 	char_edit_pool_data pool_db {};
-	const bool has_pool_row = load_edit_pool_for_toon(toon_id, pool_db);
+	PortalSpellfailPool sf_db {};
+	const bool has_pool_row = load_edit_pool_for_toon(toon_id, pool_db, &sf_db);
 	const bool pool_on_character = has_pool_row && pool_db.migrated != 0;
 	const bool residual_on_objects = pool_data_has_values(pool_from_eq);
 	const char_edit_pool_data& pool_used =
@@ -2360,6 +2421,15 @@ struct ToonInventoryEditScan {
 								pool_used.edit_mana_regen));
 	fields.push_back(pool_field("move_regen", EditPoolField::MoveRegen,
 								pool_used.edit_move_regen));
+	/* Spellfail PG: sempre da character_stats (positivo = bonus), anche se il
+	 * pool hit/mana/move non e' ancora migrato. */
+	{
+		Json sf_field = pool_field("spellfail", EditPoolField::Spellfail, sf_db.edit);
+		sf_field["over"] = std::max(0, sf_db.over);
+		sf_field["over_cap"] = edit_listino_over_cap("spellfail");
+		sf_field["step"] = portal_pool_field_step(EditPoolField::Spellfail);
+		fields.push_back(std::move(sf_field));
+	}
 	pool["fields"] = fields;
 
 	Json main = Json::object();
@@ -2597,6 +2667,14 @@ struct ToonInventoryEditScan {
 						if(portal_pool_parse_field_key(field.c_str(), pf)) {
 							out["step"] = portal_pool_field_step(pf);
 							out["cap"] = edit_pool_field_cap(pf);
+							if(portal_pool_over_supported(pf)) {
+								const EditListinoEntry* le =
+									edit_listino_find(portal_pool_listino_code(pf));
+								out["over_cap"] = std::max(0, edit_listino_over_cap(
+																  portal_pool_listino_code(pf)));
+								out["over_step"] =
+									le != nullptr && le->over_step > 0 ? le->over_step : 1;
+							}
 							/* Step display: mono + artifact (class_mult sul quote reale). */
 							const portal_pool_quote step_quote =
 								portal_pool_quote_paid(pf, portal_pool_field_step(pf), 1);
@@ -2741,8 +2819,9 @@ struct ToonInventoryEditScan {
 				has_stats ? (static_cast<long long>(exp) - prince_reserve) : 0LL;
 
 			char_edit_pool_data pool {};
+			PortalSpellfailPool sf {};
 			if(has_stats) {
-				(void)load_edit_pool_for_toon(toon_id, pool);
+				(void)load_edit_pool_for_toon(toon_id, pool, &sf);
 			}
 
 			Json resistances = Json::array();
@@ -2826,7 +2905,7 @@ struct ToonInventoryEditScan {
 				d["available_mxp_frac"] = mxp_f;
 			}
 			d["prince_reserve_mxp"] = prince_reserve / 1000000L;
-			d["pool"] = pool_to_json(pool);
+			d["pool"] = pool_to_json(pool, sf);
 			d["resistances"] = resistances;
 			d["edit_resistances"] = edit_resistances;
 			d["char_affects"] = char_affects;
@@ -2890,15 +2969,24 @@ struct ToonInventoryEditScan {
 				}
 			} else {
 				char_edit_pool_data pool {};
-				if(!load_edit_pool_for_toon(toon_id, pool)) {
+				PortalSpellfailPool sf {};
+				if(!load_edit_pool_for_toon(toon_id, pool, &sf)) {
 					return json_error("character_stats non trovato", 404);
 				}
 				if(on_over) {
-					return json_error(
-						"over pool (hit/mana/…) non supportato dal portale", 400);
+					if(!portal_pool_over_supported(pool_field)) {
+						return json_error(
+							"over pool (hit/mana/…) non supportato dal portale", 400);
+					}
+					cap = edit_listino_over_cap(portal_pool_listino_code(pool_field));
+					if(cap <= 0) {
+						return json_error("questo campo pool non ha over listino", 400);
+					}
+					current = pool_field_over(pool, pool_field, sf);
+				} else {
+					current = pool_field_current(pool, pool_field, sf);
+					cap = edit_pool_field_cap(pool_field);
 				}
-				current = pool_field_current(pool, pool_field);
-				cap = edit_pool_field_cap(pool_field);
 			}
 
 			const int requested = req.find("new_value") != req.end()
@@ -3990,6 +4078,7 @@ struct ToonInventoryEditScan {
 			}
 
 			char_edit_pool_data pool {};
+			PortalSpellfailPool sf {};
 			int resist_edit = 0;
 			int resist_over = 0;
 			int current = 0;
@@ -4006,10 +4095,10 @@ struct ToonInventoryEditScan {
 					return fail_apply("questa resistenza non ha over listino", 400);
 				}
 			} else {
-				if(!load_edit_pool_for_toon(target_toon_id, pool)) {
+				if(!load_edit_pool_for_toon(target_toon_id, pool, &sf)) {
 					return fail_apply("character_stats non trovato", 404);
 				}
-				if(on_over) {
+				if(on_over && !portal_pool_over_supported(pool_field)) {
 					return fail_apply(
 						"over pool (hit/mana/…) non supportato dal portale", 400);
 				}
@@ -4029,8 +4118,16 @@ struct ToonInventoryEditScan {
 							409);
 					}
 				}
-				current = pool_field_current(pool, pool_field);
-				cap = edit_pool_field_cap(pool_field);
+				if(on_over) {
+					cap = edit_listino_over_cap(portal_pool_listino_code(pool_field));
+					if(cap <= 0) {
+						return fail_apply("questo campo pool non ha over listino", 400);
+					}
+					current = pool_field_over(pool, pool_field, sf);
+				} else {
+					current = pool_field_current(pool, pool_field, sf);
+					cap = edit_pool_field_cap(pool_field);
+				}
 			}
 
 			const int requested = req.find("new_value") != req.end()
@@ -4078,6 +4175,13 @@ struct ToonInventoryEditScan {
 				} else {
 					resist_edit = target;
 				}
+			} else if(pool_field == EditPoolField::Spellfail) {
+				const sh_int v = static_cast<sh_int>(std::clamp(target, 0, std::max(0, cap)));
+				if(on_over) {
+					sf.over = v;
+				} else {
+					sf.edit = v;
+				}
 			} else if(!portal_pool_set_absolute(&pool, pool_field, target)) {
 				return fail_apply("delta pool rifiutato (cap listino)", 400);
 			}
@@ -4120,6 +4224,8 @@ struct ToonInventoryEditScan {
 					<< ", overedit_hp_regen=" << pool.overedit_hp_regen
 					<< ", overedit_mana_regen=" << pool.overedit_mana_regen
 					<< ", overedit_move_regen=" << pool.overedit_move_regen
+					<< ", edit_spellfail=" << sf.edit
+					<< ", overedit_spellfail=" << sf.over
 					<< ", edit_pool_migrated=1 WHERE toon_id = " << target_toon_id;
 				std::string sql_err;
 				if(!portal_mysql_exec(db, upd.str(), sql_err, "portal:apply_pool")) {
@@ -4139,6 +4245,10 @@ struct ToonInventoryEditScan {
 			d["edit_hp_regen"] = pool.edit_hp_regen;
 			d["edit_mana_regen"] = pool.edit_mana_regen;
 			d["edit_move_regen"] = pool.edit_move_regen;
+			d["edit_spellfail"] = sf.edit;
+			d["overedit_spellfail"] = sf.over;
+			d["field"] = field;
+			d["on_over"] = on_over ? 1 : 0;
 			d["paid_xp"] = xp_cost;
 			d["paid_rune"] = rune_cost;
 			d["delta"] = delta;
