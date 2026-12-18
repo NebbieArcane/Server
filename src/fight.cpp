@@ -6903,6 +6903,7 @@ unsigned DamageTypeImmunityBit(int type) {
 	case SPELL_FIRESTORM:
 	case SPELL_INCENDIARY_CLOUD:
 	case SKILL_MIND_BURN:
+	case SPELL_GEYSER:
 	case TYPE_GENERIC_FIRE:
 		Our_Bit = IMM_FIRE;
 		break;
@@ -6926,7 +6927,6 @@ unsigned DamageTypeImmunityBit(int type) {
 
 	case SPELL_MAGIC_MISSILE:
 	case SPELL_PRISMATIC_SPRAY:
-	case SPELL_GAS_BREATH:
 	case SPELL_METEOR_SWARM:
 	case SPELL_DISINTEGRATE:
 	case SKILL_DISINTEGRATE:
@@ -6937,6 +6937,7 @@ unsigned DamageTypeImmunityBit(int type) {
 	case SPELL_SUNRAY:
 	case SPELL_COLOUR_SPRAY:
 	case SKILL_HOLY_WARCRY:
+	case SPELL_HOLY_WORD:
 	case SPELL_HEAL:
 	case SPELL_MINOR_HEAL:
 	case SPELL_CURE_LIGHT:
@@ -6952,10 +6953,12 @@ unsigned DamageTypeImmunityBit(int type) {
 		break;
 
 	case SPELL_EARTHQUAKE:
+	case SKILL_BELLOW:
 		Our_Bit = IMM_THUNDER;
 		break;
 
 	case SPELL_ENERGY_DRAIN:
+	case SPELL_UNHOLY_WORD:
 	case SPELL_HARM:
 	case SPELL_MINOR_HARM:
 	case SPELL_CAUSE_LIGHT:
@@ -6966,6 +6969,7 @@ unsigned DamageTypeImmunityBit(int type) {
 
 	case SPELL_ACID_BREATH:
 	case SPELL_ACID_BLAST:
+	case SPELL_GREEN_SLIME:
 	case TYPE_GENERIC_ACID:
 		Our_Bit = IMM_ACID;
 		break;
@@ -6988,6 +6992,7 @@ unsigned DamageTypeImmunityBit(int type) {
 	case TYPE_BLUDGEON:
 	case TYPE_HIT:
 	case SKILL_KICK:
+	case SKILL_BASH:
 	case TYPE_CRUSH:
 	case TYPE_BITE:
 	case TYPE_SMASH:
@@ -6997,6 +7002,7 @@ unsigned DamageTypeImmunityBit(int type) {
 		break;
 
 	case SPELL_POISON:
+	case SPELL_GAS_BREATH:
 		Our_Bit = IMM_POISON;
 		break;
 

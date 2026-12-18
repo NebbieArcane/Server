@@ -40,6 +40,7 @@
 #include "interpreter.hpp"
 #include "phase_boss.hpp"
 #include "magic.hpp"
+#include "multiclass.hpp"
 #include "magic2.hpp"
 #include "magicutils.hpp"
 #include "opinion.hpp"
@@ -1612,14 +1613,18 @@ void slip_in_climb(struct char_data* ch, int dir, int room) {
 	}
 
 	GET_POS(ch) = POSITION_SITTING;
-	if(i > GET_HIT(ch)) {
+	/* Caduta: danno Contundente, filtrato da resistenze/immunita'. Non uccide mai. */
+	i = PreProcDam(ch, TYPE_BLUDGEON, i, -1);
+	if(i <= 0) {
+		return;
+	}
+	if(i >= GET_HIT(ch)) {
 		GET_HIT(ch) = 1;
-		alter_hit(ch,0);
 	}
 	else {
 		GET_HIT(ch) -= i;
-		alter_hit(ch,0);
 	}
+	alter_hit(ch,0);
 }
 
 
@@ -4297,38 +4302,77 @@ ACTION_FUNC(do_find) {
 	}
 }
 
-ACTION_FUNC(do_bellow) {
-	struct char_data* vict,*tmp;
+/* Danno Tuono ad area di bellow a scaglioni di livello: i monoclasse hanno
+ * un bonus fisso piu' alto dei multiclasse (stessi dadi). */
+namespace {
 
-	if(!ch->skills) {
+struct BellowDamageTier {
+	int max_level;
+	int num_dice;
+	int die_size;
+	int mono_bonus;
+	int multi_bonus;
+};
+
+constexpr BellowDamageTier kBellowDamageTiers[] = {
+	{10, 1, 6,  4,  0},
+	{20, 2, 6,  8,  4},
+	{30, 3, 6, 15,  8},
+	{40, 4, 8, 20, 15},
+	{50, 5, 8, 30, 20},
+	{99, 6, 8, 40, 30},
+};
+
+int bellow_base_damage(int level, bool is_mono) {
+	for(const auto& tier : kBellowDamageTiers) {
+		if(level <= tier.max_level) {
+			return dice(tier.num_dice, tier.die_size) +
+				(is_mono ? tier.mono_bonus : tier.multi_bonus);
+		}
+	}
+	const auto& last = kBellowDamageTiers[5];
+	return dice(last.num_dice, last.die_size) +
+		(is_mono ? last.mono_bonus : last.multi_bonus);
+}
+
+} // namespace
+
+ACTION_FUNC(do_bellow) {
+	constexpr int kBellowManaCost = 15;
+
+	if(ch == nullptr || ch->skills == nullptr) {
 		return;
 	}
 
-	if(IS_PC(ch) || IS_SET(ch->specials.act,ACT_POLYSELF))
-		if(!HasClass(ch,CLASS_BARBARIAN) && !HasClass(ch,CLASS_WARRIOR)) {
-			send_to_char("What do you think you are, a warrior!\n\r",ch);
-			return;
-		}
+	const bool is_pc_like = IS_PC(ch) || IS_SET(ch->specials.act, ACT_POLYSELF);
+	if(is_pc_like && !HasClass(ch, CLASS_BARBARIAN) && !HasClass(ch, CLASS_WARRIOR)) {
+		send_to_char("Chi credi di essere, un guerriero o un barbaro?\n\r", ch);
+		return;
+	}
 
-	if(check_peaceful(ch,
-					  "Non in questo luogo di pace.\n\r")) {
+	if(check_peaceful(ch, "Non in questo luogo di pace.\n\r")) {
 		return;
 	}
 
 	if(check_soundproof(ch)) {
-		send_to_char("You cannot seem to break the barrier of silence here.\n\r",ch);
+		send_to_char("Non riesci a spezzare la barriera di silenzio in questo luogo.\n\r", ch);
 		return;
 	}
 
-	if(GET_MANA(ch) < 15)  {
-		send_to_char("You just cannot get enough energy together for a bellow.\n\r",ch);
+	if(GET_MANA(ch) < kBellowManaCost) {
+		send_to_char("Non hai abbastanza energia per lanciare un urlo.\n\r", ch);
+		return;
+	}
+
+	room_data* room = real_roomp(ch->in_room);
+	if(room == nullptr) {
 		return;
 	}
 
 	/* Blocco minimo (do_bellow): intoccabili saltati; se restano solo loro, niente tiro ne' mana. */
 	bool area_skipped = false;
 	bool any_target = false;
-	for(char_data* v = real_roomp(ch->in_room)->people; v != nullptr; v = v->next_in_room) {
+	for(char_data* v = room->people; v != nullptr; v = v->next_in_room) {
 		if(v == ch || in_group(ch, v)) {
 			continue;
 		}
@@ -4345,59 +4389,71 @@ ACTION_FUNC(do_bellow) {
 		return;
 	}
 
-	if(ch->skills && ch->skills[SKILL_BELLOW].learned &&
-			(number(1,101) < ch->skills[SKILL_BELLOW].learned)) {
-
-		GET_MANA(ch)-=15;
-		alter_mana(ch,0);
-		send_to_char("You let out a bellow that rattles your bones!\n\r",ch);
-		act("$n lets out a bellow that rattles your bones.",FALSE,ch,0,0,TO_ROOM);
-
-		for(vict=character_list; vict; vict= tmp) {
-			tmp=vict->next;
-			if(ch->in_room == vict->in_room && ch!=vict) {
-				if(!in_group(ch,vict) && !IS_IMMORTAL(vict) && !area_target_untouchable(ch, vict)) {
-					if(GetMaxLevel(vict)-3 <= GetMaxLevel(ch)) {
-						if(!saves_spell(vict, SAVING_PARA)) {
-							/* they did not save here */
-							if((GetMaxLevel(ch)+number(1,40)) > 70) {
-								act("You stunned $N!",TRUE,ch,0,vict,TO_CHAR);
-								act("$n stuns $N with a loud bellow!",FALSE,ch,0,vict,TO_ROOM);
-								phase_boss_try_set_pos(vict, POSITION_STUNNED);
-								AddFeared(vict,ch);
-							}
-							else {
-								act("You scared $N to death with your bellow!",TRUE,ch,0,vict,TO_CHAR);
-								act("$n scared $N with a loud bellow!",FALSE,ch,0,vict,TO_ROOM);
-								do_flee(vict,"",0);
-								AddFeared(vict,ch);
-							}
-
-						}
-						else {
-							/* they saved */
-							AddHated(vict,ch);
-							set_fighting(vict,ch);
-						}
-					}                                 /* ^ level was greater or equal to mob */
-
-					else {                                 /* V-- level was lower than mobs */
-						/* nothing happens */
-						AddHated(vict,ch);
-						set_fighting(vict,ch);
-					}
-
-				} /*  group/immo */
-			} /* inroom */
-		} /* end for */
-		area_skip_notice(ch, area_skipped);
-	}
-	else {                                           /* failed skill check */
-		send_to_char("You let out a squalk!\n\r",ch);
-		act("$n lets out a squalk of a bellow then blushes.",FALSE,ch,0,0,TO_ROOM);
+	const int learned = ch->skills[SKILL_BELLOW].learned;
+	if(learned <= 0 || number(1, 101) >= learned) {
+		send_to_char("Emetti solo un verso strozzato!\n\r", ch);
+		act("$n tenta di lanciare un urlo ma emette solo un verso strozzato, arrossendo.", false, ch, nullptr, nullptr, TO_ROOM);
 		LearnFromMistake(ch, SKILL_BELLOW, 0, 95);
+		WAIT_STATE(ch, PULSE_VIOLENCE * 3);
+		return;
 	}
-	WAIT_STATE(ch, PULSE_VIOLENCE*3);
+
+	GET_MANA(ch) -= kBellowManaCost;
+	alter_mana(ch, 0);
+	send_to_char("Lanci un urlo possente che fa tremare le ossa!\n\r", ch);
+	act("$n lancia un urlo possente che ti fa tremare le ossa.", false, ch, nullptr, nullptr, TO_ROOM);
+
+	int bellow_lv = is_pc_like ? std::max(GET_LEVEL(ch, BARBARIAN_LEVEL_IND),
+										  GET_LEVEL(ch, WARRIOR_LEVEL_IND)) : 0;
+	if(bellow_lv <= 0) {
+		bellow_lv = GetMaxLevel(ch);
+	}
+	const bool is_mono = is_pc_like ? (HowManyClasses(ch) == 1) : true;
+	const int caster_max_lv = GetMaxLevel(ch);
+
+	for(char_data* vict = room->people, *next = nullptr; vict != nullptr; vict = next) {
+		next = vict->next_in_room;
+		if(vict == ch || in_group(ch, vict) || IS_IMMORTAL(vict) || area_target_untouchable(ch, vict)) {
+			continue;
+		}
+
+		/* Un solo TS per bersaglio: dimezza il danno e decide stun/paura. */
+		const bool saved = saves_spell(vict, SAVING_PARA);
+		int dam = bellow_base_damage(bellow_lv, is_mono);
+		if(saved) {
+			dam /= 2;
+		}
+
+		const DamageResult res = damage(ch, vict, dam, SKILL_BELLOW, 5);
+		if(res == SubjectDead) {
+			break;
+		}
+		if(res == VictimDead || vict->in_room != ch->in_room || GET_POS(vict) <= POSITION_DEAD) {
+			continue;
+		}
+
+		if(GetMaxLevel(vict) - 3 <= caster_max_lv && !saved) {
+			if(caster_max_lv + number(1, 40) > 70) {
+				act("Hai stordito $N con il tuo urlo!", true, ch, nullptr, vict, TO_CHAR);
+				act("$n stordisce $N con un urlo assordante!", false, ch, nullptr, vict, TO_ROOM);
+				phase_boss_try_set_pos(vict, POSITION_STUNNED);
+				AddFeared(vict, ch);
+			}
+			else {
+				act("Hai terrorizzato $N con il tuo urlo!", true, ch, nullptr, vict, TO_CHAR);
+				act("$n terrorizza $N con un urlo assordante!", false, ch, nullptr, vict, TO_ROOM);
+				do_flee(vict, "", 0);
+				AddFeared(vict, ch);
+			}
+		}
+		else {
+			AddHated(vict, ch);
+			set_fighting(vict, ch);
+		}
+	}
+
+	area_skip_notice(ch, area_skipped);
+	WAIT_STATE(ch, PULSE_VIOLENCE * 3);
 }
 
 /* ranger skill */

@@ -769,5 +769,20 @@ $c0004La tua luce non ha effetto su $N$c0004.~
 $c0004Ignori la luce emessa da $n$c0004.~
 $c0004$N$c0004 ignora la luce emessa da $n$c0004.~
 
+M
+ 214
+$c0011Il tuo urlo assordante travolge $N$c0011, uccidendol$B sul colpo!~
+$c0011L'urlo assordante di $n$c0011 ti travolge... non reggi l'urto e muori!~
+$c0011L'urlo assordante di $n$c0011 abbatte $N$c0011 senza lasciar$D scampo!~
+$c0011Il tuo urlo rimbomba nella stanza, ma $N$c0011 non batte ciglio.~
+$c0011$n$c0011 lancia un urlo verso di te, ma resisti all'onda d'urto.~
+$c0011$n$c0011 lancia un urlo fragoroso, ma $N$c0011 resiste all'onda d'urto.~
+$c0011L'onda d'urto del tuo urlo investe $N$c0011 facendol$B barcollare!~
+$c0011L'onda d'urto dell'urlo di $n$c0011 ti travolge facendoti tremare le ossa!~
+$c0011L'onda d'urto dell'urlo di $n$c0011 investe $N$c0011 facendol$B barcollare!~
+$c0004Il tuo urlo si infrange inutilmente contro il potere di $N$c0004.~
+$c0004$n$c0004 urla furiosamente contro di te, ma ti fa solo sorridere.~
+$c0004$n$c0004 lancia un urlo furioso contro $N$c0004, senza ottenere alcun effetto.~
+
 $~
 
