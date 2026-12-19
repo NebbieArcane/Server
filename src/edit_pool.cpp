@@ -14,6 +14,7 @@
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -46,6 +47,49 @@
 namespace Alarmud {
 
 namespace {
+
+/**
+ * Allinea le copie per-PG degli affect (character_inventory_affect e
+ * character_inventory_overflow_affect) alle righe appena riscritte in
+ * object_instance_affect per instance_id. Il login legge gli affect da
+ * character_inventory_affect (db.cpp), non da object_instance_affect: senza
+ * questo allineamento uno strip/migrate resta solo sull'istanza.
+ * Va chiamata dentro la stessa transazione ODB: un'eccezione fa rollback.
+ */
+void sync_inventory_affects_for_instance(DB* db, unsigned long long instance_id,
+										 const struct obj_affected_type* affs) {
+	struct CopyTable {
+		std::string_view item_table;
+		std::string_view affect_table;
+		std::string_view key_column;
+	};
+	static constexpr CopyTable kCopies[] = {
+		{"character_inventory", "character_inventory_affect", "inventory_id"},
+		{"character_inventory_overflow", "character_inventory_overflow_affect",
+		 "overflow_id"},
+	};
+	const std::string iid = std::to_string(instance_id);
+	for(const CopyTable& ct : kCopies) {
+		std::ostringstream del;
+		del << "DELETE a FROM " << ct.affect_table << " a INNER JOIN " << ct.item_table
+			<< " i ON i.id = a." << ct.key_column << " WHERE i.instance_id = " << iid
+			<< " AND i.deleted = 0";
+		db->execute(del.str().c_str());
+		for(int slot = 0; slot < MAX_OBJ_AFFECT; ++slot) {
+			const int loc = affs[slot].location;
+			const int mod = affs[slot].modifier;
+			if(loc == APPLY_NONE || loc == APPLY_SKIP || mod == 0) {
+				continue; /* stessa convenzione di edit_portal (persist_inv) */
+			}
+			std::ostringstream ins;
+			ins << "INSERT INTO " << ct.affect_table << " (" << ct.key_column
+				<< ", affect_slot, location, modifier) SELECT i.id, " << slot << ", " << loc
+				<< ", " << mod << " FROM " << ct.item_table << " i WHERE i.instance_id = "
+				<< iid << " AND i.deleted = 0";
+			db->execute(ins.str().c_str());
+		}
+	}
+}
 
 struct PoolTotals {
 	int hit{};
@@ -1638,6 +1682,7 @@ void edit_pool_boot_migrate() {
 						++stripped;
 					}
 				}
+				sync_inventory_affects_for_instance(db, row.id, affs);
 			}
 
 			if(!already) {
@@ -2159,6 +2204,7 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 				af.modifier = a.modifier;
 				db->persist(af);
 			}
+			sync_inventory_affects_for_instance(db, plan.id, plan.affs.data());
 			const ResistStripOwner& ow = owners[plan.owner_id];
 			std::ostringstream detail;
 			detail << "owner=" << plan.owner << " base=" << plan.base
@@ -2320,6 +2366,7 @@ void edit_pool_heal_proto_pool_affects() {
 						   << affs[slot].modifier;
 				}
 			}
+			sync_inventory_affects_for_instance(db, iid, affs);
 			object_instance_append_event_tx(db, iid, "edit_pool_proto_restore",
 											"proto pool restored", detail.str().c_str(),
 											"edit_pool_heal", nullptr);
