@@ -9608,6 +9608,7 @@ void free_char(struct char_data* ch) {
 	mudlog(LOG_CHECK, "Freeing char %s (ADDR: %p, magic %d)", GET_NAME_DESC(ch),
 		   ch, ch->nMagicNumber);
 
+	purge_char_from_combat(ch);
 	oedit_snapshot_clear(ch); /* snapshot oedit indicizzato per puntatore */
 	/* Mob di un reset: il suo posto torna libero per il prossimo reset. */
 	zone_slots::release(*ch);

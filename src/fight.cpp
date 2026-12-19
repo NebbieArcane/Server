@@ -1402,6 +1402,12 @@ int check_peaceful(struct char_data* ch, const char* msg) {
 /* start one char fighting another */
 
 void set_fighting(struct char_data* ch, struct char_data* vict) {
+	if(!char_is_valid(ch) || !char_is_valid(vict) ||
+			ch->in_room == NOWHERE || vict->in_room == NOWHERE) {
+		mudlog(LOG_SYSERR, "set_fighting: invalid or unplaced char/victim");
+		return;
+	}
+
 	/* Blocco minimo: mai un combattimento con un mob ACT_IMMORTAL, in nessuna direzione (vale per ogni chiamante). */
 	if(fight_forbidden(ch, vict)) {
 		return;
@@ -1410,6 +1416,16 @@ void set_fighting(struct char_data* ch, struct char_data* vict) {
 	if(ch->specials.fighting) {
 		mudlog(LOG_SYSERR, "Fighting character set to fighting another.");
 		return;
+	}
+
+	for(const struct char_data* node = combat_list; node != nullptr; node = node->next_fighting) {
+		if(node == ch) {
+			mudlog(LOG_SYSERR, "set_fighting: %s already in combat_list", GET_NAME(ch));
+			return;
+		}
+		if(!char_is_valid(node)) {
+			break;
+		}
 	}
 
 	if(vict->attackers <= 5) {
@@ -3647,6 +3663,15 @@ void dam_message(int dam, char_data* ch, char_data* victim,
 }
 
 int DamCheckDeny(struct char_data* ch, struct char_data* victim, int type) {
+	if(!char_is_valid(victim)) {
+		mudlog(LOG_SYSERR, "DamCheckDeny: invalid victim (type %d)", type);
+		return TRUE;
+	}
+	if(!char_is_valid(ch)) {
+		mudlog(LOG_SYSERR, "DamCheckDeny: invalid attacker against %s (type %d)",
+			   GET_NAME(victim), type);
+		return TRUE;
+	}
 	if(GET_POS(victim) == POSITION_DEAD) {
 		mudlog(LOG_SYSERR, "GET_POS(%s) == POSITION_DEAD in DamCheckDeny fight.cpp", GET_NAME(victim));
 		return TRUE;
@@ -5974,6 +5999,12 @@ DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 	/*  if the victim survives, lets hit him with a weapon spell */
 	if(dead == AllLiving) {
 		WeaponSpell(ch, v, 0, w_type);
+		if(!char_is_valid(ch) || GET_POS(ch) == POSITION_DEAD) {
+			return SubjectDead;
+		}
+		if(!char_is_valid(v) || GET_POS(v) == POSITION_DEAD) {
+			return VictimDead;
+		}
 	}
 
 	return dead;
@@ -6395,16 +6426,33 @@ void perform_violence(unsigned long currentPulse) {
 		struct room_data* rp;
 		struct char_data* vict;
 
-		combat_next_dude = ch->next_fighting;
-
 		if(ch->nMagicNumber != CHAR_VALID_MAGIC) {
 			mudlog(LOG_SYSERR,
-				   "perform_violence: stale combat_list entry (magic %d)",
+				   "perform_violence: stale combat_list entry (magic %d), truncating combat_list",
 				   ch->nMagicNumber);
-			/* Cannot safely write into a freed char; just skip. Caller must
-			 * purge_char_from_combat before extract. */
-			continue;
+			/* Cannot safely read ch->next_fighting or write into a freed char;
+			 * unlink ch and any untrustworthy tail behind it. */
+			if(combat_list == ch) {
+				combat_list = nullptr;
+			}
+			else {
+				struct char_data* prev = combat_list;
+				while(prev != nullptr && prev->next_fighting != ch) {
+					if(prev->nMagicNumber != CHAR_VALID_MAGIC) {
+						prev = nullptr;
+						break;
+					}
+					prev = prev->next_fighting;
+				}
+				if(prev != nullptr) {
+					prev->next_fighting = nullptr;
+				}
+			}
+			combat_next_dude = nullptr;
+			break;
 		}
+
+		combat_next_dude = ch->next_fighting;
 
 		rp = real_roomp(ch->in_room);
 
@@ -7486,6 +7534,12 @@ void WeaponSpell(struct char_data* c, struct char_data* v,
 				 struct obj_data* obj, int type) {
 	int j, num;
 
+	if(!char_is_valid(c) || !char_is_valid(v) ||
+			c->in_room == NOWHERE || v->in_room == NOWHERE ||
+			GET_POS(c) == POSITION_DEAD || GET_POS(v) == POSITION_DEAD) {
+		return;
+	}
+
 	if((c->in_room == v->in_room && GET_POS(v) != POSITION_DEAD) ||
 			(GET_POS(v) != POSITION_DEAD && type == TYPE_RANGE_WEAPON)) {
 		if(GET_LEVEL(c, BestMagicClass(c)) > 6) {        /* GAIA 2000 bug fix */
@@ -7501,6 +7555,15 @@ void WeaponSpell(struct char_data* c, struct char_data* v,
 				}
 
 				for(j = 0; j < MAX_OBJ_AFFECT; j++) {
+					if(!char_is_valid(c) || !char_is_valid(v) ||
+							c->in_room == NOWHERE || v->in_room == NOWHERE ||
+							GET_POS(c) == POSITION_DEAD || GET_POS(v) == POSITION_DEAD) {
+						return;
+					}
+					if(type != TYPE_RANGE_WEAPON &&
+							(c->in_room != v->in_room || c->equipment[WIELD] != weapon)) {
+						return;
+					}
 					if(weapon->affected[j].location == APPLY_WEAPON_SPELL) {
 						int iLevel;
 						num = weapon->affected[j].modifier;
@@ -8047,6 +8110,10 @@ int range_hit(struct char_data* ch, struct char_data* targ, int rng, struct
 		else {
 			if(ch->in_room != targ->in_room) {
 				WeaponSpell(ch, targ, missile, TYPE_RANGE_WEAPON);
+				if(!char_is_valid(ch) || !char_is_valid(targ) ||
+						GET_POS(targ) == POSITION_DEAD || GET_HIT(targ) < 1) {
+					return 1;
+				}
 			}
 		}
 
