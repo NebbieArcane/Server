@@ -85,6 +85,8 @@ extern bool enum_validate(const <TMPL_VAR KEY ESCAPE="LOWERCASE"> value);
 extern std::ostream & operator<<(std::ostream &out,const <TMPL_VAR KEY ESCAPE="LOWERCASE"> value);
 </TMPL_LOOP>
 } // namespace G
+/** Tabelle etichette en/it (sezione "labels" di enums.json) come oggetto JSON: {"nome":{"kind","en":[...],"it":[...]},...}. */
+extern std::string label_tables_json();
 template<typename T>
 std::string t(T e) {
     return G::translate(e);

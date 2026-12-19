@@ -1423,7 +1423,7 @@ ACTION_FUNC(do_bash) {
 		}
 	}
 
-	/* PhaseBoss: niente early-return — sotto forziamo il miss (rimbalzo + lag al PG). */
+	/* PhaseBoss: niente early-return - sotto forziamo il miss (rimbalzo + lag al PG). */
 
 	if(MOUNTED(victim)) {
 		send_to_char("Non puoi colpire la cavalcatura di qualcun altro!\n\r", ch);
@@ -1498,7 +1498,7 @@ ACTION_FUNC(do_bash) {
 	 */
 	bash_ok = !(percent > MIN(100, ch->skills[ SKILL_BASH ].learned));
 #endif
-	/* PhaseBoss: la carica rimbalza sempre — stesso lag/seduta del miss. */
+	/* PhaseBoss: la carica rimbalza sempre - stesso lag/seduta del miss. */
 	const bool bash_phase_boss = phase_boss_resists_crowd_control(victim);
 	if(bash_phase_boss) {
 		bash_ok = false;
@@ -2703,6 +2703,18 @@ ACTION_FUNC(do_berserk) {
 	//WAIT_STATE(ch, PULSE_VIOLENCE*3);
 }
 
+namespace {
+/** True se vict e' ancora nella lista dei personaggi (non estratto e non liberato). */
+[[nodiscard]] bool throw_target_still_listed(const struct char_data* vict) {
+	for(const struct char_data* k = character_list; k != nullptr; k = k->next) {
+		if(k == vict) {
+			return true;
+		}
+	}
+	return false;
+}
+} // namespace
+
 void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 				  struct char_data* ch) {
 	int w = o->obj_flags.weight, sz, max_range, range, there;
@@ -2755,7 +2767,12 @@ void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 			if(spud == targ) {
 				there = 1;
 				if(range_hit(ch, targ, range, o, dir, max_range)) {
-					if(targ && GET_POS(targ) > POSITION_DEAD) {
+					/* Il colpo puo' aver ucciso ed estratto il bersaglio: targ non si
+					 * legge piu' e l'oggetto atterra comunque nella stanza del colpo. */
+					if(!throw_target_still_listed(targ)) {
+						obj_to_room(o, rm);
+					}
+					else if(GET_POS(targ) > POSITION_DEAD) {
 						if(o->obj_flags.type_flag == ITEM_MISSILE &&
 								number(1, 100) < o->obj_flags.value[ 0 ]) {
 							act("$p finisce in pezzi.", TRUE, targ, o, 0, TO_ROOM);
@@ -2771,6 +2788,9 @@ void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 						else {
 							obj_to_room(o, rm);
 						}
+					}
+					else {
+						obj_to_room(o, rm);
 					}
 					mudlog(LOG_CHECK, "Throw weapon has hit!");
 					return;
@@ -2969,7 +2989,7 @@ ACTION_FUNC(do_weapon_load) {
 		send_to_char("Devi impugnare un'arma per lanciare proiettili.\n\r", ch);
 		return;
 	}
-    if((GET_STR(ch) + GET_ADD(ch) / 3) < fw->obj_flags.value[ 0 ] && !IS_NPC(ch) ) // Montero 10-Sep-2018 act.off.cpp: se è un mob non considero la forza per il load missile
+    if((GET_STR(ch) + GET_ADD(ch) / 3) < fw->obj_flags.value[ 0 ] && !IS_NPC(ch) ) // Montero 10-Sep-2018 act.off.cpp: se e' un mob non considero la forza per il load missile
     {
 		mudlog(LOG_CHECK, "(%s) can't load (%s) because it requires (%d) strength "
 			   "to wield",

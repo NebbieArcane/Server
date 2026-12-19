@@ -1,5 +1,5 @@
 /* GENERATED FILE DO NOT TOUCH
- * Generated from /Users/corrado/Github/Server/shutils/enums.json by code_generator.php */
+ * Generated from /app/shutils/enums.json by code_generator.php */
 /*ALARMUD* (Do not remove *ALARMUD*, used to automagically manage these lines
  *ALARMUD* AlarMUD 2.0
  *ALARMUD* See COPYING for licence information
@@ -59,6 +59,7 @@ Bitvector for 'affected_by'*/
 	constexpr unsigned long AFF2_AFK                                     =64;
 	constexpr unsigned long AFF2_PKILLER                                 =128;
 	constexpr unsigned long AFF2_DANGER_SENSE                            =256; /*Montero 16-Sep-18*/
+	constexpr unsigned long AFF2_QUEST                                   =512; /*PG in missione (etichetta QUEST in affected_bits2)*/
 // Flag type: E_CLASSES -- start
 	constexpr unsigned long CLASS_MAGIC_USER                             =1;
 	constexpr unsigned long CLASS_CLERIC                                 =2;
@@ -116,6 +117,9 @@ Bitvector for 'affected_by'*/
 	constexpr unsigned long IMM_PLUS2                                    =32768;
 	constexpr unsigned long IMM_PLUS3                                    =65536;
 	constexpr unsigned long IMM_PLUS4                                    =131072;
+	constexpr unsigned long IMM_RADIANT                                  =262144; /*sacred/light damage (D&D radiant)*/
+	constexpr unsigned long IMM_PSYCHIC                                  =524288; /*mental/psionic damage*/
+	constexpr unsigned long IMM_THUNDER                                  =1048576; /*sonic/shockwave damage*/
 // Flag type: E_ITEM2_FLAG -- start
 /*
 Bitvector for 'extra_flags2'*/
@@ -340,6 +344,12 @@ user flags*/
 	constexpr unsigned long PWP_MODE                                     =16384; /*show the exact amount of damage for each attack*/
 	constexpr unsigned long ACHIE_MODE                                   =32768; /*show the amount of each increased achievement*/
 	constexpr unsigned long WARNINGS_MODE_OFF                            =65536; /*show the amount of each increased achievement*/
+	constexpr unsigned long COMBAT_COMPACT                               =131072; /*LEGACY combattimento compatto: convertito in combat_view al caricamento*/
+	constexpr unsigned long COMBAT_NO_WEAPON_SPELL                       =262144; /*LEGACY nasconde inc. arma: convertito in combat_view al caricamento*/
+	constexpr unsigned long COMBAT_NO_MISS                               =524288; /*LEGACY nasconde mancati: convertito in combat_view al caricamento*/
+	constexpr unsigned long ACCEPT_DISPEL                                =1048576; /*allows other players to dispel magic on you below the PK threshold*/
+	constexpr unsigned long SHOW_ATTR_NEW                                =2097152; /*prince: attribute shows numeric bonuses/resistances (immortals always)*/
+	constexpr unsigned long SHOW_LABELS_IT                               =4194304; /*display labels (resistances, item types, edits) in Italian; default English*/
 
 //Template for enum to unsigned byte
 
@@ -428,11 +438,12 @@ modifiers to char's abilities*/
 	APPLY_T_MANA                                 =64,
 	APPLY_SPELLPOWER                             =65,
 	APPLY_HITNSP                                 =66,
-	APPLY_SKIP                                   =67 /*Non viene toccato il bitvector*/
+	APPLY_SKIP                                   =67, /*Non viene toccato il bitvector*/
+	APPLY_RESISTANCE                             =68 /*Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)*/
 };
-#define E_APPLY_COUNT 68
+#define E_APPLY_COUNT 69
 #define E_APPLY_MIN 0
-#define E_APPLY_MAX 67
+#define E_APPLY_MAX 68
 #define E_APPLY_KEY "e_apply"
 
 #define E_APPLY_ACCEPT_ZERO true
@@ -1761,6 +1772,8 @@ extern std::string translate(const e_wear e);
 extern bool enum_validate(const e_wear value);
 extern std::ostream & operator<<(std::ostream &out,const e_wear value);
 } // namespace G
+/** Tabelle etichette en/it (sezione "labels" di enums.json) come oggetto JSON: {"nome":{"kind","en":[...],"it":[...]},...}. */
+extern std::string label_tables_json();
 template<typename T>
 std::string t(T e) {
     return G::translate(e);

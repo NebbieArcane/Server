@@ -34,6 +34,7 @@
 #include "clan_symbol.hpp"
 #include "comm.hpp"
 #include "db.hpp"
+#include "editor_term.hpp"
 #include "events.hpp"
 #include "fight.hpp"
 #include "interpreter.hpp"
@@ -459,6 +460,11 @@ void affect_modify(struct char_data* ch,byte loc, long mod, long bitv,bool add) 
 		return;
 	}
 	if(loc >= E_APPLY_COUNT) {
+		return;
+	}
+	/* APPLY_RESISTANCE: bitvector = elemento IMM_*, non bit AFF_*.
+	 * Lo legge solo SyncImmunities (affect_total). */
+	if(loc == APPLY_RESISTANCE) {
 		return;
 	}
 
@@ -925,6 +931,8 @@ void affect_total(struct char_data* ch) {
 		if(HasClass(ch, CLASS_MONK)) {
 			GET_AC(ch) -= MIN(150, (GET_LEVEL(ch, MONK_LEVEL_IND)*5));
 		}
+		/* Base 101; gli apply eq/spell vengono rimesi sotto. */
+		ch->specials.spellfail = 101;
 	}
 
 	for(i=0; i<MAX_WEAR; i++) {
@@ -946,6 +954,13 @@ void affect_total(struct char_data* ch) {
 	/* PC: rebuild immune/M_immune/susc from innate + eq + affects so that
 	 * REMOVE_BIT on one source cannot wipe overlapping innate/other sources. */
 	SyncImmunities(ch);
+
+	if(IS_PC(ch)) {
+		/* Bonus editpool: valori positivi riducono lo spellfail (segno negativo).
+		 * L'overedit spellfail da' bonus reale. */
+		ch->specials.spellfail -= ch->edit_spellfail;
+		ch->specials.spellfail -= ch->overedit_spellfail;
+	}
 
 	if(!HasClass(ch, CLASS_MONK)) {
 		GET_AC(ch) += dex_app[(int)GET_DEX(ch) ].defensive;
@@ -1171,6 +1186,10 @@ void affect_join(struct char_data* ch, struct affected_type* af,
 void char_from_room(struct char_data* ch) {
 	struct char_data* i;
 	struct room_data* rp;
+
+	/* righe compatte del combattimento ancora in sospeso: escono finche'
+	 * ch e' ancora nella stanza */
+	compact_combat_forget(ch);
 
 	if(ch->in_room == NOWHERE) {
 		mudlog(LOG_SYSERR, "%s is in room NOWHERE (handler.c, char_from_room)",
@@ -1926,7 +1945,7 @@ namespace {
 	return obj_index[object->item_number].iVNum;
 }
 
-/* name NULL o rnum oltre top: sospetto UAF / oggetto già freeato.
+/* name NULL o rnum oltre top: sospetto UAF / oggetto gia' freeato.
  * item_number < 0 resta valido (obj unici / non in index). */
 [[nodiscard]] bool obj_looks_alive(const struct obj_data* object) {
 	if(object == nullptr) {
@@ -2239,6 +2258,72 @@ void object_list_new_owner(struct obj_data* list, struct char_data* ch) {
 }
 
 
+namespace {
+int g_extract_obj_quiet_depth = 0;
+
+/** Oggetto legato a un PG: proprietario, istanza DB, quest, edit, gemmato o personale
+ *  (il simbolo del clan ha il suo percorso). */
+[[nodiscard]] bool extract_obj_is_pc_linked(const struct obj_data* obj) {
+	if(clan_symbol_is_obj(obj)) {
+		return false;
+	}
+	return obj->personal_owner[0] != '\0' || obj->db_instance_id != 0 ||
+		   IS_OBJ_STAT2(obj, ITEM2_QUEST) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL) ||
+		   IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_INSERT);
+}
+
+/** Una riga di log per ogni oggetto legato a un PG nell'albero estratto. */
+void extract_obj_log_linked(const struct obj_data* obj, const std::string& where) {
+	if(obj == nullptr) {
+		return;
+	}
+	if(extract_obj_is_pc_linked(obj)) {
+		const int vnum = (obj->item_number >= 0 && obj->item_number <= top_of_objt)
+							 ? obj_index[obj->item_number].iVNum
+							 : -1;
+		mudlog(LOG_CHECK, "extract_obj: PC-linked %s (vnum %d, owner '%s', instance_id %llu) %s",
+			   obj->short_description != nullptr ? obj->short_description : "?", vnum,
+			   obj->personal_owner, static_cast<unsigned long long>(obj->db_instance_id),
+			   where.c_str());
+	}
+	for(const struct obj_data* inner = obj->contains; inner != nullptr; inner = inner->next_content) {
+		extract_obj_log_linked(inner, where);
+	}
+}
+
+/** Segnala l'estrazione di un oggetto legato a un PG che sta in una stanza o addosso a
+ *  un PG. Dentro un contenitore, o gia' staccato dal chiamante (MakeScrap, disintegrate,
+ *  junk), non c'e' niente da dire: quei percorsi hanno la loro traccia. */
+void extract_obj_audit(const struct obj_data* obj) {
+	if(g_extract_obj_quiet_depth > 0 ||
+	   (obj->contains == nullptr && !extract_obj_is_pc_linked(obj))) {
+		return;
+	}
+	std::string where;
+	if(obj->in_room != NOWHERE) {
+		where = "lying in room " + std::to_string(obj->in_room);
+	}
+	else if(obj->carried_by != nullptr && IS_PC(obj->carried_by)) {
+		where = std::string("carried by ") + GET_NAME(obj->carried_by);
+	}
+	else if(obj->equipped_by != nullptr && IS_PC(obj->equipped_by)) {
+		where = std::string("equipped by ") + GET_NAME(obj->equipped_by);
+	}
+	else {
+		return;
+	}
+	extract_obj_log_linked(obj, where);
+}
+} // namespace
+
+ExtractObjQuietScope::ExtractObjQuietScope() {
+	++g_extract_obj_quiet_depth;
+}
+
+ExtractObjQuietScope::~ExtractObjQuietScope() {
+	--g_extract_obj_quiet_depth;
+}
+
 /* Extract an object from the world */
 void extract_obj(struct obj_data* obj) {
 	struct obj_data* temp1, *temp2;
@@ -2248,6 +2333,9 @@ void extract_obj(struct obj_data* obj) {
 		mudlog(LOG_SYSERR, "obj == NULL in extract_obj (handler.c)");
 		return;
 	}
+	extract_obj_audit(obj);
+	/* oedit, forgia, string obj, write su obj: chiusi prima del free. */
+	EditorReleaseObj(obj);
 	if(obj->in_room != NOWHERE) {
 		obj_from_room(obj);
 	}
@@ -2434,6 +2522,8 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 			   "(handler.c)");
 		return;
 	}
+	/* visualizzazione compatta: nessuna voce deve puntare a ch dopo l'extract */
+	compact_combat_forget(ch);
 
 
 	mudlog(LOG_CHECK, "Extracting char %s (ADDR: %p, magic %d) room %d",
@@ -2449,6 +2539,8 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 		/* Mob incastonatore/broker: niente puntatori pendenti nelle mappe. */
 		edit_broker_on_mob_extract(ch);
 	}
+	/* medit, string char e simili su ch: chiusi prima che ch venga liberato. */
+	EditorReleaseChar(ch);
 
 	if(!IS_NPC(ch) && !ch->desc) {
 		for(t_desc = descriptor_list; t_desc; t_desc = t_desc->next)
@@ -3269,7 +3361,7 @@ int generic_find(const char* arg, int bitvector, struct char_data* ch,struct cha
 
 	if(IS_SET(bitvector, FIND_OBJ_EQUIP)) {
 		for(found = FALSE, i = 0; i < MAX_WEAR && !found; i++) {
-			if(ch->equipment[i] && str_cmp(name, ch->equipment[i]->name) == 0) {
+			if(ch->equipment[i] && isname(name, ch->equipment[i]->name)) {
 				*tar_obj = ch->equipment[i];
 				found = TRUE;
 			}

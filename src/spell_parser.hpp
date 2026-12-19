@@ -21,10 +21,19 @@
 namespace Alarmud {
 
 extern const char* spells[];
+extern const char* spells_ita[];
 extern struct spell_info_type spell_info[MAX_SPL_LIST];
 /** Nome leggibile di uno spell (numero 1-based) per identify/stat: gli spell solo-oggetto
  * restano "!...!" in spells[] (non lanciabili ne' praccabili) ma qui hanno un nome vero. */
 [[nodiscard]] std::string spell_display_name(int spell_num);
+[[nodiscard]] std::string spell_display_name(int spell_num, bool italian);
+/** Indice 0-based in spells[]/spells_ita[] (terminatore "\\n"). */
+[[nodiscard]] const char* spell_list_name(int zero_based_index, bool italian);
+/** Lista prac/maestro: EN solo nome; IT "calcio (kick)" se diverso dall'EN. */
+[[nodiscard]] std::string spell_practice_label(int zero_based_index, bool italian);
+/** Cerca nome spell/skill in EN poi IT (come old_search_block; ritorno 1-based). */
+[[nodiscard]] int search_spell_name(const char* argument, int begin, int length,
+									int mode);
 
 /* spell_parser.cpp */
 bool ImpSaveSpell(struct char_data* ch, sh_int save_type, int mod);

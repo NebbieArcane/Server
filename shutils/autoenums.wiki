@@ -71,6 +71,7 @@
 ** APPLY_SPELLPOWER                             =65
 ** APPLY_HITNSP                                 =66
 ** APPLY_SKIP                                   =67Non viene toccato il bitvector
+** APPLY_RESISTANCE                             =68Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)
 == Enumerations ==
 
 === enum e_class_index ===

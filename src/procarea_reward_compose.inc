@@ -297,7 +297,7 @@ static constexpr ProcComposeNoun kComposeEyes[] = {
 	{"visore", "visore", ProcComposeGN::MS, false, false, kMatMetal | kMatStone},
 };
 
-/* Scudi premio (vnum 65100+, ITEM_ARMOR con wear flag ITEM_WEAR_SHIELD scritti nel
+/* Scudi premio (vnum 65100-65105 e 65326-65329, ITEM_ARMOR con wear flag ITEM_WEAR_SHIELD scritti nel
  * file oggetto al boot: il restring non li tocca). Base keyword sempre "scudo",
  * anche se i nomi fissi di fascia 0/4/6 iniziano con disco/buckler/pavese. */
 static constexpr ProcComposeNoun kComposeShield[] = {
@@ -612,7 +612,7 @@ static constexpr ProcComposeMaterial kComposeMatHigh[] = { /* fasce 6-8 */
 static constexpr ProcComposeMaterial kComposeMatLegend[] = { /* fascia 9 */
 	{{{"eterno", "eterna", "eterni", "eterne"}}, "eterno", true, kMatAny, 2},
 	{{{"stellato", "stellata", "stellati", "stellate"}}, "stellato", true, kMatAny, 2},
-	{{{"leggendario", "leggendaria", "leggendarii", "leggendarie"}}, "leggendario", true, kMatAny, 2},
+	{{{"leggendario", "leggendaria", "leggendari", "leggendarie"}}, "leggendario", true, kMatAny, 2},
 	{{{"antichissimo", "antichissima", "antichissimi", "antichissime"}}, "antichissimo", true, kMatAny, 2},
 	{{{"ammantato d'ombra", "ammantata d'ombra", "ammantati d'ombra", "ammantate d'ombra"}}, "ammantato", true, kMatAny, 2},
 	{{{"d'eclisse", "d'eclisse", "d'eclisse", "d'eclisse"}}, "eclisse", false, kMatMagic, 2},

@@ -397,6 +397,10 @@ const char* spell_wear_off_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"La tua protezione di gruppo dal $c0009fuoco$c0007 svanisce.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"La tua protezione di gruppo dal $c0014freddo$c0007 svanisce.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La tua protezione di gruppo dall'$c0011energia$c0007 svanisce.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La tua protezione di gruppo dall'$c0012elettricita'$c0007 svanisce.",
 											"\n"
 };
 /*Messaggio per la stanza quando una spell/skill scade*/
@@ -716,6 +720,10 @@ const char* spell_wear_off_room_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"$n sembra meno protett$b dal $c0009fuoco$c0007 di gruppo.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"$n sembra meno protett$b dal $c0014freddo$c0007 di gruppo.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"$n sembra meno protett$b dall'$c0011energia$c0007 di gruppo.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"$n sembra meno protett$b dall'$c0012elettricita'$c0007 di gruppo.",
 											"\n"
 };
 /* Messaggio di preavviso di fine spell*/
@@ -1035,6 +1043,10 @@ const char* spell_wear_off_soon_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"La tua protezione di gruppo dal $c0009fuoco$c0007 si indebolisce un attimo.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"La tua protezione di gruppo dal $c0014freddo$c0007 si indebolisce un attimo.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La tua protezione di gruppo dall'$c0011energia$c0007 si indebolisce un attimo.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La tua protezione di gruppo dall'$c0012elettricita'$c0007 si indebolisce un attimo.",
 											"\n"
 };
 
@@ -1354,6 +1366,10 @@ const char* spell_wear_off_soon_room_msg[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"!Divine Rebuke!",
 	/*	313 SPELL_THORNBIND */	"!Thornbind!",
 	/*	314 SKILL_MIND_SPIKE */	"!Mind Spike!",
+	/*	315 SPELL_PROT_FIRE_GROUP	*/	"La protezione di gruppo dal $c0009fuoco$c0007 di $n svanisce per un momento.",
+	/*	316 SPELL_PROT_COLD_GROUP	*/	"La protezione di gruppo dal $c0014freddo$c0007 di $n svanisce per un momento.",
+	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La protezione di gruppo dall'$c0011energia$c0007 di $n svanisce per un momento.",
+	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La protezione di gruppo dall'$c0012elettricita'$c0007 di $n svanisce per un momento.",
 											"\n"
 
 };
@@ -2639,152 +2655,13 @@ const char* RaceName[] = {
 	"\n"
 };
 
-const char* item_types[] = {
-	"UNDEFINED",
-	"LIGHT",
-	"SCROLL",
-	"WAND",
-	"STAFF",
-	"WEAPON",
-	"FIRE WEAPON",
-	"MISSILE",
-	"TREASURE",
-	"ARMOR",
-	"POTION",
-	"WORN",
-	"OTHER",
-	"TRASH",
-	"TRAP",
-	"CONTAINER",
-	"NOTE",
-	"LIQUID CONTAINER",
-	"KEY",
-	"FOOD",
-	"MONEY",
-	"PEN",
-	"BOAT",
-	"AUDIO",
-	"BOARD",
-	"TREE",
-	"ROCK",
-	"MINED GEM",
-	"MINED MINERAL",
-	"BAR",
-	"JEWEL",
-	"CLAN_SYMBOL",
-	"\n"
-};
+/* item_types e item_types_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
-const char* item_types_ita[] = {
-	"Nessuno",
-	"Luce",
-	"Pergamena",
-	"Bacchetta",
-	"Bastone",
-	"Arma",
-	"Arma da Tiro",
-	"Proiettile",
-	"Tesoro",
-	"Armatura",
-	"Pozione",
-	"Logoro",
-	"Altro",
-	"Spazzatura",
-	"Trappola",
-	"Contenitore",
-	"Appunto",
-	"Contenitore per Bevande",
-	"Chiave",
-	"Cibo",
-	"Monete",
-	"Penna",
-	"Nave",
-	"Audio",
-	"Bacheca",
-	"Albero",
-	"Roccia",
-	"Gemma",
-	"Minerale",
-	"Lingotto",
-	"Gioiello",
-	"\n"
-};
+/* wear_bits e wear_bits_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
-const char* wear_bits[] = {
-	"TAKE",
-	"FINGER",
-	"NECK",
-	"BODY",
-	"HEAD",
-	"LEGS",
-	"FEET",
-	"HANDS",
-	"ARMS",
-	"SHIELD",
-	"ABOUT",
-	"WAIST",
-	"WRIST",
-	"WIELD",
-	"HOLD",
-	"THROW",
-	"LIGHT-SOURCE",
-	"BACK",
-	"EARS",
-	"EYES",
-	"CLAN_SYMBOL",
-	"\n"
-};
+/* extra_bits e extra_bits_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
-const char* extra_bits[] = {
-	"GLOW",
-	"HUM",
-	"METAL",
-	"MINERAL",
-	"ORGANIC",
-	"INVISIBLE",
-	"MAGIC",
-	"NODROP",
-	"BLESS",
-	"ANTI-GOOD",
-	"ANTI-EVIL",
-	"ANTI-NEUTRAL",
-	"ANTI-CLERIC",
-	"ANTI-MAGE",
-	"ANTI-THIEF",
-	"ANTI-WARRIOR",
-	"BRITTLE",
-	"RESISTANT",
-	"ARTIFACT",
-	"ANTI-MEN",
-	"ANTI-WOMEN",
-	"ANTI-SUN",
-	"ANTI-BARBARIAN",
-	"ANTI-RANGER",
-	"ANTI-PALADIN",
-	"ANTI-PSIONIST",
-	"ANTI-MONK",
-	"ANTI-DRUID",
-	"ONLY-CLASS",
-	"DIG",
-	"SCYTHE",
-	"ANTI-SORCERER",
-	"\n"
-};
-
-const char* extra_bits2[] = {
-	"QUEST-ITEM",
-	"EDIT",
-	"NO-LOCATE",
-	"PERSONAL",
-	"HAS-GEMS",
-	"NO-PRINCE",
-	"ONLY-PRINCE",
-	"PROCAREA-REWARD",
-	"DUSTED",
-	"PAID-MALUS",
-	"VAULT",
-	"\n"
-};
+/* extra_bits2 e extra_bits2_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
 const char* room_bits[] = {
 	"DARK",
@@ -2880,55 +2757,9 @@ const char* equipment_types[] = {
 	"\n"
 };
 
-const char* affected_bits[] = {
-	"BLIND",
-	"INVISIBLE",
-	"DETECT-EVIL",
-	"DETECT-INVISIBLE",
-	"DETECT-MAGIC",
-	"SENCE-LIFE",
-	"LIFE-PROT",
-	"SANCTUARY",
-	"DRAGON RIDE",
-	"GROWTH",
-	"CURSE",
-	"FLYING",
-	"POISON",
-	"TREE TRAVEL",
-	"PARALYSIS",
-	"INFRAVISION",
-	"WATER-BREATH",
-	"SLEEP",
-	"TRAVELLING",
-	"SNEAK",
-	"HIDE",
-	"SILENCE",
-	"CHARM",
-	"FOLLOW",
-	"PROTECT-FROM-EVIL",
-	"TRUE SIGHT",
-	"SCRYING",
-	"FIRESHIELD",
-	"GROUP",
-	"TELEPATHY",
-	"DARKNESS",
-	"UNDEFINED",
-	"\n"
-};
+/* affected_bits e affected_bits_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
-const char* affected_bits2[] = {
-	"Invisible to animals",
-	"Heat Stuff",
-	"Logging",
-	"Berserk",
-	"Parry",
-	"Group-Order",
-	"AWAY-FROM-KEYBOARD",
-	"Pkilled someone",
-	"DANGER-SENSE", 	// Montero 16-Sep-2018 - danger sense
-	"QUEST",
-	"\n"
-};
+/* affected_bits2 e affected_bits2_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
 const char* special_user_flags[] = {
 	"NO-DELETE",
@@ -2940,109 +2771,27 @@ const char* special_user_flags[] = {
 	"STOLE-1",
 	"MURDER-2",
 	"STOLE-2",
-	"MURDER-X",
 	"STOLE-X",
+	"MURDER-X",
 	"PAGE-PAUSE",
 	"OBJECT-EDITOR-OK",
 	"MOBILE-EDITOR-OK",
 	"PWP_MODE",
 	"ACHIE_SHOW",
 	"WARNINGS_OFF",
+	/* legacy: convertiti in combat_view al caricamento (combat_view.hpp) */
+	"COMBAT_COMPACT",
+	"COMBAT_NO_WSPELL",
+	"COMBAT_NO_MISS",
+	"ACCEPT_DISPEL",
+	"SHOW_ATTR_NEW",
+	"SHOW-LABELS-IT",
 	"\n"
 };
 
-const char* immunity_names[] = {
-	"FIRE",
-	"COLD",
-	"ELECTRICITY",
-	"ENERGY",
-	"BLUNT",
-	"PIERCE",
-	"SLASH",
-	"ACID",
-	"POISON",
-	"DRAIN",
-	"SLEEP",
-	"CHARM",
-	"HOLD",
-	"NON-MAGIC",
-	"+1",
-	"+2",
-	"+3",
-	"+4",
-	"\n"
-};
+/* immunity_names e immunity_names_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
-const char* apply_types[] = {
-	"NONE",
-	"STR",
-	"DEX",
-	"INT",
-	"WIS",
-	"CON",
-	"CHR",
-	"SEX",
-	"LEVEL",
-	"AGE",
-	"CHAR_WEIGHT",
-	"CHAR_HEIGHT",
-	"MANA",
-	"HIT",
-	"MOVE",
-	"GOLD",
-	"EXP",
-	"ARMOR",
-	"HITROLL",
-	"DAMROLL",
-	"SAVING_PARA",
-	"SAVING_ROD",
-	"SAVING_PETRI",
-	"SAVING_BREATH",
-	"SAVING_SPELL",
-	"SAVING_ALL",
-	"RESISTANCE",
-	"SUSCEPTIBILITY",
-	"IMMUNITY",
-	"SPELL AFFECT",
-	"WEAPON SPELL",
-	"EAT SPELL",
-	"BACKSTAB",
-	"KICK",
-	"SNEAK",
-	"HIDE",
-	"BASH",
-	"PICK",
-	"STEAL",
-	"TRACK",
-	"HIT-N-DAM",
-	"SPELLFAIL",
-	"ATTACKS",
-	"HASTE",
-	"SLOW",
-	"SPELL AFFECT 2",
-	"FIND-TRAPS",
-	"RIDE",
-	"RACE-SLAYER",
-	"ALIGN-SLAYER",
-	"MANA-REGEN",
-	"HIT-REGEN",
-	"MOVE-REGEN",
-	"MOD-THIRST",
-	"MOD-HUNGER",
-	"MOD-DRUNK",
-	"T_STR",
-	"T_INT",
-	"T_DEX",
-	"T_WIS",
-	"T_CON",
-	"T_CHR",
-	"T_HPS",
-	"T_MOVE",
-	"T_MANA",
-	"SPELLPOWER",
-	"HIT-N-SP",
-	"\n"
-};
+/* apply_types e apply_types_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
 const char* pc_class_types[] = {
 	"Magic user",
@@ -3968,6 +3717,10 @@ const char* spell_desc[] = {
 	/*	312 SPELL_DIVINE_REBUKE */	"",
 	/*	313 SPELL_THORNBIND */	"",
 	/*	314 SKILL_MIND_SPIKE */	"",
+	/*	315 SPELL_PROT_FIRE_GROUP */	"$n ha una protezione magica di gruppo contro il $c0009fuoco$c0007.",
+	/*	316 SPELL_PROT_COLD_GROUP */	"$n ha una protezione magica di gruppo contro il $c0014freddo$c0007.",
+	/*	317 SPELL_PROT_ENERGY_GROUP */	"$n ha una protezione magica di gruppo contro l'$c0011energia$c0007.",
+	/*	318 SPELL_PROT_ELEC_GROUP */	"$n ha una protezione magica di gruppo contro l'$c0012elettricita'$c0007.",
 											"\n"
 };
 

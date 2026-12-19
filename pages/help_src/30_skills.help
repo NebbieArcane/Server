@@ -131,7 +131,7 @@ $c0013Vedi anche:$c0007 PARRY
 | $c0011Sintassi         $c0007: kick <nemico>
 | $c0011Classi           $c0007: Guerriero livello 1, Monaco livello 1
 | $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: Fisico
+| $c0011Tipo di danno    $c0007: Contundente
 | $c0011Danno            $c0007: Dipende da pratica/classe
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round (Guerriero); Monaco ogni round
@@ -164,7 +164,7 @@ $c0013Vedi anche:$c0007 RESCUE, BASH
 | $c0011Classi           $c0007: Guerriero livello 1, Barbaro livello 1
 |                    Paladino livello 1, Ranger livello 1
 | $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: Fisico
+| $c0011Tipo di danno    $c0007: Contundente
 | $c0011Danno            $c0007: Leggero
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round (successo o fallimento)
@@ -440,7 +440,7 @@ $c0013Vedi anche:$c0007 SNEAK
 | $c0011Sintassi         $c0007: backstab <nemico>
 | $c0011Classi           $c0007: Ladro livello 1
 | $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: Fisico
+| $c0011Tipo di danno    $c0007: Perforante
 | $c0011Danno            $c0007: Moltiplicato per livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: -
@@ -641,25 +641,26 @@ $c0013Vedi anche:$c0007 FIND FOOD, RATION
 
 | $c0011Sintassi         $c0007: bellow
 | $c0011Classi           $c0007: Guerriero livello 1, Barbaro livello 1
-| $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
+| $c0011Costo            $c0007: 15 mana
+| $c0011Tipo di danno    $c0007: Tuono
+| $c0011Danno            $c0007: A scaglioni per livello (piu' alto per monoclasse, dimezzato su TS)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: -
 | $c0011Spellfail        $c0007: 0
 | $c0011Area effetto     $c0007: Stanza (non nel gruppo)
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Paralisi (dimezza il danno ed evita gli effetti)
 | $c0011Allineamento     $c0007: -
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
 |  Bellow e' un acuto grido di guerra usato in battaglia. Per usare
-|  questo skill scrivi semplicemente BELLOW. Se lo usi in maniera
-|  appropriata potrai ispirare terrore nei tuoi nemici, fino a
-|  stordili brevemente. Questo skill ha un effetto su tutta la stanza
-|  e ne saranno influenzati tutti coloro che non appartengono al tuo
-|  gruppo.
+|  questo skill scrivi semplicemente BELLOW. L'urlo investe tutti
+|  coloro che non appartengono al tuo gruppo con un'onda d'urto che
+|  infligge danno di tipo Tuono, crescente con il livello (piu' alto
+|  per i monoclasse). Chi supera il tiro salvezza subisce meta' danno;
+|  chi lo fallisce puo' essere terrorizzato e fuggire, oppure venire
+|  stordito brevemente.
 |
 |______________________________________________________________________
 
@@ -747,7 +748,7 @@ $c0013Vedi anche:$c0007 FLEE
 | $c0011Sintassi         $c0007: warcry
 | $c0011Classi           $c0007: Paladino livello 5
 | $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: -
+| $c0011Tipo di danno    $c0007: Radiante
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: -
@@ -1493,7 +1494,7 @@ $c0013Vedi anche:$c0007 DAIMOKU
 | $c0011Sintassi         $c0007: mind burn <bersaglio>
 | $c0011Classi           $c0007: Psionico livello 5
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Mentale
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1673,7 +1674,7 @@ $c0013Vedi anche:$c0007 DOORWAY
 #
 "PSI SHIELD"
 
-| $c0011Sintassi         $c0007: psi shield
+| $c0011Sintassi         $c0007: shield
 | $c0011Classi           $c0007: Psionico livello 1
 | $c0011Costo            $c0007: 20 mana
 | $c0011Tipo di danno    $c0007: -
@@ -1728,7 +1729,7 @@ $c0013Vedi anche:$c0007 SUMMON
 | $c0011Sintassi         $c0007: psionic blast <bersaglio>
 | $c0011Classi           $c0007: Psionico livello 1
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Mentale
+| $c0011Tipo di danno    $c0007: Psichico
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: -
@@ -1779,7 +1780,7 @@ $c0013Vedi anche:$c0007 SUMMON
 | $c0011Sintassi         $c0007: disintegrate <bersaglio>
 | $c0011Classi           $c0007: Psionico livello 38
 | $c0011Costo            $c0007: 50 mana
-| $c0011Tipo di danno    $c0007: Mentale
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1999,7 +2000,7 @@ $c0013Vedi anche:$c0007 MINDBLANK
 | $c0011Sintassi         $c0007: ultra blast
 | $c0011Classi           $c0007: Psionico livello 20
 | $c0011Costo            $c0007: 60 mana
-| $c0011Tipo di danno    $c0007: Mentale
+| $c0011Tipo di danno    $c0007: Psichico
 | $c0011Danno            $c0007: Area
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 35 beats
@@ -2099,7 +2100,7 @@ $c0013Vedi anche:$c0007 CHARM PERSON
 | $c0011Sintassi         $c0007: psychic crush <bersaglio>
 | $c0011Classi           $c0007: Psionico livello 37
 | $c0011Costo            $c0007: 45 mana
-| $c0011Tipo di danno    $c0007: Mentale
+| $c0011Tipo di danno    $c0007: Psichico
 | $c0011Danno            $c0007: Elevato
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 34 beats

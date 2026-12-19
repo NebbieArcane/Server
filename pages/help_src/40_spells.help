@@ -4,7 +4,7 @@
 | $c0011Sintassi         $c0007: cast 'ice storm'
 | $c0011Classi           $c0007: Mago livello 11, Stregone livello 11
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Freddo
 | $c0011Danno            $c0007: livello*d4
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -58,7 +58,7 @@ $c0013Vedi anche:$c0007 POSIZIONE
 | $c0011Sintassi         $c0007: cast 'paralyze' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 20, Stregone livello 20
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: 4 + livello del caster in ore
 | $c0011Lag              $c0007: 3 round
@@ -116,7 +116,7 @@ $c0013Vedi anche:$c0007 CHILL TOUCH
 | $c0011Classi           $c0007: Druido livello 1, Chierico livello 4
 |                    Mago livello 5, Stregone livello 5
 | $c0011Costo            $c0007: 10 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: livello del caster in ore
 | $c0011Lag              $c0007: 1 round
@@ -354,6 +354,11 @@ $c0013Vedi anche:$c0007 DETECT EVIL
 |  contro spell. Lo spell rende aggressivi i mostri nei vostri
 |  confronti.
 |
+|  Fuori dal players killing, su un altro giocatore lo spell e' bloccato
+|  a meno che il bersaglio non abbia attivato SET DISPEL ON, oppure il
+|  caster sia di livello 55 o superiore. I mostri ignorano questo
+|  limite. Su te stesso lo spell funziona sempre.
+|
 |______________________________________________________________________
 
 #
@@ -551,7 +556,7 @@ $c0013Vedi anche:$c0007 FLEE
 | $c0011Sintassi         $c0007: cast 'meteor swarm' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 36, Stregone livello 36
 | $c0011Costo            $c0007: 35 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Vedi effetto
 | $c0011Lag              $c0007: 2 round
@@ -633,7 +638,7 @@ $c0013Vedi anche:$c0007 BASH
 | $c0011Sintassi         $c0007: cast 'know monster' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 9, Stregone livello 9
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Vedi effetto
 | $c0011Lag              $c0007: 1 round
@@ -668,7 +673,7 @@ $c0013Vedi anche:$c0007 BASH
 | $c0011Sintassi         $c0007: cast 'firestorm'
 | $c0011Classi           $c0007: Druido livello 22
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 2d8
 | $c0011Durata           $c0007: Vedi effetto
 | $c0011Lag              $c0007: 1 round
@@ -752,7 +757,7 @@ $c0013Vedi anche:$c0007 POWER WORD KILL, BLINDNESS
 | $c0011Classi           $c0007: Druido livello 25, Mago livello 25
 |                    Stregone livello 25
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: 1d6*livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -923,7 +928,7 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Sintassi         $c0007: cast 'cone of cold'
 | $c0011Classi           $c0007: Mago livello 17, Stregone livello 17
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Freddo
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1011,14 +1016,20 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Area effetto     $c0007: Se stesso
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) resistenza perforanti
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Questo spell rende la tua pelle dura come la pietra, aumentando la
-|  tua classe di armatura (-40) e facendoti piu' resistente agli
-|  attacchi da armi a punta (pierce-sting ecc.).
+|  Questo spell rende la tua pelle dura come la pietra:
+|  - migliora la tua classe di armatura di 40 punti, piu' 5 ogni 10
+|    livelli del caster (livello 30: -55, livello 50: -65);
+|  - ti da' punti di resistenza ai danni da armi a punta (pierce):
+|      monoclasse   : 45 + SP/2, massimo 65
+|      multiclasse  : 45 + SP/3, massimo 60
+|    (SP = spellpower del lanciatore, calcolato al momento del cast).
+|  La resistenza non abbassa mai una resistenza gia' piu' alta e non
+|  si somma alle altre protezioni dello stesso tipo.
 |
 |______________________________________________________________________
 
@@ -1028,7 +1039,7 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Sintassi         $c0007: cast 'magic missile' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 1, Stregone livello 1
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: 1d4+1/2
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -1052,7 +1063,7 @@ $c0013Vedi anche:$c0007 HASTE
 | $c0011Sintassi         $c0007: cast 'chill touch' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 4, Stregone livello 4
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Freddo
 | $c0011Danno            $c0007: 1d3
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -1079,7 +1090,7 @@ $c0013Vedi anche:$c0007 MAGIC MISSILE
 | $c0011Sintassi         $c0007: cast 'burning hands'
 | $c0011Classi           $c0007: Mago livello 6, Stregone livello 6
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 1d4+1/livello.
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1105,7 +1116,7 @@ $c0013Vedi anche:$c0007 CHILL TOUCH
 | $c0011Sintassi         $c0007: cast 'shocking grasp' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 2, Stregone livello 2
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: -
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -1132,7 +1143,7 @@ $c0013Vedi anche:$c0007 BURNING HANDS
 | $c0011Classi           $c0007: Mago livello 10, Stregone livello 10
 |                    Chierico livello 50
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: 1d6/livello.
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1157,7 +1168,7 @@ $c0013Vedi anche:$c0007 SHOCKING GRASP
 | $c0011Sintassi         $c0007: cast 'colour spray' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 14, Stregone livello 14
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Radiante
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1182,24 +1193,46 @@ $c0013Vedi anche:$c0007 LIGHTNING BOLT
 | $c0011Sintassi         $c0007: cast 'energy drain' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 22, Stregone livello 22
 | $c0011Costo            $c0007: 35 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: -
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 1d7 per livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
 | $c0011Spellfail        $c0007: 100
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Incantesimi (danno dimezzato)
+| $c0011Tiro Salvezza    $c0007: Incantesimi (meta' danno, niente furto xp)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
 | $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Risucchia un livello da un personaggio o da un mostro. Il livello
-|  perso porta via anche punti vita e pratiche di conseguenza. Sta
-|  molto attento ai mostri che hanno questa capacita'. Stai anche
-|  attendo al fatto che questo spell ti rende velocemente di
-|  allineamento malvagio.
+|  Un raggio di energia negativa colpisce il bersaglio con 1d7 punti
+|  di danno necrotico per livello (piu' lo spellpower). La resistenza
+|  necrotica del bersaglio riduce il danno in percentuale, la
+|  suscettibilita' lo aumenta.
+|
+|  Se il bersaglio fallisce il tiro salvezza subisce il danno pieno e
+|  gli viene risucchiata esperienza; se lo supera il danno e' dimezzato
+|  e non perde nulla. Chi ha resistenza necrotica -50 o peggio fallisce
+|  sempre il tiro salvezza.
+|
+|  Esperienza risucchiata (scala con la resistenza necrotica: con +30
+|  se ne perde il 30% in meno, con -50 il 50% in piu'):
+|   - mostro: esperienza / livello, al massimo 5000, e perde anche
+|     tanti punti vita massimi quanti sono i suoi PV massimi / livello;
+|   - giocatore colpito da un giocatore: esperienza / livello, al
+|     massimo 5000, solo esperienza e nessun punto vita massimo;
+|   - giocatore colpito da un mostro: il 10% dell'esperienza, al
+|     massimo 50 milioni.
+|  L'esperienza risucchiata a un mostro o a un giocatore passa a chi
+|  lancia l'incantesimo.
+|
+|  Per il danno un giocatore conta al massimo +50 di resistenza
+|  necrotica, quindi non e' mai immune. Se il bersaglio e' un mostro
+|  immune l'incantesimo si ritorce contro chi lo lancia, che subisce
+|  meta' del danno (ridotto dalla sua resistenza); se e' immune anche
+|  chi lancia, l'incantesimo fallisce e basta. Ogni risucchio riuscito
+|  ti sposta di 200 punti verso l'allineamento malvagio (fino a -1000).
 |
 |______________________________________________________________________
 
@@ -1209,7 +1242,7 @@ $c0013Vedi anche:$c0007 LIGHTNING BOLT
 | $c0011Sintassi         $c0007: cast 'incendiary cloud'
 | $c0011Classi           $c0007: Mago livello 17, Stregone livello 17
 | $c0011Costo            $c0007: 40 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 1d10*livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -1233,9 +1266,9 @@ $c0013Vedi anche:$c0007 LIGHTNING BOLT
 "DISINTEGRATE"
 
 | $c0011Sintassi         $c0007: cast 'disintegrate'
-| $c0011Classi           $c0007: Mago livello 45, Stregone livello 45
-| $c0011Costo            $c0007: 60 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Classi           $c0007: Mago livello 48, Stregone livello 48
+| $c0011Costo            $c0007: 45 mana
+| $c0011Tipo di danno    $c0007: Energia
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -1262,7 +1295,7 @@ $c0013Vedi anche:$c0007 PSIONIC DISINTEGRATE
 | $c0011Sintassi         $c0007: cast 'mirror images'
 | $c0011Classi           $c0007: -
 | $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: 1d4 + livello/5 ore (per immagine)
 | $c0011Lag              $c0007: -
@@ -1401,24 +1434,26 @@ $c0013Vedi anche:$c0007 MOUNT
 |                    Paladino livello 9, Mago livello 50
 |                    Stregone livello 50
 | $c0011Costo            $c0007: 5 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 1d8 + SP minore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 1d8 + SP minore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 10
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 1d8 punti vita, piu' il bonus spellpower da cura minore.
+|  Sui vivi cura 1d8 punti vita, piu' il bonus spellpower da cura
+|  minore. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire).
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 CURE SERIOUS, CURE CRITIC, HEAL
+$c0013Vedi anche:$c0007 CURE SERIOUS, CURE CRITIC, HEAL, CAUSE LIGHT
 
 #
 "CURE SERIOUS"
@@ -1428,24 +1463,26 @@ $c0013Vedi anche:$c0007 CURE SERIOUS, CURE CRITIC, HEAL
 |                    Stregone livello 45
 |                    Paladino livello 50
 | $c0011Costo            $c0007: 9 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 2d8+2 + SP minore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 2d8+2 + SP minore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 14
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 2d8+2 punti vita, piu' il bonus spellpower da cura minore.
+|  Sui vivi cura 2d8+2 punti vita, piu' il bonus spellpower da cura
+|  minore. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire).
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 CURE LIGHT, CURE CRITIC, HEAL
+$c0013Vedi anche:$c0007 CURE LIGHT, CURE CRITIC, HEAL, CAUSE SERIOUS
 
 #
 "CURE CRITIC" "CURE CRITICAL"
@@ -1454,51 +1491,54 @@ $c0013Vedi anche:$c0007 CURE LIGHT, CURE CRITIC, HEAL
 | $c0011Classi           $c0007: Chierico livello 10
 |                    Druido livello 13
 | $c0011Costo            $c0007: 11 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 3d8+3 + SP minore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 3d8+3 + SP minore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
 | $c0011Spellfail        $c0007: 30
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 3d8+3 punti vita, piu' il bonus spellpower da cura minore.
+|  Sui vivi cura 3d8+3 punti vita, piu' il bonus spellpower da cura
+|  minore. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire).
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 CURE LIGHT, CURE SERIOUS, HEAL
+$c0013Vedi anche:$c0007 CURE LIGHT, CURE SERIOUS, HEAL, CAUSE CRITICAL
 
 #
 "MINOR HEAL"
 
 | $c0011Sintassi         $c0007: cast 'minor heal' <bersaglio>
-| $c0011Classi           $c0007: Chierico livello 20
-|                    Druido livello 25
-|                    Paladino livello 30
+| $c0011Classi           $c0007: Chierico livello 20, Druido livello 25,
+|                    Paladino livello 30 (vedi restrizioni)
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: 60 + bonus cure grandi
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 60 + SP maggiore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
-| $c0011Spellfail        $c0007: 80
+| $c0011Spellfail        $c0007: 310
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura 60 punti vita, piu' lo stesso bonus delle cure maggiori
-|  in base allo Spellpower:
+|  Sui vivi cura 60 punti vita, piu' il bonus spellpower da cura
+|  maggiore:
 |  - una classe: SP*3
 |  - due classi: SP*2
 |  - tre o piu': SP*1
+|  Sui non morti invece infligge altrettanto danno radiante (tocco:
+|  deve colpire).
 |
 | $c0015Restrizioni (apprendere e cast):$c0007
 |
@@ -1516,27 +1556,28 @@ $c0013Vedi anche:$c0007 HEAL, CURE CRITIC, MINOR HARM
 | $c0011Sintassi         $c0007: cast 'heal' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 25
 | $c0011Costo            $c0007: 50 mana
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: fino a 100 + SP maggiore
+| $c0011Tipo di danno    $c0007: Radiante (contro non morti)
+| $c0011Danno            $c0007: 100 + SP maggiore (cura o danno)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
-| $c0011Spellfail        $c0007: 310
+| $c0011Spellfail        $c0007: 500
 | $c0011Area effetto     $c0007: 1 creatura / tank del gruppo
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo su non morti)
 | $c0011Allineamento     $c0007: $c0014Buono$c0007
 | $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Cura fino a 100 punti vita piu' il bonus spellpower da cura
+|  Sui vivi cura 100 punti vita piu' il bonus spellpower da cura
 |  maggiore, lasciando tipicamente 1d4 sotto il massimo. Rimuove
 |  anche blindness. Senza bersaglio cura automaticamente il tank del
-|  gruppo.
+|  gruppo. Sui non morti invece infligge altrettanto danno radiante
+|  (tocco: deve colpire) e non rimuove la cecita'.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 MINOR HEAL, CURE BLIND, CURE CRITIC
+$c0013Vedi anche:$c0007 MINOR HEAL, CURE BLIND, CURE CRITIC, HARM
 
 #
 "CURE BLIND" "CURE BLINDNESS"
@@ -1649,21 +1690,23 @@ $c0013Vedi anche:$c0007 POISON
 | $c0011Sintassi         $c0007: cast 'cause light' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 1, Druido livello 2
 | $c0011Costo            $c0007: 8 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 1d8
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 1d8 + SP minore (come cure light)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 10
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi, come cure)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Causa 1d8 punti danno se riesci a toccare la vittima. Irrita
-|  comunque il bersaglio.
+|  Gemello offensivo di cure light: 1d8 piu' il bonus spellpower da
+|  cura minore. Sui vivi, se colpisci, infligge danno necrotico
+|  (irrita comunque il bersaglio). Sui non morti invece li cura della
+|  stessa quantita' (senza bisogno di colpire).
 |
 |______________________________________________________________________
 
@@ -1676,21 +1719,23 @@ $c0013Vedi anche:$c0007 CAUSE SERIOUS, CAUSE CRITICAL, CURE LIGHT
 | $c0011Classi           $c0007: Chierico livello 7, Druido livello 8
 |                    Stregone livello 45
 | $c0011Costo            $c0007: 9 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 2d8+2
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 2d8+2 + SP minore (come cure serious)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 14
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi, come cure)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Causa 2d8+2 punti danno se riesci a toccare la vittima. Irrita
-|  comunque il bersaglio.
+|  Gemello offensivo di cure serious: 2d8+2 piu' il bonus spellpower
+|  da cura minore. Sui vivi, se colpisci, infligge danno necrotico
+|  (irrita comunque il bersaglio). Sui non morti invece li cura della
+|  stessa quantita' (senza bisogno di colpire).
 |
 |______________________________________________________________________
 
@@ -1703,20 +1748,23 @@ $c0013Vedi anche:$c0007 CAUSE LIGHT, CAUSE CRITICAL, CURE SERIOUS
 | $c0011Classi           $c0007: Chierico livello 10
 |                    Druido livello 13
 | $c0011Costo            $c0007: 11 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 3d8+3
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 3d8+3 + SP minore (come cure critic)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
 | $c0011Spellfail        $c0007: 20
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP/+SP/2/+SP/3 (mono/bi/multi, come cure)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Causa 3d8+3 punti danno se riesci a toccare la vittima.
+|  Gemello offensivo di cure critic: 3d8+3 piu' il bonus spellpower
+|  da cura minore. Sui vivi, se colpisci, infligge danno necrotico.
+|  Sui non morti invece li cura della stessa quantita' (senza bisogno
+|  di colpire).
 |
 |______________________________________________________________________
 
@@ -1728,21 +1776,25 @@ $c0013Vedi anche:$c0007 CAUSE LIGHT, CAUSE SERIOUS, CURE CRITIC
 | $c0011Sintassi         $c0007: cast 'harm' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 25
 | $c0011Costo            $c0007: 35 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: Elevato (deve colpire)
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: fino a 100 (lascia 1d4 PV) + SP maggiore
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
-| $c0011Spellfail        $c0007: 200
+| $c0011Spellfail        $c0007: 500
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: +d8/+d5/+d3 per SP (mono/bi/multi)
+| $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi, come heal)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Infligge gravi danni per contatto. Deve riuscire a colpire la
-|  vittima.
+|  Sui vivi, se colpisci, riduce i PV della vittima a 1d4 (danno
+|  massimo 100) e aggiunge lo stesso bonus spellpower delle cure
+|  maggiori (SP*3 mono, SP*2 bi, SP*1 multi). Sui non morti invece
+|  li cura di quella stessa quantita' (senza bisogno di colpire).
+|  Contro un altro giocatore riduce leggermente l'allineamento del
+|  caster.
 |
 |______________________________________________________________________
 
@@ -1754,27 +1806,25 @@ $c0013Vedi anche:$c0007 MINOR HARM, HEAL
 | $c0011Sintassi         $c0007: cast 'minor harm' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 20
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: 60 + bonus cure grandi, poi +dadi SP
+| $c0011Tipo di danno    $c0007: Necrotico
+| $c0011Danno            $c0007: 60 + SP maggiore (come minor heal)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
-| $c0011Spellfail        $c0007: 80
+| $c0011Spellfail        $c0007: 310
 | $c0011Area effetto     $c0007: 1 creatura in stanza
-| $c0011Tiro Salvezza    $c0007: Deve colpire
+| $c0011Tiro Salvezza    $c0007: Deve colpire (solo sui vivi)
 | $c0011Allineamento     $c0007: $c0009Malvagio$c0007
-| $c0011Spellpower       $c0007: cure +SP*3/+SP*2/+SP; attacco +d8/+d5/+d3
+| $c0011Spellpower       $c0007: +SP*3/+SP*2/+SP (mono/bi/multi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Gemello offensivo di minor heal. Se colpisci, il danno e' in due
-|  parti:
-|  1) base: 60 punti piu' lo stesso bonus delle cure maggiori
-|     (SP*3 mono, SP*2 bi, SP*1 multi);
-|  2) in piu': i dadi tipici delle spell d'attacco
-|     (SP dadi da 8 mono, da 5 bi, da 3 multi).
-|  Se manchi il colpo, il danno e' zero. Contro un altro giocatore
-|  riduce leggermente l'allineamento del caster.
+|  Gemello offensivo di minor heal: 60 punti piu' lo stesso bonus
+|  spellpower da cura maggiore (SP*3 mono, SP*2 bi, SP*1 multi).
+|  Sui vivi, se colpisci, infligge danno necrotico; se manchi il
+|  danno e' zero. Contro un altro giocatore riduce leggermente
+|  l'allineamento del caster. Sui non morti invece li cura della
+|  stessa quantita' (senza bisogno di colpire).
 |
 | $c0015Restrizioni (apprendere e cast):$c0007
 |
@@ -1792,7 +1842,7 @@ $c0013Vedi anche:$c0007 HARM, MINOR HEAL
 | $c0011Sintassi         $c0007: cast 'fireball'
 | $c0011Classi           $c0007: Mago livello 25, Stregone livello 25
 | $c0011Costo            $c0007: 50 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -1824,7 +1874,7 @@ $c0013Vedi anche:$c0007 COLOR SPRAY
 | $c0011Sintassi         $c0007: cast 'acid blast' <bersaglio>
 | $c0011Classi           $c0007: Mago livello 6, Stregone livello 6
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Acido
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -1854,23 +1904,36 @@ $c0013Vedi anche:$c0007 COLOR SPRAY
 | $c0011Sintassi         $c0007: cast 'prismatic spray'
 | $c0011Classi           $c0007: Mago livello 17, Stregone livello 17
 | $c0011Costo            $c0007: 40 mana
-| $c0011Tipo di danno    $c0007: Magico
-| $c0011Danno            $c0007: Vedi effetto
+| $c0011Tipo di danno    $c0007: Energia (solo i raggi di danno)
+| $c0011Danno            $c0007: 40 / 80 / 100 (fisso) + SP AOE
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
 | $c0011Spellfail        $c0007: 0
-| $c0011Area effetto     $c0007: 1 creatura / vedi effetto
-| $c0011Tiro Salvezza    $c0007: -
+| $c0011Area effetto     $c0007: Stanza (non nel gruppo)
+| $c0011Tiro Salvezza    $c0007: Incantesimi (raggi di danno: se passa, nessun danno)
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: +d5/+d3/+d2 per SP AOE (mono/bi/multi)
+| $c0011Spellpower       $c0007: +d5/+d3/+d2 per SP AOE (mono/bi/multi) sui danni
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Questo spell fa scaturire dalle dita del caster un raggio
-|  arcobaleno che colpisce la vittima. Per ogni colore
-|  dell'arcobaleno si ottiene un effetto. Questo spell colpisce tutti
-|  coloro nella stanza che non sono raggruppati con il caster.
+|  Un fascio prismatico colpisce tutti i presenti in stanza che non
+|  sono nel tuo gruppo (immortali esclusi). Per ogni bersaglio viene
+|  scelto a caso UN solo colore (non tutti):
+|
+|    rosso     - 40 punti danno (energia), se fallisce il tiro salvezza
+|    bianco    - 80 punti danno (energia), se fallisce il tiro salvezza
+|    giallo    - 100 punti danno (energia), se fallisce il tiro salvezza
+|    verde     - effetto veleno (come poison)
+|    blu       - paralisi (come paralyze)
+|    celeste   - feeblemind
+|    violetto  - teletrasporto (come teleport)
+|
+|  I danni sono fissi (non scalano col livello); lo spellpower AOE
+|  si aggiunge solo ai tre raggi di danno. Veleno, paralisi,
+|  feeblemind e teleport usano le regole delle rispettive spell.
+|  Se un raggio di danno uccide qualcuno, lo spell si interrompe e
+|  non prosegue sugli altri bersagli.
 |
 |______________________________________________________________________
 
@@ -2665,7 +2728,7 @@ $c0013Vedi anche:$c0007 Fireshield
 | $c0011Sintassi         $c0007: cast 'flamestrike' <bersaglio>
 | $c0011Classi           $c0007: Chierico livello 15
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: 6d8 fuoco (meta' col save)
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -2690,7 +2753,7 @@ $c0013Vedi anche:$c0007 Fireshield
 | $c0011Sintassi         $c0007: cast 'earthquake'
 | $c0011Classi           $c0007: Chierico livello 15
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Tuono
 | $c0011Danno            $c0007: 2d8 + livello
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 2 round
@@ -2764,7 +2827,7 @@ $c0013Vedi anche:$c0007 Fireshield
 | $c0011Classi           $c0007: Druido livello 18
 |                    Chierico livello 45
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Elettrico
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 3 round
@@ -3139,7 +3202,7 @@ $c0013Vedi anche:$c0007 CREATE FOOD
 | $c0011Sintassi         $c0007: cast 'poison' <bersaglio|cibo|bevanda>
 | $c0011Classi           $c0007: Druido livello 8, Chierico livello 13
 | $c0011Costo            $c0007: 10 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Veleno
 | $c0011Danno            $c0007: Vedi effetto
 | $c0011Durata           $c0007: 2*livello ore, o permanente su cibo e bevande
 | $c0011Lag              $c0007: 2 round
@@ -3237,16 +3300,27 @@ $c0013Vedi anche:$c0007 SNARE
 | $c0011Area effetto     $c0007: 1 bersaglio
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) alle resistenze (solo su se stessi)
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
 |  Se questo spell viene utilizzato su un personaggio che non ha gia'
-|  in effetto lo spell, ne rende la pelle dura come corteccia.
-|  L'effetto e' la riduzione della sua classe armatura di 10 punti.
-|  L'effetto e' progressivo e migliora col livello. Inoltre migliora
-|  il tiro salvezza contro lo spell di uno.
+|  in effetto lo spell (o l'incantesimo armor), ne rende la pelle dura
+|  come corteccia:
+|  - classe armatura migliorata di 10 punti, piu' 1 ogni 2 livelli
+|    del caster (livello 30: -25);
+|  - tiro salvezza contro gli incantesimi migliorato di 1, piu' 1 ogni
+|    10 livelli del caster.
+|  Se il druido lo lancia su se stesso ottiene anche punti di
+|  resistenza, in base al suo livello:
+|    livello 31+ : freddo
+|    livello 41+ : armi a punta (pierce)
+|    livello 46+ : acido
+|    livello 50+ : elettricita'
+|  Valore di ogni resistenza: monoclasse 45 + SP/2 (max 65),
+|  multiclasse 45 + SP/3 (max 60). Non abbassa mai una resistenza
+|  gia' piu' alta e non si somma alle altre protezioni dello stesso tipo.
 |
 |______________________________________________________________________
 
@@ -3281,7 +3355,7 @@ $c0013Vedi anche:$c0007 SNARE
 | $c0011Sintassi         $c0007: cast 'sunray' <bersaglio>
 | $c0011Classi           $c0007: Druido livello 27
 | $c0011Costo            $c0007: 15 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Radiante
 | $c0011Danno            $c0007: 6d8 su undead; cecita' area
 | $c0011Durata           $c0007: Istantanea
 | $c0011Lag              $c0007: 1 round
@@ -3892,7 +3966,7 @@ $c0013Vedi anche:$c0007 ENTANGLE
 | $c0011Sintassi         $c0007: cast 'heat stuff' <bersaglio>
 | $c0011Classi           $c0007: Druido livello 23
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Fuoco
 | $c0011Danno            $c0007: -2 DEX, regen ridotto
 | $c0011Durata           $c0007: livello del caster (ore)
 | $c0011Lag              $c0007: 1 round
@@ -3947,7 +4021,7 @@ $c0013Vedi anche:$c0007 TIME
 | $c0011Sintassi         $c0007: cast 'change form' <creatura>
 | $c0011Classi           $c0007: Druido livello 12
 | $c0011Costo            $c0007: 20 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: -
 | $c0011Danno            $c0007: -
 | $c0011Durata           $c0007: finche' non usi return
 | $c0011Lag              $c0007: 1 round
@@ -4243,7 +4317,7 @@ $c0013Vedi anche:$c0007 SPELLPOWER
 #
 "PROTECTION FROM FIRE"
 
-| $c0011Sintassi         $c0007: cast 'protection from fire' [bersaglio]
+| $c0011Sintassi         $c0007: cast 'protection from fire'
 | $c0011Classi           $c0007: Chierico livello 21
 |                    Druido livello 22
 | $c0011Costo            $c0007: 40 mana
@@ -4252,25 +4326,31 @@ $c0013Vedi anche:$c0007 SPELLPOWER
 | $c0011Durata           $c0007: livello/10 ore
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 0
-| $c0011Area effetto     $c0007: 1 bersaglio (default: se stessi)
+| $c0011Area effetto     $c0007: se stessi
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Evoca uno scudo di protezione dal fuoco sul bersaglio
-|  (resistenza/immunita' ai danni da fuoco).
+|  Evoca attorno a te uno scudo di protezione dal fuoco.
+|  Da' punti di resistenza al fuoco:
+|    monoclasse   : 45 + SP/2, massimo 65
+|    multiclasse  : 45 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato al momento del cast).
+|  La protezione non abbassa mai una resistenza gia' piu' alta e non
+|  si somma alle altre protezioni dello stesso elemento (compresa
+|  quella di gruppo): conta la migliore.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 Protection from ELECTRICITY,COLD,ENERGY
+$c0013Vedi anche:$c0007 Protection from ELECTRICITY,COLD,ENERGY, PROTECTION FROM FIRE GROUP
 
 #
 "PROTECTION FROM COLD"
 
-| $c0011Sintassi         $c0007: cast 'protection from cold' [bersaglio]
+| $c0011Sintassi         $c0007: cast 'protection from cold'
 | $c0011Classi           $c0007: Chierico livello 20
 |                    Druido livello 21
 | $c0011Costo            $c0007: 40 mana
@@ -4279,25 +4359,31 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY,COLD,ENERGY
 | $c0011Durata           $c0007: livello/10 ore
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 0
-| $c0011Area effetto     $c0007: 1 bersaglio (default: se stessi)
+| $c0011Area effetto     $c0007: se stessi
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Evoca uno scudo di protezione dal freddo sul bersaglio
-|  (resistenza/immunita' ai danni da freddo).
+|  Evoca attorno a te uno scudo di protezione dal freddo.
+|  Da' punti di resistenza al freddo:
+|    monoclasse   : 45 + SP/2, massimo 65
+|    multiclasse  : 45 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato al momento del cast).
+|  La protezione non abbassa mai una resistenza gia' piu' alta e non
+|  si somma alle altre protezioni dello stesso elemento (compresa
+|  quella di gruppo): conta la migliore.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 Protection from ELECTRICITY,FIRE,ENERGY
+$c0013Vedi anche:$c0007 Protection from ELECTRICITY,FIRE,ENERGY, PROTECTION FROM COLD GROUP
 
 #
 "PROTECTION FROM ELECTRICITY"
 
-| $c0011Sintassi         $c0007: cast 'protection from electricity' [bersaglio]
+| $c0011Sintassi         $c0007: cast 'protection from electricity'
 | $c0011Classi           $c0007: Chierico livello 18
 |                    Druido livello 19
 | $c0011Costo            $c0007: 40 mana
@@ -4306,25 +4392,31 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY,FIRE,ENERGY
 | $c0011Durata           $c0007: livello/10 ore
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 0
-| $c0011Area effetto     $c0007: 1 bersaglio (default: se stessi)
+| $c0011Area effetto     $c0007: se stessi
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Evoca uno scudo di protezione dall'elettricita' sul bersaglio
-|  (resistenza/immunita' ai danni elettrici).
+|  Evoca attorno a te uno scudo di protezione dall'elettricita'.
+|  Da' punti di resistenza all'elettricita':
+|    monoclasse   : 45 + SP/2, massimo 65
+|    multiclasse  : 45 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato al momento del cast).
+|  La protezione non abbassa mai una resistenza gia' piu' alta e non
+|  si somma alle altre protezioni dello stesso elemento (compresa
+|  quella di gruppo): conta la migliore.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 Protection from FIRE,ENERGY,COLD
+$c0013Vedi anche:$c0007 Protection from FIRE,ENERGY,COLD, PROTECTION FROM ELECTRICITY GROUP
 
 #
 "PROTECTION FROM ENERGY"
 
-| $c0011Sintassi         $c0007: cast 'protection from energy' [bersaglio]
+| $c0011Sintassi         $c0007: cast 'protection from energy'
 | $c0011Classi           $c0007: Chierico livello 19
 | $c0011Costo            $c0007: 40 mana
 | $c0011Tipo di danno    $c0007: -
@@ -4332,20 +4424,161 @@ $c0013Vedi anche:$c0007 Protection from FIRE,ENERGY,COLD
 | $c0011Durata           $c0007: livello/10 ore
 | $c0011Lag              $c0007: 1 round
 | $c0011Spellfail        $c0007: 0
-| $c0011Area effetto     $c0007: 1 bersaglio (default: se stessi)
+| $c0011Area effetto     $c0007: se stessi
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Evoca uno scudo di protezione dall'energia sul bersaglio
-|  (resistenza/immunita' ai danni da energia).
+|  Evoca attorno a te uno scudo di protezione dall'energia.
+|  Da' punti di resistenza all'energia:
+|    monoclasse   : 45 + SP/2, massimo 65
+|    multiclasse  : 45 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato al momento del cast).
+|  La protezione non abbassa mai una resistenza gia' piu' alta e non
+|  si somma alle altre protezioni dello stesso elemento (compresa
+|  quella di gruppo): conta la migliore.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
+$c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC, PROTECTION FROM ENERGY GROUP
+
+#
+"PROTECTION FROM FIRE GROUP"
+
+| $c0011Sintassi         $c0007: cast 'protection from fire group'
+| $c0011Classi           $c0007: Chierico livello 49
+|                    Druido livello 49
+| $c0011Costo            $c0007: 120 mana
+| $c0011Tipo di danno    $c0007: -
+| $c0011Danno            $c0007: -
+| $c0011Durata           $c0007: livello/10 ore
+| $c0011Lag              $c0007: 1 round
+| $c0011Spellfail        $c0007: 0
+| $c0011Area effetto     $c0007: te e il tuo gruppo presente nella stanza
+| $c0011Tiro Salvezza    $c0007: -
+| $c0011Allineamento     $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
+|______________________________________________________________________
+|
+| $c0015Effetto:$c0007
+|
+|  Evoca uno scudo di protezione dal fuoco su chi lancia l'incantesimo
+|  e su ogni membro del suo gruppo che si trova nella stanza.
+|  Ognuno riceve punti di resistenza al fuoco:
+|    monoclasse   : 40 + SP/2, massimo 65
+|    multiclasse  : 40 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato una volta sola al cast).
+|  Chi ha gia' la protezione di gruppo non viene toccato.
+|  Non si somma alla protezione singola (protection from fire): se hai entrambe
+|  conta la migliore. Non abbassa mai una resistenza gia' piu' alta.
+|
+|______________________________________________________________________
+
+$c0013Vedi anche:$c0007 Protection from FIRE, PROTECTION FROM COLD GROUP, ENERGY GROUP, ELECTRICITY GROUP
+
+#
+"PROTECTION FROM COLD GROUP"
+
+| $c0011Sintassi         $c0007: cast 'protection from cold group'
+| $c0011Classi           $c0007: Chierico livello 48
+|                    Druido livello 48
+| $c0011Costo            $c0007: 120 mana
+| $c0011Tipo di danno    $c0007: -
+| $c0011Danno            $c0007: -
+| $c0011Durata           $c0007: livello/10 ore
+| $c0011Lag              $c0007: 1 round
+| $c0011Spellfail        $c0007: 0
+| $c0011Area effetto     $c0007: te e il tuo gruppo presente nella stanza
+| $c0011Tiro Salvezza    $c0007: -
+| $c0011Allineamento     $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
+|______________________________________________________________________
+|
+| $c0015Effetto:$c0007
+|
+|  Evoca uno scudo di protezione dal freddo su chi lancia l'incantesimo
+|  e su ogni membro del suo gruppo che si trova nella stanza.
+|  Ognuno riceve punti di resistenza al freddo:
+|    monoclasse   : 40 + SP/2, massimo 65
+|    multiclasse  : 40 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato una volta sola al cast).
+|  Chi ha gia' la protezione di gruppo non viene toccato.
+|  Non si somma alla protezione singola (protection from cold): se hai entrambe
+|  conta la migliore. Non abbassa mai una resistenza gia' piu' alta.
+|
+|______________________________________________________________________
+
+$c0013Vedi anche:$c0007 Protection from COLD, PROTECTION FROM FIRE GROUP, ENERGY GROUP, ELECTRICITY GROUP
+
+#
+"PROTECTION FROM ENERGY GROUP"
+
+| $c0011Sintassi         $c0007: cast 'protection from energy group'
+| $c0011Classi           $c0007: Chierico livello 47
+| $c0011Costo            $c0007: 120 mana
+| $c0011Tipo di danno    $c0007: -
+| $c0011Danno            $c0007: -
+| $c0011Durata           $c0007: livello/10 ore
+| $c0011Lag              $c0007: 1 round
+| $c0011Spellfail        $c0007: 0
+| $c0011Area effetto     $c0007: te e il tuo gruppo presente nella stanza
+| $c0011Tiro Salvezza    $c0007: -
+| $c0011Allineamento     $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
+|______________________________________________________________________
+|
+| $c0015Effetto:$c0007
+|
+|  Evoca uno scudo di protezione dall'energia su chi lancia l'incantesimo
+|  e su ogni membro del suo gruppo che si trova nella stanza.
+|  Ognuno riceve punti di resistenza all'energia:
+|    monoclasse   : 40 + SP/2, massimo 65
+|    multiclasse  : 40 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato una volta sola al cast).
+|  Chi ha gia' la protezione di gruppo non viene toccato.
+|  Non si somma alla protezione singola (protection from energy): se hai entrambe
+|  conta la migliore. Non abbassa mai una resistenza gia' piu' alta.
+|
+|______________________________________________________________________
+
+$c0013Vedi anche:$c0007 Protection from ENERGY, PROTECTION FROM FIRE GROUP, COLD GROUP, ELECTRICITY GROUP
+
+#
+"PROTECTION FROM ELECTRICITY GROUP"
+
+| $c0011Sintassi         $c0007: cast 'protection from electricity group'
+| $c0011Classi           $c0007: Chierico livello 46
+|                    Druido livello 47
+| $c0011Costo            $c0007: 120 mana
+| $c0011Tipo di danno    $c0007: -
+| $c0011Danno            $c0007: -
+| $c0011Durata           $c0007: livello/10 ore
+| $c0011Lag              $c0007: 1 round
+| $c0011Spellfail        $c0007: 0
+| $c0011Area effetto     $c0007: te e il tuo gruppo presente nella stanza
+| $c0011Tiro Salvezza    $c0007: -
+| $c0011Allineamento     $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
+|______________________________________________________________________
+|
+| $c0015Effetto:$c0007
+|
+|  Evoca uno scudo di protezione dall'elettricita' su chi lancia l'incantesimo
+|  e su ogni membro del suo gruppo che si trova nella stanza.
+|  Ognuno riceve punti di resistenza all'elettricita':
+|    monoclasse   : 40 + SP/2, massimo 65
+|    multiclasse  : 40 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato una volta sola al cast).
+|  Chi ha gia' la protezione di gruppo non viene toccato.
+|  Non si somma alla protezione singola (protection from electricity): se hai entrambe
+|  conta la migliore. Non abbassa mai una resistenza gia' piu' alta.
+|
+|______________________________________________________________________
+
+$c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP, COLD GROUP, ENERGY GROUP
 
 #
 "PROTECTION FROM DRAIN"
@@ -4361,13 +4594,20 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 | $c0011Area effetto     $c0007: se stessi
 | $c0011Tiro Salvezza    $c0007: -
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: -
+| $c0011Spellpower       $c0007: +SP/2 (mono) o +SP/3 (multi) punti di resistenza
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
-|  Evoca uno scudo protettivo contro i Non-Morti,
-|  conferendo immunita' al drain di livelli/energia.
+|  Evoca uno scudo protettivo contro i Non-Morti, che da' punti di
+|  resistenza al drain di livelli/energia (danno necrotico):
+|    monoclasse   : 45 + SP/2, massimo 65
+|    multiclasse  : 45 + SP/3, massimo 60
+|  (SP = spellpower del lanciatore, calcolato al momento del cast).
+|  La protezione non abbassa mai una resistenza gia' piu' alta e non
+|  rende mai immuni. Finche' e' attiva, il tetto della resistenza
+|  necrotica di un PG sale da 50 (80 se la razza e' immune) fino al
+|  tetto della protezione (65 mono, 60 multi).
 |
 |______________________________________________________________________
 
@@ -4391,9 +4631,17 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di fuoco.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  infuocato dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di fuoco viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di fuoco, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION FROST BREATH"
@@ -4415,9 +4663,17 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di ghiaccio.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  ghiacciato dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di ghiaccio viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di ghiaccio, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION ACID BREATH"
@@ -4439,9 +4695,17 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di acido.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  acido dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di acido viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di acido, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION ELECTRIC BREATH"
@@ -4463,9 +4727,17 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio elettrico.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  elettrico dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di fulmini viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio elettrico, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION GAS BREATH"
@@ -4486,9 +4758,17 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di gas.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  gassoso dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di gas viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di gas, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH
 
 #
 "ENCHANT ARMOR"
@@ -4582,7 +4862,7 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 | $c0011Sintassi         $c0007: cast 'holy word'
 | $c0011Classi           $c0007: Pergamene / oggetti (non apprendibile)
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Radiante
 | $c0011Danno            $c0007: scala col livello del bersaglio
 | $c0011Durata           $c0007: istantanea (+ effetti secondari)
 | $c0011Lag              $c0007: 2 round
@@ -4614,7 +4894,7 @@ $c0013Vedi anche:$c0007 Protection from FIRE,COLD,ELECTRIC
 | $c0011Sintassi         $c0007: cast 'unholy word'
 | $c0011Classi           $c0007: Pergamene / oggetti (non apprendibile)
 | $c0011Costo            $c0007: 30 mana
-| $c0011Tipo di danno    $c0007: Magico
+| $c0011Tipo di danno    $c0007: Necrotico
 | $c0011Danno            $c0007: scala col livello del bersaglio
 | $c0011Durata           $c0007: istantanea (+ effetti secondari)
 | $c0011Lag              $c0007: 2 round
@@ -4854,7 +5134,7 @@ $c0013Vedi anche:$c0007 FIND TRAPS
 #
 "PROTECTION FROM BREATH" "PROTECTION DRAGON BREATH"
 
-| $c0011Sintassi         $c0007: cast 'protection dragon breath' [bersaglio]
+| $c0011Sintassi         $c0007: cast 'protection from breath' [bersaglio]
 | $c0011Classi           $c0007: Pergamene / oggetti (non apprendibile)
 | $c0011Costo            $c0007: 200 mana
 | $c0011Tipo di danno    $c0007: -
@@ -4870,15 +5150,18 @@ $c0013Vedi anche:$c0007 FIND TRAPS
 |
 | $c0015Effetto:$c0007
 |
-|  Protegge dal soffio dei draghi, riducendo i danni da breath.
-|
-|  Tipicamente trovato su pergamene (non e' apprendibile dalle classi).
-|  Per protezioni specifiche vedi protection fire/frost/acid/
-|  electric/gas breath.
+|  Avvolge il bersaglio in un globo protettivo contro tutti e cinque i
+|  soffi di drago (fuoco, ghiaccio, elettricita', acido e gas). Finche'
+|  e' attivo, il danno subito da qualsiasi soffio viene ridotto a 1/4
+|  (-75%).
+|  Non modifica le resistenze elementali e non si cumula con le singole
+|  protezioni elementali dal soffio (la riduzione resta comunque a 1/4).
+|  Non e' apprendibile dalle classi e si trova tipicamente su pergamene
+|  o oggetti.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 PROTECTION FIRE,FROST,ACID,GAS,ELECTRIC BREATH
+$c0013Vedi anche:$c0007 PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "MANA"

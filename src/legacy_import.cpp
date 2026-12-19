@@ -336,27 +336,6 @@ std::size_t legacy_insert_affects(odb::database* db, unsigned long long toon_id,
 	return n;
 }
 
-std::size_t legacy_insert_resistances(odb::database* db, unsigned long long toon_id,
-									  const char_file_u& st) {
-	unsigned immune = 0, m_immune = 0, susc = 0;
-	legacy_derive_resistance_from_file(st, immune, m_immune, susc);
-	std::vector<LegacyResistanceRow> rows;
-	legacy_resistance_rows_from_bitvectors(immune, m_immune, susc, rows);
-
-	std::size_t n = 0;
-	for(const auto& row : rows) {
-		if(row.value == 0) {
-			continue;
-		}
-		std::ostringstream sql;
-		sql << "INSERT INTO character_resistance (toon_id, damage_type, value) VALUES ("
-			<< toon_id << ',' << row.damage_type << ',' << static_cast<int>(row.value) << ')';
-		db->execute(sql.str().c_str());
-		++n;
-	}
-	return n;
-}
-
 struct LegacyAuxStructuredCounts {
 	std::size_t achievements = 0;
 	std::size_t aliases = 0;
@@ -569,6 +548,71 @@ std::size_t legacy_insert_rent(odb::database* db, unsigned long long toon_id,
 
 } /* anonymous */
 
+/** Editpool fuori da char_edit_pool_data: spellfail (character_stats) e
+ *  resistenze (character_resistance edit/over). Da leggere prima del DELETE. */
+struct LegacyEditExtras {
+	bool have_spellfail = false;
+	int edit_spellfail = 0;
+	int overedit_spellfail = 0;
+	std::vector<std::array<int, 3>> resist; /* {bit, edit, over} */
+};
+
+LegacyEditExtras legacy_snapshot_edit_extras(odb::database* db, unsigned long long toon_id) {
+	LegacyEditExtras out;
+	odb::connection_ptr cp(db->connection());
+	auto& mc = static_cast<odb::mysql::connection&>(*cp);
+	MYSQL* h = mc.handle();
+	{
+		std::ostringstream sel;
+		sel << "SELECT edit_spellfail, overedit_spellfail FROM character_stats WHERE toon_id="
+			<< toon_id << " LIMIT 1";
+		if(mysql_query(h, sel.str().c_str()) == 0) {
+			if(MYSQL_RES* res = mysql_store_result(h)) {
+				if(MYSQL_ROW row = mysql_fetch_row(res)) {
+					out.have_spellfail = true;
+					out.edit_spellfail = row[0] ? std::atoi(row[0]) : 0;
+					out.overedit_spellfail = row[1] ? std::atoi(row[1]) : 0;
+				}
+				mysql_free_result(res);
+			}
+		}
+	}
+	{
+		std::ostringstream sel;
+		sel << "SELECT damage_type, edit_value, overedit_value FROM character_resistance "
+			   "WHERE toon_id=" << toon_id << " AND (edit_value <> 0 OR overedit_value <> 0)";
+		if(mysql_query(h, sel.str().c_str()) == 0) {
+			if(MYSQL_RES* res = mysql_store_result(h)) {
+				while(MYSQL_ROW row = mysql_fetch_row(res)) {
+					out.resist.push_back({row[0] ? std::atoi(row[0]) : 0,
+										  row[1] ? std::atoi(row[1]) : 0,
+										  row[2] ? std::atoi(row[2]) : 0});
+				}
+				mysql_free_result(res);
+			}
+		}
+	}
+	return out;
+}
+
+void legacy_restore_edit_extras(odb::database* db, unsigned long long toon_id,
+								const LegacyEditExtras& ex) {
+	if(ex.have_spellfail && (ex.edit_spellfail != 0 || ex.overedit_spellfail != 0)) {
+		std::ostringstream upd;
+		upd << "UPDATE character_stats SET edit_spellfail=" << ex.edit_spellfail
+			<< ", overedit_spellfail=" << ex.overedit_spellfail << " WHERE toon_id=" << toon_id;
+		db->execute(upd.str().c_str());
+	}
+	for(const auto& r : ex.resist) {
+		std::ostringstream ups;
+		ups << "INSERT INTO character_resistance "
+			   "(toon_id, damage_type, edit_value, overedit_value) VALUES ("
+			<< toon_id << ',' << r[0] << ',' << r[1] << ',' << r[2]
+			<< ") ON DUPLICATE KEY UPDATE edit_value=" << r[1] << ", overedit_value=" << r[2];
+		db->execute(ups.str().c_str());
+	}
+}
+
 void legacy_delete_character_rows(odb::database* db, unsigned long long toon_id) {
 	const std::string id = std::to_string(toon_id);
 	db->execute(("DELETE cia FROM character_inventory_affect cia "
@@ -626,6 +670,9 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 			st.edit_pool = saved_pool;
 		}
 
+		/* Spellfail e resistenze editpool non sono nel .dat: snapshot e ripristino. */
+		const LegacyEditExtras extras = legacy_snapshot_edit_extras(db, pg->id);
+
 		legacy_delete_character_rows(db, pg->id);
 		legacy_insert_core(db, pg->id, st);
 		legacy_insert_stats(db, pg->id, st);
@@ -633,7 +680,7 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 		(void)legacy_insert_level_hp(db, pg->id, st);
 		report.skills = legacy_insert_skills(db, pg->id, st);
 		report.affects = legacy_insert_affects(db, pg->id, st);
-		report.resistances = legacy_insert_resistances(db, pg->id, st);
+		legacy_restore_edit_extras(db, pg->id, extras);
 
 		LegacyCharAux aux {};
 		if(legacy_load_char_aux(file_name, aux)) {
@@ -670,15 +717,19 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 		toon_mark_migrated_tx(db, pg->id, CHARACTER_MIGRATION_SCHEMA_VERSION);
 
 		t.commit();
+		resist_edit_persisted_store(pg->name.c_str(), extras.resist);
+		mudlog(LOG_CHECK, "legacy_import: %s kept spellfail %d/%d and %zu editpool resistance(s)",
+			   pg->name.c_str(), extras.edit_spellfail, extras.overedit_spellfail,
+			   extras.resist.size());
 
 		report.ok = true;
 		report.toon_id = pg->id;
 		char buf[256];
 		std::snprintf(buf, sizeof(buf),
 					  "import OK toon_id=%llu core+stats classi=%zu skill=%zu affect=%zu "
-					  "resist=%zu prefs=%zu achie=%zu alias=%zu mercy=%zu oggetti=%zu",
+					  "prefs=%zu achie=%zu alias=%zu mercy=%zu oggetti=%zu",
 					  static_cast<unsigned long long>(pg->id), report.classes, report.skills,
-					  report.affects, report.resistances, report.prefs, report.achievements,
+					  report.affects, report.prefs, report.achievements,
 					  report.aliases, report.mercy, report.inventory);
 		report.message = buf;
 		return true;

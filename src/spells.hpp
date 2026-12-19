@@ -391,8 +391,12 @@ namespace Alarmud {
 #define SPELL_DIVINE_REBUKE         312   /* cleric */
 #define SPELL_THORNBIND             313   /* druid */
 #define SKILL_MIND_SPIKE            314   /* psi */
+#define SPELL_PROT_FIRE_GROUP       315   /* cleric / druid */
+#define SPELL_PROT_COLD_GROUP       316   /* cleric / druid */
+#define SPELL_PROT_ENERGY_GROUP     317   /* cleric */
+#define SPELL_PROT_ELEC_GROUP       318   /* cleric / druid */
 
-#define MAX_EXIST_SPELL         314   /* max number of skills/spells/status */
+#define MAX_EXIST_SPELL         318   /* max number of skills/spells/status */
 
 
 

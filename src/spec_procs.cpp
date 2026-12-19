@@ -38,6 +38,7 @@
 #include "fight.hpp"
 #include "handler.hpp"
 #include "interpreter.hpp"
+#include "magic.hpp"
 #include "magic2.hpp"
 #include "mobact.hpp"
 #include "opinion.hpp"
@@ -364,7 +365,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 									(GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster) - 10)) {
 								sprintf(buf,"[%d] %s %s \n\r",
 										spell_info[i+1].min_level_magic,
-										spells[i],how_good(ch->skills[i+1].learned));
+										spell_practice_label(i, wants_italian_labels(ch)).c_str(),how_good(ch->skills[i+1].learned));
 								send_to_char(buf, ch);
 							}
 						}
@@ -379,7 +380,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 									(GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster) - 10)) {
 								sprintf(buf,"[%d] %s %s \n\r",
 										spell_info[ i + 1 ].min_level_sorcerer, // SALVO mi pare che qui non sia min_level_magic
-										spells[i],how_good(ch->skills[i+1].learned));
+										spell_practice_label(i, wants_italian_labels(ch)).c_str(),how_good(ch->skills[i+1].learned));
 								send_to_char(buf, ch);
 							}
 						}
@@ -389,7 +390,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 			}
 			else {
 				for(; isspace(*arg); arg++);
-				number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+				number = search_spell_name(arg,0,strlen(arg),FALSE);
 				if(number == -1
 						|| (HasClass(ch,CLASS_MAGIC_USER) && spell_info[ number ].min_level_magic <1) // SALVO non si praccano quelle sconosciute
 						|| (HasClass(ch,CLASS_SORCERER) && spell_info[ number ].min_level_sorcerer <1)) { // SALVO non si praccano quelle sconosciute neppure i sorcerer
@@ -462,13 +463,13 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SPELL_CHAIN_LIGHTNING-1],
+					PRINCIPE,spell_practice_label(SPELL_CHAIN_LIGHTNING-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SPELL_CHAIN_LIGHTNING].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -596,7 +597,7 @@ MOBSPECIAL_FUNC(ClericGuildMaster) {
 							(spell_info[i+1].min_level_cleric <=
 							 (GetMaxLevel(guildmaster) < 10 ? 0 : GetMaxLevel(guildmaster)-10))) {
 						sprintf(buf,"[%d] %s %s \n\r",
-								spell_info[i+1].min_level_cleric,spells[i],
+								spell_info[i+1].min_level_cleric,spell_practice_label(i, wants_italian_labels(ch)).c_str(),
 								how_good(ch->skills[i+1].learned));
 						send_to_char(buf, ch);
 					}
@@ -605,7 +606,7 @@ MOBSPECIAL_FUNC(ClericGuildMaster) {
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1
 				|| (HasClass(ch,CLASS_CLERIC) && spell_info[ number ].min_level_cleric <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("You do not know of this spell...\n\r", ch);
@@ -667,13 +668,13 @@ MOBSPECIAL_FUNC(ClericGuildMaster) {
 			send_to_char(buf, ch);
 			send_to_char("Puoi praticare questa skills:\n\r", ch);
 			sprintf(buf,"[%d] %s %s \n\r",
-					PRINCIPE,spells[SPELL_CURE_CRITIC-1],
+					PRINCIPE,spell_practice_label(SPELL_CURE_CRITIC-1, wants_italian_labels(ch)).c_str(),
 					how_good(ch->skills[SPELL_CURE_CRITIC].learned));
 			send_to_char(buf, ch);
 			return(TRUE);
 		}
 		for(; isspace(*arg); arg++);
-		number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+		number = search_spell_name(arg,0,strlen(arg),FALSE);
 		if(number == -1) {
 			send_to_char("Non conosco questa pratica...\n\r", ch);
 			return(TRUE);
@@ -772,13 +773,13 @@ MOBSPECIAL_FUNC(ThiefGuildMaster) {
 				send_to_char(buf, ch);
 				send_to_char("Puoi praticare questa skills:\n\r", ch);
 				sprintf(buf,"[%d] %s %s \n\r",
-						PRINCIPE,spells[SKILL_HIDE-1],
+						PRINCIPE,spell_practice_label(SKILL_HIDE-1, wants_italian_labels(ch)).c_str(),
 						how_good(ch->skills[SKILL_HIDE].learned));
 				send_to_char(buf, ch);
 				return(TRUE);
 			}
 			for(; isspace(*arg); arg++);
-			number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+			number = search_spell_name(arg,0,strlen(arg),FALSE);
 			if(number == -1) {
 				send_to_char("Non conosco questa pratica...\n\r", ch);
 				return(TRUE);
@@ -1011,13 +1012,13 @@ MOBSPECIAL_FUNC(WarriorGuildMaster) {
 				send_to_char(buf, ch);
 				send_to_char("Puoi praticare questa skills:\n\r", ch);
 				sprintf(buf,"[%d] %s %s \n\r",
-						PRINCIPE,spells[SKILL_RESCUE-1],
+						PRINCIPE,spell_practice_label(SKILL_RESCUE-1, wants_italian_labels(ch)).c_str(),
 						how_good(ch->skills[SKILL_RESCUE].learned));
 				send_to_char(buf, ch);
 				return(TRUE);
 			}
 			for(; isspace(*arg); arg++);
-			number = old_search_block(arg,0,strlen(arg),spells,FALSE);
+			number = search_spell_name(arg,0,strlen(arg),FALSE);
 			if(number == -1) {
 				send_to_char("Non conosco questa pratica...\n\r", ch);
 				return(TRUE);
@@ -2531,8 +2532,8 @@ int GreyParamedic(struct char_data* ch, int cmd, char* arg, struct char_data* mo
 
 							act("$n utters the words 'judicandus dies'.",
 								1, ch, 0, 0, TO_ROOM);
-							cast_cure_light(GetMaxLevel(ch), ch, "",
-											SPELL_TYPE_SPELL, most_hurt, 0);
+							CastClericHeal(GetMaxLevel(ch), ch, most_hurt,
+											ClericEnergyPower::Light);
 							return(TRUE);
 						}
 					}
@@ -2546,8 +2547,8 @@ int GreyParamedic(struct char_data* ch, int cmd, char* arg, struct char_data* mo
 
 						act("$n utters the words 'die punk'.",
 							1, ch, 0, 0, TO_ROOM);
-						cast_cause_light(GetMaxLevel(ch), ch, "",
-										 SPELL_TYPE_SPELL, most_hurt, 0);
+						CastClericHarm(GetMaxLevel(ch), ch, most_hurt,
+										 ClericEnergyPower::Light);
 						return(TRUE);
 					}
 					else {
@@ -2610,8 +2611,8 @@ MOBSPECIAL_FUNC(AmberParamedic) {
 
 							act("$n utters the words 'judicandus dies'.",
 								1, ch, 0, 0, TO_ROOM);
-							cast_cure_light(GetMaxLevel(ch), ch, "",
-											SPELL_TYPE_SPELL, most_hurt, 0);
+							CastClericHeal(GetMaxLevel(ch), ch, most_hurt,
+											ClericEnergyPower::Light);
 							return(TRUE);
 						}
 					}
@@ -2625,8 +2626,8 @@ MOBSPECIAL_FUNC(AmberParamedic) {
 
 						act("$n utters the words 'die punk'.",
 							1, ch, 0, 0, TO_ROOM);
-						cast_cause_light(GetMaxLevel(ch), ch, "",
-										 SPELL_TYPE_SPELL, most_hurt, 0);
+						CastClericHarm(GetMaxLevel(ch), ch, most_hurt,
+										 ClericEnergyPower::Light);
 						return(TRUE);
 					}
 					else {
@@ -4437,6 +4438,9 @@ ROOMSPECIAL_FUNC(Fountain) {
 		if(cmd == CMD_ENTER && procarea_try_enter_nebbia(ch, arg)) {
 			return TRUE;
 		}
+		if(cmd == CMD_ENTER && procarea_try_enter_fontana(ch, arg)) {
+			return TRUE;
+		}
 	}
 
 	if(cmd==CMD_FILL) {
@@ -4951,10 +4955,15 @@ MOBSPECIAL_FUNC(paramedics) {
 							return(FALSE);
 						}
 
+						/* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+						if(npc_own_anti_magic(ch)) {
+							return false;
+						}
+
 						act("$n utters the words 'judicandus dies' in unison.",
 							1, ch, 0, 0, TO_ROOM);
-						cast_cure_light(GetMaxLevel(ch), ch, "",
-										SPELL_TYPE_SPELL, most_hurt, 0);
+						CastClericHeal(GetMaxLevel(ch), ch, most_hurt,
+										ClericEnergyPower::Light);
 						return(TRUE);
 					}
 				}
@@ -5904,6 +5913,11 @@ MOBSPECIAL_FUNC(magic_user2) {
 
 	if(check_nomagic(ch, 0, 0)) {
 		return(FALSE);
+	}
+
+	/* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+	if(npc_own_anti_magic(ch)) {
+		return false;
 	}
 
 	vict = ch->specials.fighting;
@@ -6917,8 +6931,8 @@ void RakdaMinor(struct char_data* ch, struct char_data* vict) {
 	case 7:
 		act("$c0013Una pagina di Rakda si stacca e si posa sulle tue ferite.$c0007", TRUE, ch, 0,0,TO_CHAR);
 		act("$c0013Una strana pagina colorata svolazzando si posa sulle ferite di $n.$c0007", TRUE, ch, 0,0,TO_ROOM);
-		cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
-		cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
+		CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
 		break;
 	case 8:
 		act("$c0013Attorno a $n crescono decine di biancospini che lo ostacolano$c0007", TRUE, vict, 0,0,TO_ROOM);

@@ -53,7 +53,7 @@ bool inventory_overflow_begin_persist(struct char_data* ch, InventoryOverflowHol
 
 /**
  * Dopo il save: reattach=true (LD/checkpoint, pezzi restano usabili) oppure
- * extract (forcerent / fine sessione mondo) — i pezzi restano solo in overflow DB.
+ * extract (forcerent / fine sessione mondo) - i pezzi restano solo in overflow DB.
  */
 void inventory_overflow_finish_persist(InventoryOverflowHold& hold, bool reattach);
 

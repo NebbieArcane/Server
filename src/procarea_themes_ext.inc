@@ -134,7 +134,7 @@ static const ProcRoomTemplate kTheme26Corridors[] = {
 };
 
 static const ProcRoomTemplate kTheme26Treasures[] = {
-	{ "Cavità della Corteccia d'Oro",
+	{ "Cavita' della Corteccia d'Oro",
 	  "Schegge preziose si staccano da un tronco antico.\n"
 	  "Resina ambrata racchiude insetti dimenticati.\n"
 	  "Un suono lontano si spegne appena volgi la testa.\n"

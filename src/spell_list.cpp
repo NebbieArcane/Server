@@ -265,7 +265,7 @@ void boot_spells() {
 		   /*mana        */ 35,
 		   /*target      */ TAR_CHAR_ROOM | TAR_FIGHT_VICT | TAR_VIOLENT,
 		   /*funzione    */ cast_harm,
-		   /*spell fail  */ 200,
+		   /*spell fail  */ 500,
 		   /*align       */ -2,
 		   /*ostile      */ 25);
 
@@ -607,7 +607,7 @@ void boot_spells() {
 		   /*mana        */ 50,
 		   /*target      */ TAR_FIGHT_SELF | TAR_CHAR_ROOM,
 		   /*funzione    */ cast_heal,
-		   /*spell fail  */ 310,
+		   /*spell fail  */ 500,
 		   /*align       */ 1,
 		   /*ostile      */ -1);
 
@@ -1781,7 +1781,7 @@ void boot_spells() {
 		   /*align       */ 0,
 		   /*ostile      */ 0);
 
-	/* cast_mana — object-only mana refill (potions/wands/staves) */
+	/* cast_mana - object-only mana refill (potions/wands/staves) */
 	spello(100,
 		   /*beats       */ 12,
 		   /*min position*/ POSITION_FIGHTING,
@@ -2783,7 +2783,7 @@ void boot_spells() {
 		   /*Ranger      */ IMMORTALE,
 		   /*psIonic     */ IMMORTALE,
 		   /*mana        */ 50,
-		   /*target      */ TAR_CHAR_ROOM | TAR_VIOLENT,
+		   /*target      */ TAR_CHAR_ROOM,
 		   /*funzione    */ cast_haste,
 		   /*spell fail  */ 0,
 		   /*align       */ 0,
@@ -3001,7 +3001,7 @@ void boot_spells() {
 		   /*mana        */ 30,
 		   /*target      */ TAR_FIGHT_SELF | TAR_CHAR_ROOM,
 		   /*funzione    */ cast_minor_heal,
-		   /*spell fail  */ 80,
+		   /*spell fail  */ 310,
 		   /*align       */ 1,
 		   /*ostile      */ -1);
 
@@ -3019,7 +3019,7 @@ void boot_spells() {
 		   /*mana        */ 30,
 		   /*target      */ TAR_CHAR_ROOM | TAR_FIGHT_VICT | TAR_VIOLENT,
 		   /*funzione    */ cast_minor_harm,
-		   /*spell fail  */ 80,
+		   /*spell fail  */ 310,
 		   /*align       */ -1,
 		   /*ostile      */ 5);
 
@@ -4406,6 +4406,78 @@ void boot_spells() {
 		   /*mana        */ 40,
 		   /*target      */ TAR_CHAR_ROOM|TAR_SELF_ONLY,
 		   /*funzione    */ cast_prot_elec,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_fire_group */
+	spello(315,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 49,
+		   /*Druid       */ 49,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_fire_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_cold_group */
+	spello(316,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 48,
+		   /*Druid       */ 48,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_cold_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_energy_group */
+	spello(317,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 47,
+		   /*Druid       */ IMMORTALE,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_energy_group,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
+	/* cast_prot_elec_group */
+	spello(318,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ 46,
+		   /*Druid       */ 47,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 120,
+		   /*target      */ TAR_IGNORE,
+		   /*funzione    */ cast_prot_elec_group,
 		   /*spell fail  */ 0,
 		   /*align       */ 0,
 		   /*ostile      */ -1);
