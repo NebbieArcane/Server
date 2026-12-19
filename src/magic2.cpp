@@ -2658,39 +2658,34 @@ void spell_green_slime(byte level, struct char_data* ch,
 
 void spell_prot_dragon_breath(byte level, struct char_data* ch,
 							  struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
+	if(victim == nullptr) {
 		return;
 	}
 
 	if(!affected_by_spell(victim, SPELL_PROT_DRAGON_BREATH)) {
 		if(ch != victim) {
-			act("$n evoca attorno a se un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi un $c0012globo di protezione$c0007 contro i draghi attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_VICT);
+			act("$n evoca un $c0012globo di protezione$c0007 contro i draghi attorno a $N.", FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act("Evochi un $c0012globo di protezione$c0007 contro i draghi attorno a $N.", FALSE, ch, nullptr, victim, TO_CHAR);
+			act("$n evoca attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, nullptr, victim, TO_VICT);
 		}
 		else {
-			act("$n evoca attorno a se un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_CHAR);
+			act("$n evoca attorno a se un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act("Evochi attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, nullptr, victim, TO_CHAR);
 		}
 
+		struct affected_type af {};
 		af.type      = SPELL_PROT_DRAGON_BREATH;
 		af.modifier  = 0;
 		af.location  = APPLY_NONE;
 		af.bitvector = 0;
-		af.duration  = (int)level/10;
+		af.duration  = static_cast<int>(level) / 10;
 		affect_to_char(victim, &af);
 	}
 	else {
-		if(ch != victim) {
-			sprintf(buf,"Il $c0012globo di protezione$c0007 dal soffio dei draghi avvolge gia' $N.");
-		}
-		else {
-			sprintf(buf,"Il $c0012globo di protezione$c0007 dal soffio dei draghi ti avvolge gia'.");
-		}
-		act(buf, FALSE, ch, 0, victim, TO_CHAR);
+		const char* msg = (ch != victim)
+			? "Il $c0012globo di protezione$c0007 dal soffio dei draghi avvolge gia' $N."
+			: "Il $c0012globo di protezione$c0007 dal soffio dei draghi ti avvolge gia'.";
+		act(msg, FALSE, ch, nullptr, victim, TO_CHAR);
 	}
 }
 
@@ -2961,6 +2956,45 @@ void prot_group_apply(byte level, struct char_data* ch, int spl, unsigned long i
 	}
 }
 
+void prot_dragon_breath_apply(byte level, struct char_data* ch,
+							  struct char_data* victim, int spl,
+							  const std::string& soffio) {
+	if(victim == nullptr) {
+		return;
+	}
+
+	if(!affected_by_spell(victim, spl)) {
+		if(ch != victim) {
+			const std::string to_room = "$n evoca uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + " attorno a $N.";
+			const std::string to_char = "Evochi uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + " attorno a $N.";
+			const std::string to_vict = "$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + ".";
+			act(to_room.c_str(), FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act(to_char.c_str(), FALSE, ch, nullptr, victim, TO_CHAR);
+			act(to_vict.c_str(), FALSE, ch, nullptr, victim, TO_VICT);
+		}
+		else {
+			const std::string to_room = "$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + ".";
+			const std::string to_char = "Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + ".";
+			act(to_room.c_str(), FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act(to_char.c_str(), FALSE, ch, nullptr, victim, TO_CHAR);
+		}
+
+		struct affected_type af {};
+		af.type      = spl;
+		af.modifier  = 0;
+		af.location  = APPLY_NONE;
+		af.bitvector = 0;
+		af.duration  = static_cast<int>(level) / 10;
+		affect_to_char(victim, &af);
+	}
+	else {
+		const std::string msg = (ch != victim)
+			? "$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio " + soffio + " intorno a se."
+			: "Hai gia' uno $c0011scudo$c0007 di protezione dal soffio " + soffio + " intorno a te.";
+		act(msg.c_str(), FALSE, ch, nullptr, victim, TO_CHAR);
+	}
+}
+
 } // namespace
 
 void spell_prot_fire_group(byte level, struct char_data* ch,
@@ -2985,194 +3019,26 @@ void spell_prot_elec_group(byte level, struct char_data* ch,
 
 void spell_prot_dragon_breath_fire(byte level, struct char_data* ch,
 								   struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_FIRE)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_FIRE;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0009infuocato$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0009infuocato$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_FIRE, "$c0009infuocato$c0007");
 }
 
 void spell_prot_dragon_breath_frost(byte level, struct char_data* ch,
 									struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_FROST)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_FROST;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0014ghiacciato$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0014ghiacciato$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_FROST, "$c0014ghiacciato$c0007");
 }
-
 
 void spell_prot_dragon_breath_elec(byte level, struct char_data* ch,
 								   struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_ELEC)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_ELEC;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0012elettrico$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0012elettrico$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_ELEC, "$c0012elettrico$c0007");
 }
-
 
 void spell_prot_dragon_breath_acid(byte level, struct char_data* ch,
 								   struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_ELEC)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_ACID;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0010acido$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0010acido$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_ACID, "$c0010acido$c0007");
 }
-
 
 void spell_prot_dragon_breath_gas(byte level, struct char_data* ch,
 								  struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_ELEC)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_GAS;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0011gassoso$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0011gassoso$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_GAS, "$c0011gassoso$c0007");
 }
 } // namespace Alarmud

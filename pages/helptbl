@@ -9955,9 +9955,17 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di fuoco.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  infuocato dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di fuoco viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di fuoco, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION FROST BREATH"
@@ -9979,9 +9987,17 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di ghiaccio.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  ghiacciato dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di ghiaccio viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di ghiaccio, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION ACID BREATH"
@@ -10003,9 +10019,17 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di acido.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  acido dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di acido viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di acido, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION ELECTRIC BREATH"
@@ -10027,9 +10051,17 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio elettrico.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  elettrico dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di fulmini viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio elettrico, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "PROTECTION GAS BREATH"
@@ -10050,9 +10082,17 @@ $c0013Vedi anche:$c0007 Protection from ELECTRICITY, PROTECTION FROM FIRE GROUP,
 |
 | $c0015Effetto:$c0007
 |
-|  Come 'protection dragon breath', ma solo contro il soffio di gas.
+|  Evoca attorno al bersaglio uno scudo protettivo contro il soffio
+|  gassoso dei draghi. Finche' e' attivo, il danno subito dal soffio
+|  di gas viene ridotto a 1/4 (-75%).
+|  Agisce solo sul soffio di gas, non modifica le resistenze
+|  elementali e non si cumula con 'protection from breath' (la riduzione
+|  resta comunque a 1/4). Se il bersaglio ha gia' questa protezione,
+|  l'incantesimo non ha effetto.
 |
 |______________________________________________________________________
+
+$c0013Vedi anche:$c0007 PROTECTION FROM BREATH, PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH
 
 #
 "ENCHANT ARMOR"
@@ -10418,7 +10458,7 @@ $c0013Vedi anche:$c0007 FIND TRAPS
 #
 "PROTECTION FROM BREATH" "PROTECTION DRAGON BREATH"
 
-| $c0011Sintassi         $c0007: cast 'protection dragon breath' [bersaglio]
+| $c0011Sintassi         $c0007: cast 'protection from breath' [bersaglio]
 | $c0011Classi           $c0007: Pergamene / oggetti (non apprendibile)
 | $c0011Costo            $c0007: 200 mana
 | $c0011Tipo di danno    $c0007: -
@@ -10434,15 +10474,18 @@ $c0013Vedi anche:$c0007 FIND TRAPS
 |
 | $c0015Effetto:$c0007
 |
-|  Protegge dal soffio dei draghi, riducendo i danni da breath.
-|
-|  Tipicamente trovato su pergamene (non e' apprendibile dalle classi).
-|  Per protezioni specifiche vedi protection fire/frost/acid/
-|  electric/gas breath.
+|  Avvolge il bersaglio in un globo protettivo contro tutti e cinque i
+|  soffi di drago (fuoco, ghiaccio, elettricita', acido e gas). Finche'
+|  e' attivo, il danno subito da qualsiasi soffio viene ridotto a 1/4
+|  (-75%).
+|  Non modifica le resistenze elementali e non si cumula con le singole
+|  protezioni elementali dal soffio (la riduzione resta comunque a 1/4).
+|  Non e' apprendibile dalle classi e si trova tipicamente su pergamene
+|  o oggetti.
 |
 |______________________________________________________________________
 
-$c0013Vedi anche:$c0007 PROTECTION FIRE,FROST,ACID,GAS,ELECTRIC BREATH
+$c0013Vedi anche:$c0007 PROTECTION FIRE BREATH, PROTECTION FROST BREATH, PROTECTION ELECTRIC BREATH, PROTECTION ACID BREATH, PROTECTION GAS BREATH
 
 #
 "MANA"
