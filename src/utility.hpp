@@ -327,6 +327,8 @@ int SpellpowerDispelLevelBonus(struct char_data* ch);
 int SpellpowerDispelPctBonus(struct char_data* ch, struct char_data* victim);
 /** auto_dispel: fasce mono (un tiro/cast) oppure soglia livello per gli altri. */
 bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool auto_dispel);
+/** False se entrambi i tiri (1o e 2o Spellpower) sono 0% e non c'e' auto_dispel. */
+bool DispelHasAnyChance(struct char_data* ch, struct char_data* victim, bool auto_dispel);
 bool AttackUsesSpellpower(int attacktype);
 /** True per spell che colpiscono la stanza / multi-target (bonus AOE). */
 bool AttackIsAreaSpell(int attacktype);

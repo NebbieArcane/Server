@@ -6311,6 +6311,25 @@ int SpellpowerDispelPctBonus(struct char_data* ch, struct char_data* victim) {
 	return pct;
 }
 
+namespace {
+/* 1o tiro (1d100, valido per tutti inclusi i monoclasse):
+ * chance = clamp(max(1, save) * 5 + dispel_bonus - diff * level_diff_penalty, 0, 100)
+ * Ritorna 0 se la vittima ha auto_save. */
+int DispelFirstRollChance(struct char_data* ch, struct char_data* victim) {
+	bool auto_save = false;
+	const int save = effective_save_spell(victim, SAVING_SPELL, &auto_save);
+	if(auto_save) {
+		return 0;
+	}
+	const DispelBalanceConfig& cfg = dispel_balance_config();
+	const int diff = std::max(0, GetMaxLevel(victim) - GetMaxLevel(ch));
+	const int dispel_bonus =
+		IS_PC(ch) ? std::max(0, static_cast<int>(ch->overedit_dispel_bonus)) : 0;
+	const int base = std::max(1, save) * 5;
+	return std::clamp(base + dispel_bonus - diff * cfg.level_diff_penalty, 0, 100);
+}
+} // namespace
+
 bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool auto_dispel) {
 	if(ch == nullptr || victim == nullptr) {
 		return false;
@@ -6318,25 +6337,23 @@ bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool 
 	if(auto_dispel) {
 		return true;
 	}
-	/* 1o tiro (1d100, valido per tutti inclusi i monoclasse):
-	 * chance = clamp(max(1, save) * 5 + dispel_bonus - diff * level_diff_penalty, 0, 100) */
-	bool auto_save = false;
-	const int save = effective_save_spell(victim, SAVING_SPELL, &auto_save);
-	if(!auto_save) {
-		const DispelBalanceConfig& cfg = dispel_balance_config();
-		const int diff = std::max(0, GetMaxLevel(victim) - GetMaxLevel(ch));
-		const int dispel_bonus =
-			IS_PC(ch) ? std::max(0, static_cast<int>(ch->overedit_dispel_bonus)) : 0;
-		const int base = std::max(1, save) * 5;
-		const int chance_1 =
-			std::clamp(base + dispel_bonus - diff * cfg.level_diff_penalty, 0, 100);
-		if(chance_1 > 0 && number(1, 100) <= chance_1) {
-			return true;
-		}
+	const int chance_1 = DispelFirstRollChance(ch, victim);
+	if(chance_1 > 0 && number(1, 100) <= chance_1) {
+		return true;
 	}
 	/* 2o tiro (1d100): seconda chance da Spellpower (solo caster puri). */
 	const int pct = SpellpowerDispelPctBonus(ch, victim);
 	return pct > 0 && number(1, 100) <= pct;
+}
+
+bool DispelHasAnyChance(struct char_data* ch, struct char_data* victim, bool auto_dispel) {
+	if(ch == nullptr || victim == nullptr) {
+		return false;
+	}
+	if(auto_dispel) {
+		return true;
+	}
+	return DispelFirstRollChance(ch, victim) > 0 || SpellpowerDispelPctBonus(ch, victim) > 0;
 }
 
 bool AttackUsesSpellpower(int attacktype) {

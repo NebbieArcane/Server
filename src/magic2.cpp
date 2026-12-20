@@ -1712,6 +1712,13 @@ void spell_dispel_magic(byte level, struct char_data* ch,
 		yes = (GetMaxLevel(victim) <= dispel_level) ? TRUE : FALSE;
 	}
 
+	/* 0% su entrambi i tiri: DispelAffectSucceeded fallira' sempre (senza tirare),
+	 * quindi l'eventuale aggro del bersaglio sul sanct resta invariato. */
+	if(!DispelHasAnyChance(ch, victim, yes != 0)) {
+		act("Non hai alcuna possibilita' di dispellare gli incantesimi su $N.",
+			FALSE, ch, 0, victim, TO_CHAR);
+	}
+
 	if(affected_by_spell(victim,SPELL_INVISIBLE))
 		if(DispelAffectSucceeded(ch, victim, yes)) {
 			affect_from_char(victim,SPELL_INVISIBLE);
