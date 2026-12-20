@@ -1237,6 +1237,8 @@ bool CheckEquilibrium(struct char_data* ch) {
 }
 
 
+bool equipment_grants_invis(struct char_data* ch);
+
 void appear(struct char_data* ch) {
 	act("$n appare improvvisamente!", FALSE, ch,0,0,TO_ROOM);
 
@@ -1543,6 +1545,13 @@ void stop_fighting(struct char_data* ch) {
 		GET_POS(ch) = POSITION_STANDING;
 	}
 	update_pos(ch);
+
+	/* Fine combattimento: ripristina l'invisibilita' da equipaggiamento
+	 * sospesa da affect_total() durante il fight. */
+	if(GET_POS(ch) > POSITION_DEAD && !IS_AFFECTED(ch, AFF_INVISIBLE) &&
+			equipment_grants_invis(ch)) {
+		affect_total(ch);
+	}
 }
 
 
@@ -2907,6 +2916,7 @@ struct CompactCombatEntry {
 	DeflectKind deflect;       /* != None: incantesimo d'arma fermato da una protezione */
 	int deflected;             /* quante volte e' stato fermato */
 	std::array<std::string, 3> deflect_lines; /* righe per attaccante, vittima, stanza */
+	int dodges = 0;            /* schivate complete del monaco (MonkDodge), mai danno */
 };
 
 std::vector<CompactCombatEntry> g_compact_entries;
@@ -3119,6 +3129,45 @@ constexpr std::array<CompactTier, 13> compact_tiers{{
 	const attack_hit_type& wt = attack_hit_text[weapon_index];
 
 	std::string out;
+	const bool show_misses = e.misses > 0 && !no_miss;
+	const bool show_dodges = e.dodges > 0; /* visibili anche con nomiss */
+	const std::string dodge_text = e.dodges == 1 ? std::string("1 schivato") :
+								   std::to_string(e.dodges) + " schivati";
+	if(e.hits == 0 && show_dodges && !show_misses) {
+		/* solo schivate: la riga della schivata, conteggio se piu' d'una */
+		const std::string times = e.dodges > 1 ? " (" + compact_times(e.dodges) + ")" : "";
+		switch(role) {
+		case CombatViewRole::Attacker:
+			out = "$N schiva l'attacco" + times + ".";
+			break;
+		case CombatViewRole::Victim:
+			out = "Schivi l'attacco" + times + ".";
+			break;
+		case CombatViewRole::Room:
+			out = "$N schiva l'attacco di $n" + times + ".";
+			break;
+		}
+		return out;
+	}
+	if(e.hits == 0 && show_misses && show_dodges) {
+		/* mancati e schivate: "ti manca (1 volta, 2 schivati)." */
+		const std::string times = " (" + compact_times(e.misses) + ", " + dodge_text + ")";
+		switch(role) {
+		case CombatViewRole::Attacker:
+			out = "manchi $N" + times + ".";
+			break;
+		case CombatViewRole::Victim:
+			out = "$n ti manca" + times + ".";
+			break;
+		case CombatViewRole::Room:
+			out = "$n manca $N" + times + ".";
+			break;
+		}
+		return out;
+	}
+	if(e.hits == 0 && e.misses == 0) {
+		return out; /* nessun colpo da mostrare */
+	}
 	if(e.hits == 0) {
 		/* tutto a vuoto: con i mancanti nascosti niente conteggio */
 		const std::string times = (!no_miss && e.misses > 1) ? " " + compact_times(e.misses) : "";
@@ -3192,6 +3241,9 @@ constexpr std::array<CompactTier, 13> compact_tiers{{
 	if(!no_miss && e.misses > 0) {
 		out += role == CombatViewRole::Victim ? ", mancandoti " : ", mancandol$B ";
 		out += compact_times(e.misses);
+	}
+	if(show_dodges) {
+		out += " (" + dodge_text + ")";
 	}
 	out += tier.strong ? "!" : ".";
 	return out;
@@ -3318,6 +3370,9 @@ void compact_send_line(const CompactCombatEntry& e, char_data* to, CombatViewRol
 	}
 	else {
 		line = compact_melee_line(e, role, no_miss);
+		if(line.empty()) {
+			return;
+		}
 	}
 	if(role == CombatViewRole::Attacker && viewer_has_pwp(to, PWP_MODE)) {
 		append_pwp_damage(line, "$c0003", false, std::max(0, e.dam));
@@ -3679,6 +3734,7 @@ void compact_flush_if(Pred&& pred) {
 				groups[g].dam += e.dam;
 				groups[g].regen += e.regen;
 				groups[g].deflected += e.deflected;
+				groups[g].dodges += e.dodges;
 				if(groups[g].immunity_msg == nullptr) {
 					groups[g].immunity_msg = e.immunity_msg;
 				}
@@ -3778,7 +3834,7 @@ void compact_record(char_data* ch, char_data* victim, int type, bool weapon_spel
 	}
 	compact_push_entry(CompactCombatEntry{
 		ch, victim, type, weapon_spell, fireshield, hit_ok ? 1 : 0, hit_ok ? 0 : 1,
-		hit_ok ? std::max(0, dam) : 0, immunity_msg, 0, DeflectKind::None, 0, {}});
+		hit_ok ? std::max(0, dam) : 0, immunity_msg, 0, DeflectKind::None, 0, {}, 0});
 }
 
 /* Incantesimo d'arma fermato da una protezione: una voce per
@@ -3794,7 +3850,21 @@ void compact_record_deflect(char_data* ch, char_data* victim, int type, DeflectK
 		}
 	}
 	compact_push_entry(CompactCombatEntry{
-		ch, victim, type, true, fireshield, 0, 0, 0, nullptr, 0, kind, 1, lines});
+		ch, victim, type, true, fireshield, 0, 0, 0, nullptr, 0, kind, 1, lines, 0});
+}
+
+/* Schivata completa del monaco: si somma alla voce normale di mischia
+ * (ch, victim, type), senza toccare colpi, mancati e danno. */
+void compact_record_dodge(char_data* ch, char_data* victim, int type) {
+	for(auto& e : g_compact_entries) {
+		if(e.ch == ch && e.victim == victim && e.type == type && !e.weapon_spell &&
+				!e.fireshield && e.deflect == DeflectKind::None) {
+			++e.dodges;
+			return;
+		}
+	}
+	compact_push_entry(CompactCombatEntry{
+		ch, victim, type, false, false, 0, 0, 0, nullptr, 0, DeflectKind::None, 0, {}, 1});
 }
 
 /* Rigenerazione del troll dopo un colpo gia' contato in una voce compatta
@@ -4195,6 +4265,76 @@ static void DeflectMessages(char_data* ch, char_data* v, int type, DeflectKind k
 		compact_flush_if_idle();
 	}
 }
+
+/* Schivata completa del monaco (MonkDodge) sul colpo in corso di HitVictim:
+ * DamageMessages stampa la schivata al posto del mancato. Solo confronto di
+ * puntatori, azzerato al primo uso e all'uscita dalla guardia. */
+namespace {
+const char_data* g_monk_dodge_attacker = nullptr;
+const char_data* g_monk_dodge_victim = nullptr;
+
+class MonkDodgeGuard {
+public:
+	MonkDodgeGuard(const char_data* ch, const char_data* v, bool active) {
+		if(active) {
+			g_monk_dodge_attacker = ch;
+			g_monk_dodge_victim = v;
+		}
+	}
+	~MonkDodgeGuard() {
+		g_monk_dodge_attacker = nullptr;
+		g_monk_dodge_victim = nullptr;
+	}
+	MonkDodgeGuard(const MonkDodgeGuard&) = delete;
+	MonkDodgeGuard& operator=(const MonkDodgeGuard&) = delete;
+};
+
+[[nodiscard]] bool take_monk_dodge(const char_data* ch, const char_data* v) {
+	if(g_monk_dodge_attacker == nullptr || g_monk_dodge_attacker != ch ||
+			g_monk_dodge_victim != v) {
+		return false;
+	}
+	g_monk_dodge_attacker = nullptr;
+	g_monk_dodge_victim = nullptr;
+	return true;
+}
+
+/* Righe della schivata del monaco con le opzioni COMBAT di chi guarda:
+ * nascosta niente, completa subito, compatta sommata alla riga del turno
+ * dell'attacco (visibile anche con nomiss). */
+void MonkDodgeMessages(char_data* ch, char_data* v, int type) {
+	const std::string to_char = "$N schiva l'attacco.";
+	const std::string to_vict = "Schivi l'attacco.";
+	const std::string to_room = "$N schiva l'attacco di $n.";
+	const bool compact = type != TYPE_RANGE_WEAPON && compact_recordable(ch, v);
+	if(compact) {
+		compact_record_dodge(ch, v, type);
+	}
+	for_each_combat_viewer(ch, v, [&](char_data* to, CombatViewRole role) {
+		const CombatLineView view = combat_line_view(to, ch, v);
+		if(view.mode == combat_view::Mode::Hidden ||
+				(compact && view.mode == combat_view::Mode::Compact)) {
+			return;
+		}
+		std::string line = role == CombatViewRole::Attacker ? to_char :
+						   role == CombatViewRole::Victim ? to_vict : to_room;
+		/* [0] PWP come sui mancati */
+		if(role == CombatViewRole::Attacker && viewer_has_pwp(to, PWP_MODE)) {
+			append_pwp_damage(line, "$c0003", false, 0);
+		}
+		else if(role == CombatViewRole::Victim && viewer_has_pwp(to, PWP_MODE)) {
+			append_pwp_damage(line, "$c0001", false, 0);
+		}
+		else if(role == CombatViewRole::Room && viewer_has_pwp(to, PWP_ALL_MODE)) {
+			append_room_pwp_damage(line, to, ch, 0);
+		}
+		act_to_one(line.c_str(), FALSE, ch, nullptr, v, to);
+	});
+	if(compact) {
+		compact_flush_if_idle();
+	}
+}
+} // namespace
 
 int DamageTrivia(struct char_data* ch, struct char_data* v,
 				 int dam, int type, int location, int* stuff_dam) {
@@ -4619,6 +4759,11 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 		/* Colpo d'arma ridotto a 0 (sanctuary, armatura...): mancato. */
 		/* immunita': vittima e stanza leggono il mancato, l'attaccante la
 		 * riga dell'immunita' al posto del suo "manchi". */
+		/* Schivata completa del monaco: la sua riga al posto del mancato. */
+		if(dam == 0 && take_monk_dodge(ch, v)) {
+			MonkDodgeMessages(ch, v, attacktype);
+			return;
+		}
 		/* Visualizzazione compatta: il colpo si conta per la riga di fine
 		 * turno (le armi a distanza restano colpo per colpo). */
 		const bool compact = attacktype != TYPE_RANGE_WEAPON && compact_recordable(ch, v);
@@ -6236,14 +6381,18 @@ DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 	}
 	else {
 		/* reduce damage for dodge skill: */
+		bool monk_dodged = false;
 		if(v->skills && v->skills[ SKILL_DODGE ].learned) {
 			if(number(1,101) <= v->skills[SKILL_DODGE].learned) {
 				dam -= number(1,3);
 				if(HasClass(v, CLASS_MONK)) {
-					MonkDodge(ch, v, &dam);
+					monk_dodged = MonkDodge(ch, v, &dam) != 0;
 				}
 			}
 		}
+		/* dam_func gira comunque (ingaggio, odio, check_killer...): con la
+		 * schivata completa DamageMessages stampa la schivata, non il mancato */
+		const MonkDodgeGuard monk_dodge_guard(ch, v, monk_dodged);
 		dead = (*dam_func)(ch, v, dam, w_type, location);
 	}
 
@@ -8190,16 +8339,12 @@ int GetFormType(struct char_data* ch) {
 int MonkDodge(struct char_data* ch, struct char_data* v, int* dam) {
 	if(number(1, 20000) < v->skills[SKILL_DODGE].learned*
 			GET_LEVEL(v, MONK_LEVEL_IND)) {
+		/* messaggi in DamageMessages (MonkDodgeMessages), con le opzioni COMBAT */
 		*dam = 0;
-		act("Schivi l'attacco", FALSE, ch, 0, v, TO_VICT);
-		act("$N schiva l'attacco", FALSE, ch, 0, v, TO_CHAR);
-		act("$N schiva l'attacco di $n", FALSE, ch, 0, v, TO_NOTVICT);
+		return 1;
 	}
-	else {
-		*dam -= GET_LEVEL(ch, MONK_LEVEL_IND)/10;
-	}
-
-	return(0);
+	*dam -= GET_LEVEL(ch, MONK_LEVEL_IND)/10;
+	return 0;
 }
 
 int BarbarianToHitMagicBonus(struct char_data* ch) {

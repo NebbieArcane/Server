@@ -895,6 +895,40 @@ void affect_modify(struct char_data* ch,byte loc, long mod, long bitv,bool add) 
 }
 
 
+/* True se l'equipaggiamento indossato concede AFF_INVISIBLE
+ * (bitvector dell'oggetto o apply APPLY_SPELL con AFF_INVISIBLE). */
+bool equipment_grants_invis(struct char_data* ch) {
+	for(int i = 0; i < MAX_WEAR; i++) {
+		struct obj_data* o = ch->equipment[i];
+		if(!o) {
+			continue;
+		}
+		if(IS_SET(o->obj_flags.bitvector, AFF_INVISIBLE)) {
+			return true;
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(o->affected[j].location == APPLY_SPELL &&
+					IS_SET(o->affected[j].modifier, AFF_INVISIBLE)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/* True se un affect attivo (es. SPELL_INVISIBLE, invis di gruppo) concede AFF_INVISIBLE. */
+static bool affects_grant_invis(struct char_data* ch) {
+	for(struct affected_type* af = ch->affected; af; af = af->next) {
+		if(IS_SET(af->bitvector, AFF_INVISIBLE)) {
+			return true;
+		}
+		if(af->location == APPLY_SPELL && IS_SET(af->modifier, AFF_INVISIBLE)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /* This updates a character by subtracting everything he is affected by */
 /* restoring original abilities, and then affecting all again           */
 void affect_total(struct char_data* ch) {
@@ -954,6 +988,14 @@ void affect_total(struct char_data* ch) {
 	/* PC: rebuild immune/M_immune/susc from innate + eq + affects so that
 	 * REMOVE_BIT on one source cannot wipe overlapping innate/other sources. */
 	SyncImmunities(ch);
+
+	/* In combattimento l'equipaggiamento non rimette AFF_INVISIBLE
+	 * (evita "appare improvvisamente!" a ogni round, es. swap dual wield).
+	 * Lo spell invisibility resta valido; stop_fighting() lo ripristina. */
+	if(ch->specials.fighting && IS_SET(ch->specials.affected_by, AFF_INVISIBLE) &&
+			equipment_grants_invis(ch) && !affects_grant_invis(ch)) {
+		REMOVE_BIT(ch->specials.affected_by, AFF_INVISIBLE);
+	}
 
 	if(IS_PC(ch)) {
 		/* Bonus editpool: valori positivi riducono lo spellfail (segno negativo).
