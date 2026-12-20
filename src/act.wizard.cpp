@@ -9199,6 +9199,18 @@ void editpool_clear_pending(struct char_data* wiz) {
 }
 
 void editpool_send_confirm_hint(struct char_data* ch, const EditPoolPending& p) {
+	if(p.on_over && (p.is_refund || !p.free_edit)) {
+		send_to_char(
+			p.is_refund
+				? "Overedit a costo fisso: conferma rimborso con "
+				  "$c0015editpool ok$c0007 (xp, rune e oro interi).\n\r"
+				  "Annulla: $c0015editpool no$c0007\n\r"
+				: "Overedit a costo fisso: conferma con $c0015editpool ok$c0007 "
+				  "(si pagano xp, rune e oro insieme).\n\r"
+				  "Annulla: $c0015editpool no$c0007\n\r",
+			ch);
+		return;
+	}
 	if(p.is_refund) {
 		send_to_char(
 			"Conferma rimborso: $c0015editpool ok xp$c0007 | "
@@ -9262,12 +9274,15 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 	if(out_gold != nullptr) {
 		*out_gold = 0;
 	}
-	if(pct_xp < 0 || pct_rune < 0 || pct_xp + pct_rune != 100) {
+	/* overedit: costo fisso (xp + rune + oro interi), nessuno split */
+	if(!p.on_over &&
+	   (pct_xp < 0 || pct_rune < 0 || pct_xp + pct_rune != 100)) {
 		return false;
 	}
-	long long xp_part =
-		(p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
-	int pq_part = (p.cost_pq * pct_rune) / 100;
+	const long long xp_part =
+		p.on_over ? p.cost_xp
+				  : (p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
+	const int pq_part = p.on_over ? p.cost_pq : (p.cost_pq * pct_rune) / 100;
 	const long long gold_part = p.cost_gold; /* sempre intero, anche in over */
 
 	if(refund) {
@@ -9301,8 +9316,10 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 	if(xp_part > static_cast<long long>(std::numeric_limits<int>::max())) {
 		return false; /* transazione troppo grande per GET_EXP (int) */
 	}
+	/* editpool: il PG non scende mai sotto PRINCEEXP (400M) spendendo xp */
 	if(xp_part > 0 &&
-	   static_cast<long long>(GET_EXP(vict)) < xp_part) {
+	   static_cast<long long>(GET_EXP(vict)) - xp_part <
+		   static_cast<long long>(PRINCEEXP)) {
 		return false;
 	}
 	if(pq_part > 0 && GET_RUNEDEI(vict) < pq_part) {
@@ -9391,7 +9408,8 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 	long long paid_gold = 0;
 	if(need_pay) {
 		const long long xp_part =
-			(p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
+			p.on_over ? p.cost_xp
+					  : (p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
 		if(!p.is_refund &&
 		   xp_part > static_cast<long long>(std::numeric_limits<int>::max())) {
 			send_to_char(
@@ -9399,6 +9417,22 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 				"rappresentabile sul personaggio (int). Riduci il numero "
 				"di slot e riprova.\n\r",
 				wiz);
+			return;
+		}
+		if(!p.is_refund && xp_part > 0 &&
+		   static_cast<long long>(GET_EXP(vict)) - xp_part <
+			   static_cast<long long>(PRINCEEXP)) {
+			const long long spendable = std::max(
+				0LL, static_cast<long long>(GET_EXP(vict)) -
+						 static_cast<long long>(PRINCEEXP));
+			std::ostringstream msg;
+			msg << "XP insufficienti: con editpool il personaggio non puo' "
+				   "scendere sotto "
+				<< format_thousands(static_cast<long long>(PRINCEEXP))
+				<< " xp (attuali " << format_thousands(GET_EXP(vict))
+				<< ", spendibili " << format_thousands(spendable)
+				<< ", richiesti " << format_thousands(xp_part) << ").\n\r";
+			send_to_char(msg.str().c_str(), wiz);
 			return;
 		}
 		if(!editpool_charge_or_refund(vict, p, pct_xp, pct_rune, p.is_refund,
@@ -9549,6 +9583,18 @@ bool editpool_handle_ok_no(struct char_data* ch, const char* first,
 			/* ignoriamo metodo se gratis, ma ok senza args */
 		}
 		editpool_commit(ch, p, 0, 0);
+		return true;
+	}
+
+	if(p.on_over) {
+		/* overedit: costo fisso di listino, niente scelta xp/rune/misto */
+		if(*mode) {
+			send_to_char(
+				"Overedit a costo fisso: il metodo di pagamento indicato "
+				"viene ignorato.\n\r",
+				ch);
+		}
+		editpool_commit(ch, p, 100, 0);
 		return true;
 	}
 

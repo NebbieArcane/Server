@@ -129,6 +129,7 @@ struct portal_pool_quote {
 	int pq = 0;
 	long mxp = 0;
 	long mxp_frac = 0;
+	long long gold = 0; /* solo over: oro fisso di listino */
 };
 
 /** Chiavi portale: hit/mana/move/regen/spellfail/dispel_bonus + resist_<tipo>|res_<tipo>|<tipo>. */

@@ -582,6 +582,7 @@ portal_pool_quote portal_pool_quote_over_paid(EditPoolField field, int from_unit
 	}
 	q.xp_raw = std::max(0L, xp);
 	q.pq = std::max(0, c.rune);
+	q.gold = std::max(0LL, static_cast<long long>(c.gold));
 	mxp_parts_from_xp(q.xp_raw, q.mxp, q.mxp_frac);
 	return q;
 }

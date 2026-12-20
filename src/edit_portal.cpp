@@ -25,6 +25,7 @@
 #include <fstream>
 #include <future>
 #include <iomanip>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <system_error>
@@ -953,22 +954,37 @@ void portal_audit_event(const Json& req, const char* kind, const char* severity,
 }
 
 [[nodiscard]] bool deduct_payment(unsigned long long toon_id, int xp_cost,
-								  int rune_cost, int max_level, std::string& err) {
+								  int rune_cost, int max_level, std::string& err,
+								  long long gold_cost = 0,
+								  bool editpool_xp_floor = false) {
 	int exp = 0;
 	int rune = 0;
-	if(!load_stats_for_toon(toon_id, exp, rune)) {
+	int gold = 0;
+	if(!load_stats_for_toon(toon_id, exp, rune, &gold)) {
 		err = "[portal:deduct] character_stats non trovato";
 		return false;
 	}
+	/* editpool: floor PRINCEEXP (400M) sempre, per tutti i livelli. */
 	const long long prince_reserve =
-		(max_level >= PRINCIPE) ? static_cast<long long>(PRINCEEXP) : 0LL;
+		(editpool_xp_floor || max_level >= PRINCIPE) ? static_cast<long long>(PRINCEEXP)
+													 : 0LL;
 	const long long available_xp = static_cast<long long>(exp) - prince_reserve;
 	if(xp_cost > 0 && available_xp < static_cast<long long>(xp_cost)) {
-		err = "[portal:deduct] XP insufficienti (riserva principi 400M inclusa)";
+		if(editpool_xp_floor) {
+			err = "XP insufficienti: il PG non puo' scendere sotto 400.000.000 XP "
+				  "(disponibili spendibili: " +
+				  std::to_string(std::max(0LL, available_xp)) + ")";
+		} else {
+			err = "[portal:deduct] XP insufficienti (riserva principi 400M inclusa)";
+		}
 		return false;
 	}
 	if(rune_cost > 0 && rune < rune_cost) {
 		err = "[portal:deduct] Rune degli Eroi insufficienti";
+		return false;
+	}
+	if(gold_cost > 0 && static_cast<long long>(gold) < gold_cost) {
+		err = "[portal:deduct] Oro insufficiente (serve oro in tasca, come editpool)";
 		return false;
 	}
 	DB* db = Sql::getMysql();
@@ -978,8 +994,11 @@ void portal_audit_event(const Json& req, const char* kind, const char* severity,
 	}
 	std::ostringstream sql;
 	sql << "UPDATE character_stats SET exp = exp - " << xp_cost
-		<< ", p_rune_dei = p_rune_dei - " << rune_cost << " WHERE toon_id = "
-		<< toon_id;
+		<< ", p_rune_dei = p_rune_dei - " << rune_cost;
+	if(gold_cost > 0) {
+		sql << ", gold = gold - " << gold_cost;
+	}
+	sql << " WHERE toon_id = " << toon_id;
 	/* mysql_query: evita odb::execute che richiede transaction sul thread mud. */
 	return portal_mysql_exec(db, sql.str(), err, "portal:deduct");
 }
@@ -1835,6 +1854,7 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 	q["mxp_frac"] = quote.mxp_frac;
 	q["xp_raw"] = quote.xp_raw;
 	q["pq"] = quote.pq;
+	q["gold"] = quote.gold;
 	return q;
 }
 
@@ -2562,6 +2582,7 @@ struct ToonInventoryEditScan {
 		out["available_mxp"] = mxp_w;
 		out["available_mxp_frac"] = mxp_f;
 	}
+	out["exp"] = exp; /* raw: floor editpool 400M lato UI */
 	out["rune"] = rune;
 	out["gold"] = gold;
 	out["bank_gold"] = bank_gold;
@@ -3063,6 +3084,8 @@ struct ToonInventoryEditScan {
 			d["class_mult"] = portal_pool_class_mult(n_classes);
 			d["free_edit"] = free_edit ? 1 : 0;
 			d["payment_model"] = "editpool";
+			/* overedit: costo fisso xp + rune + oro, nessuno split XP/rune */
+			d["fixed_payment"] = (on_over && !free_edit) ? 1 : 0;
 			if(overflow > 0) {
 				d["note"] = on_over
 								? "Cap over listino: eccesso scartato"
@@ -4203,8 +4226,18 @@ struct ToonInventoryEditScan {
 
 			int xp_cost = 0;
 			int rune_cost = 0;
+			long long gold_cost = 0;
 			std::string pay_cover_err;
-			if(!free_edit) {
+			if(!free_edit && on_over) {
+				/* overedit: costo fisso di listino, pay_xp/pay_rune ignorati */
+				if(quote.xp_raw > static_cast<long>(std::numeric_limits<int>::max())) {
+					return fail_apply("[portal:pay] costo xp over troppo alto: riduci il target",
+									  400);
+				}
+				xp_cost = static_cast<int>(std::max(0L, quote.xp_raw));
+				rune_cost = std::max(0, quote.pq);
+				gold_cost = std::max(0LL, quote.gold);
+			} else if(!free_edit) {
 				if(!resolve_editpool_payment(req_pay_xp, req_pay_rune, quote.xp_raw,
 											 quote.pq, xp_cost, rune_cost,
 											 pay_cover_err)) {
@@ -4234,7 +4267,8 @@ struct ToonInventoryEditScan {
 
 			std::string pay_err;
 			if(!free_edit &&
-			   !deduct_payment(target_toon_id, xp_cost, rune_cost, max_level, pay_err)) {
+			   !deduct_payment(target_toon_id, xp_cost, rune_cost, max_level, pay_err,
+							   gold_cost, true)) {
 				return fail_apply(pay_err.c_str(), 402);
 			}
 
@@ -4252,6 +4286,8 @@ struct ToonInventoryEditScan {
 				d["damage_type"] = res_rt->bit;
 				d["paid_xp"] = xp_cost;
 				d["paid_rune"] = rune_cost;
+				d["paid_gold"] = gold_cost;
+				d["fixed_payment"] = on_over ? 1 : 0;
 				d["delta"] = delta;
 				d["free_edit"] = free_edit ? 1 : 0;
 				return ok_apply(d);
@@ -4299,6 +4335,8 @@ struct ToonInventoryEditScan {
 			d["on_over"] = on_over ? 1 : 0;
 			d["paid_xp"] = xp_cost;
 			d["paid_rune"] = rune_cost;
+			d["paid_gold"] = gold_cost;
+			d["fixed_payment"] = on_over ? 1 : 0;
 			d["delta"] = delta;
 			d["free_edit"] = free_edit ? 1 : 0;
 			d["edit_pool_migrated"] = 1;
