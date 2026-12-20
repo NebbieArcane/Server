@@ -3,6 +3,9 @@
     <alter-table name="character_resistance">
       <drop-column name="value"/>
     </alter-table>
+    <alter-table name="character_stats">
+      <add-column name="overedit_dispel_bonus" type="SMALLINT" null="false" default="0"/>
+    </alter-table>
   </changeset>
 
   <changeset version="15">

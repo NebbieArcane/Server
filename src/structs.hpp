@@ -1004,6 +1004,7 @@ struct char_data {
 	/* Runtime + character_stats (MySQL). NON in char_file_u / .dat. */
 	sh_int edit_spellfail;
 	sh_int overedit_spellfail;
+	sh_int overedit_dispel_bonus;
 	/* Resistenze comprate con editpool (indice = posizione bit IMM_*).
 	 * Runtime + character_resistance.edit_value/overedit_value (MySQL).
 	 * Sommate in SyncImmunities prima del cap PG. */

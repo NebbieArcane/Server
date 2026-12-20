@@ -109,6 +109,7 @@ void sanitize(DispelBalanceConfig& c) {
 	c.level_bonus_cap = clamp_int(c.level_bonus_cap, 0, 50);
 	c.high_level = clamp_int(c.high_level, 1, 70);
 	c.high_level_pct = clamp_int(c.high_level_pct, 0, 100);
+	c.level_diff_penalty = clamp_int(c.level_diff_penalty, 0, 20);
 	c.mono_soft_pct = clamp_int(c.mono_soft_pct, 0, 100);
 	c.mono_max_bonus = clamp_int(c.mono_max_bonus, 1, DISPEL_MONO_BAND_MAX);
 	/* Soglie strettamente crescenti e >= 1. */
@@ -127,6 +128,7 @@ void export_map(KeyMap& map) {
 	map["level_bonus_cap"] = std::to_string(g_cfg.level_bonus_cap);
 	map["high_level"] = std::to_string(g_cfg.high_level);
 	map["high_level_pct"] = std::to_string(g_cfg.high_level_pct);
+	map["level_diff_penalty"] = std::to_string(g_cfg.level_diff_penalty);
 	map["mono_band"] = g_cfg.mono_band ? "1" : "0";
 	map["mono_soft_pct"] = std::to_string(g_cfg.mono_soft_pct);
 	map["mono_max_bonus"] = std::to_string(g_cfg.mono_max_bonus);
@@ -163,6 +165,8 @@ void export_map(KeyMap& map) {
 		g_cfg.high_level = iv;
 	} else if(key == "high_level_pct") {
 		g_cfg.high_level_pct = iv;
+	} else if(key == "level_diff_penalty") {
+		g_cfg.level_diff_penalty = iv;
 	} else if(key == "mono_soft_pct") {
 		g_cfg.mono_soft_pct = iv;
 	} else if(key == "mono_max_bonus") {
@@ -298,7 +302,8 @@ void dump_config(char_data* ch) {
 	   << cfg_kv("pct_cap", c.pct_cap) << cfg_sep
 	   << cfg_kv("level_bonus_cap", c.level_bonus_cap) << "\n\r"
 	   << cfg_kv("high_level", c.high_level) << cfg_sep
-	   << cfg_kv("high_level_pct", c.high_level_pct) << "\n\r"
+	   << cfg_kv("high_level_pct", c.high_level_pct) << cfg_sep
+	   << cfg_kv("level_diff_penalty", c.level_diff_penalty) << "\n\r"
 	   << cfg_kv("mono_band", c.mono_band ? "1" : "0") << cfg_sep
 	   << cfg_kv("mono_soft_pct", c.mono_soft_pct) << cfg_sep
 	   << cfg_kv("mono_max_bonus", c.mono_max_bonus) << "\n\r"
@@ -317,6 +322,7 @@ void help_text(char_data* ch) {
 		"$c0014configure dispel reset$c0007 - default\n\r"
 		"(alias: dispelconf …)\n\r"
 		"Valori: cifre, punti migliaia o k/m.\n\r"
+		"1o tiro: level_diff_penalty (malus % per livello diff)\n\r"
 		"Seconda chance: soft, sp_baseline, pct_cap, level_bonus_cap, "
 		"high_level, high_level_pct\n\r"
 		"Mono fasce: mono_band, mono_soft_pct, mono_max_bonus, "

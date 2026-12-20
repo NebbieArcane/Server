@@ -2115,7 +2115,7 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			"regen hp/mana/move[$c0014%d$c0005+$c0011%d$c0005/"
 			"$c0014%d$c0005+$c0011%d$c0005/"
 			"$c0014%d$c0005+$c0011%d$c0005] "
-			"spellfail[$c0014%d$c0005+$c0011%d$c0005] migrated=%d\n"
+			"spellfail[$c0014%d$c0005+$c0011%d$c0005] dispel_bonus[$c0011%d$c0005] migrated=%d\n"
 			"$c0005Eq regen (APPLY): hp/mana/move[$c0014%d$c0005/"
 			"$c0014%d$c0005/$c0014%d$c0005] base ghit/gmana/gmove[$c0014%d$c0005/"
 			"$c0014%d$c0005/$c0014%d$c0005]",
@@ -2127,6 +2127,7 @@ void stat_character(struct char_data* ch, struct char_data* k, int cmd) {
 			k->edit_pool.edit_move_regen, k->edit_pool.overedit_move_regen,
 			static_cast<int>(k->edit_spellfail),
 			static_cast<int>(k->overedit_spellfail),
+			static_cast<int>(k->overedit_dispel_bonus),
 			static_cast<int>(k->edit_pool.migrated),
 			static_cast<int>(k->eq_regen.hit),
 			static_cast<int>(k->eq_regen.mana),
@@ -8855,6 +8856,10 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 	   is_abbrev(s, "sf")) {
 		return EditPoolField::Spellfail;
 	}
+	if(is_abbrev(s, "dispel_bonus") || is_abbrev(s, "dispelbonus") ||
+	   is_abbrev(s, "dispel") || lower == "db") {
+		return EditPoolField::DispelBonus;
+	}
 	/* Resistenze: nome esatto (niente abbreviazioni, troppe collisioni). */
 	for(std::size_t i = 0; i < kEditPoolResistTypes.size(); ++i) {
 		const EditPoolResistType& rt = kEditPoolResistTypes[i];
@@ -8884,6 +8889,8 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 		return "moveregen";
 	case EditPoolField::Spellfail:
 		return "spellfail";
+	case EditPoolField::DispelBonus:
+		return "dispel_bonus";
 	}
 	return "?";
 }
@@ -8908,6 +8915,8 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 		return ch.edit_pool.edit_move_regen;
 	case EditPoolField::Spellfail:
 		return ch.edit_spellfail;
+	case EditPoolField::DispelBonus:
+		return ch.overedit_dispel_bonus;
 	}
 	return ch.edit_pool.edit_hp;
 }
@@ -8932,6 +8941,8 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 		return ch.edit_pool.overedit_move_regen;
 	case EditPoolField::Spellfail:
 		return ch.overedit_spellfail;
+	case EditPoolField::DispelBonus:
+		return ch.overedit_dispel_bonus;
 	}
 	return ch.edit_pool.overedit_hp;
 }
@@ -8955,6 +8966,8 @@ std::unordered_map<struct char_data*, EditPoolPending> g_editpool_pending;
 		return "move_regen";
 	case EditPoolField::Spellfail:
 		return "spellfail";
+	case EditPoolField::DispelBonus:
+		return "dispel_bonus";
 	}
 	return "hit";
 }
@@ -9009,7 +9022,7 @@ void send_editpool_usage(struct char_data* ch) {
 	   << "  editpool ok xp|rune|misto <xp%> <rune%>\n\r"
 	   << "  editpool ok                          (solo se edit gratis, liv>=53)\n\r"
 	   << "  editpool no\n\r"
-	   << "Campi: hp mana move hpregen manaregen moveregen spellfail\n\r"
+	   << "Campi: hp mana move hpregen manaregen moveregen spellfail dispel_bonus\n\r"
 	   << "       res_<tipo> (o solo <tipo>): resistenza, cap listino tipico 50;\n\r"
 	   << "       drain/poison/charm: over fino a 50 (effettivo 100 = edit+over)\n\r"
 	   << "Cap listino: hp " << edit_listino_cap_pc("hit")
@@ -9019,7 +9032,8 @@ void send_editpool_usage(struct char_data* ch) {
 	   << ", manaregen " << edit_listino_cap_pc("mana_regen")
 	   << ", moveregen " << edit_listino_cap_pc("move_regen")
 	   << ", spellfail " << edit_listino_cap_pc("spellfail")
-	   << " (over " << edit_listino_over_cap("spellfail") << ").\n\r";
+	   << " (over " << edit_listino_over_cap("spellfail") << ")"
+	   << ", dispel_bonus (over " << edit_listino_over_cap("dispel_bonus") << ").\n\r";
 	os << "Resistenze in vendita:";
 	bool any_res = false;
 	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
@@ -9046,13 +9060,14 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 	const auto& p = vict->edit_pool;
 	boost::format fmt(
 		"$c0005Edit pool di $c0015%s$c0005 (migrated=%d):\n\r"
-		"  hp        [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
-		"  mana      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
-		"  move      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
-		"  hpregen   [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
-		"  manaregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
-		"  moveregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
-		"  spellfail [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005\n\r"
+		"  hp        [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  mana      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  move      [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  hpregen   [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  manaregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  moveregen [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  spellfail [$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
+		"  dispel    [   -   ] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]\n\r"
 		"$c0005Hit/Mana/Move attuali: $c0014%d$c0005/$c0015%d$c0005  "
 		"$c0014%d$c0005/$c0015%d$c0005  $c0014%d$c0005/$c0015%d$c0007\n\r");
 	fmt % GET_NAME(vict) % static_cast<int>(p.migrated) %
@@ -9070,6 +9085,7 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 			p.overedit_move_regen % edit_listino_over_cap("move_regen") %
 		vict->edit_spellfail % edit_pool_field_cap(EditPoolField::Spellfail) %
 			vict->overedit_spellfail % edit_listino_over_cap("spellfail") %
+		vict->overedit_dispel_bonus % edit_listino_over_cap("dispel_bonus") %
 		GET_HIT(vict) % hit_limit(vict) %
 		GET_MANA(vict) % mana_limit(vict) %
 		GET_MOVE(vict) % move_limit(vict);
@@ -9103,8 +9119,8 @@ void send_editpool_show(struct char_data* ch, struct char_data* vict) {
 			const int over = edit_pool_over_ref(*vict, f);
 			const int oc = edit_listino_over_cap(std::string(rt.code).c_str());
 			boost::format row(
-				"  %-14s %-12s[$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over %d$c0005/$c0015%d$c0005"
-				" effettiva $c0014%d$c0005");
+				"  %-14s %-12s[$c0014%3d$c0005/$c0015%-3d$c0005] $c0011over$c0005 [$c0011%3d$c0005/$c0015%-3d$c0005]"
+				" effettiva $c0014%3d$c0005");
 			row % edit_pool_resist_display_label(rt, labels_it,
 												 wants_short_en_phys_labels(ch)) %
 				rt.field % edit %
@@ -9398,6 +9414,7 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 	const char_edit_pool_data before = vict->edit_pool;
 	const sh_int before_sf = vict->edit_spellfail;
 	const sh_int before_over_sf = vict->overedit_spellfail;
+	const sh_int before_over_db = vict->overedit_dispel_bonus;
 	if(!editpool_apply_delta_to_pool(vict, p)) {
 		send_to_char("Applicazione pool fallita (stato cambiato?).\n\r", wiz);
 		editpool_clear_pending(wiz);
@@ -9483,7 +9500,8 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 		}
 		mudlog(LOG_PLAYERS, "%s", log.str().c_str());
 		std::string detail =
-			edit_pool_format_before_after(before, before_sf, before_over_sf, *vict);
+			edit_pool_format_before_after(before, before_sf, before_over_sf, *vict,
+										  before_over_db);
 		if(res_type != nullptr) {
 			const int now_active = edit_pool_active_ref(*vict, p.field);
 			const int now_over = edit_pool_over_ref(*vict, p.field);
@@ -9643,7 +9661,7 @@ ACTION_FUNC(do_editpool) {
 	const auto field = parse_edit_pool_field(field_tok);
 	if(!field) {
 		send_to_char("Campo sconosciuto. Usa: hp mana move hpregen manaregen "
-					 "moveregen spellfail res_<tipo>\n\r",
+					 "moveregen spellfail dispel_bonus res_<tipo>\n\r",
 					 ch);
 		return;
 	}
@@ -9685,9 +9703,14 @@ ACTION_FUNC(do_editpool) {
 		send_to_char("Il valore deve essere diverso da 0.\n\r", ch);
 		return;
 	}
-	/* --- over +N: acquisto solo se over_cap > 0 (spellfail, drain/poison/charm, …). */
+	/* --- over +N: acquisto solo se over_cap > 0 (spellfail, dispel_bonus, drain/poison/charm, …). */
 	const char* listino_code = editpool_listino_code(*field);
 	const int over_cap = edit_listino_over_cap(listino_code);
+	/* Campi solo overedit (cap_pc=0, over_cap>0, es. dispel_bonus): instrada su over. */
+	if(!on_over && (*field == EditPoolField::DispelBonus ||
+				   (edit_pool_field_cap(*field) == 0 && over_cap > 0))) {
+		on_over = true;
+	}
 	if(on_over && requested > 0 && over_cap <= 0) {
 		const auto [xp, pq] = editpool_cost_for_units(*field, requested, vict);
 		const bool multi_cls = HowManyClasses(vict) > 1;

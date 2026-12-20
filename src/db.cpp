@@ -273,6 +273,7 @@ namespace {
 struct SpellfailSnap {
 	sh_int edit = 0;
 	sh_int over = 0;
+	sh_int over_dispel = 0;
 };
 
 [[nodiscard]] std::string spellfail_key_from_name(const char* name, std::size_t maxlen) {
@@ -284,12 +285,13 @@ struct SpellfailSnap {
 
 std::unordered_map<std::string, SpellfailSnap> g_spellfail_by_name;
 
-void remember_spellfail(const char* name, std::size_t maxlen, sh_int edit, sh_int over) {
+void remember_spellfail(const char* name, std::size_t maxlen, sh_int edit, sh_int over,
+						sh_int over_dispel = 0) {
 	const auto key = spellfail_key_from_name(name, maxlen);
 	if(key.empty()) {
 		return;
 	}
-	g_spellfail_by_name[key] = SpellfailSnap{edit, over};
+	g_spellfail_by_name[key] = SpellfailSnap{edit, over, over_dispel};
 }
 
 [[nodiscard]] SpellfailSnap lookup_spellfail(const char* name, std::size_t maxlen) {
@@ -442,7 +444,7 @@ struct CoreSnap {
 
 /** Snapshot character_stats (tutte le colonne numeriche del save). */
 struct StatsSnap {
-	std::array<long long, 46> nums{};
+	std::array<long long, 47> nums{};
 
 	[[nodiscard]] bool operator==(const StatsSnap& o) const {
 		return nums == o.nums;
@@ -499,6 +501,7 @@ struct StatsSnap {
 		const SpellfailSnap sf = lookup_spellfail(st.name, sizeof(st.name));
 		s.nums[i++] = sf.edit;
 		s.nums[i++] = sf.over;
+		s.nums[i++] = sf.over_dispel;
 	}
 	s.nums[i++] = st.edit_pool.migrated;
 	return s;
@@ -610,7 +613,7 @@ void insert_core_row(DB* db, const std::string& toon_id, const struct char_file_
 			 "edit_hp, edit_mana, edit_move, edit_hp_regen, edit_mana_regen, edit_move_regen, "
 			 "overedit_hp, overedit_mana, overedit_move, overedit_hp_regen, "
 			 "overedit_mana_regen, overedit_move_regen, edit_spellfail, "
-			 "overedit_spellfail, edit_pool_migrated) "
+			 "overedit_spellfail, overedit_dispel_bonus, edit_pool_migrated) "
 			 "VALUES ("
 		  << toon_id << ',' << static_cast<int>(st.abilities.str) << ','
 		  << static_cast<int>(st.abilities.str_add) << ','
@@ -642,6 +645,7 @@ void insert_core_row(DB* db, const std::string& toon_id, const struct char_file_
 		  << st.edit_pool.overedit_move_regen << ','
 		  << lookup_spellfail(st.name, sizeof(st.name)).edit << ','
 		  << lookup_spellfail(st.name, sizeof(st.name)).over << ','
+		  << lookup_spellfail(st.name, sizeof(st.name)).over_dispel << ','
 		  << static_cast<int>(st.edit_pool.migrated)
 		  << ") ON DUPLICATE KEY UPDATE "
 			 "str=VALUES(str), str_add=VALUES(str_add), intel=VALUES(intel), wis=VALUES(wis), "
@@ -663,6 +667,7 @@ void insert_core_row(DB* db, const std::string& toon_id, const struct char_file_
 			 "overedit_move_regen=VALUES(overedit_move_regen), "
 			 "edit_spellfail=VALUES(edit_spellfail), "
 			 "overedit_spellfail=VALUES(overedit_spellfail), "
+			 "overedit_dispel_bonus=VALUES(overedit_dispel_bonus), "
 			 "edit_pool_migrated=VALUES(edit_pool_migrated)";
 	return stats.str();
 }
@@ -759,7 +764,7 @@ void db_write_character_snapshot_full_tx(DB* db, const std::string& toon_id,
 		"extra_dual, hitroll, damroll, libero, edit_hp, edit_mana, edit_move, edit_hp_regen, "
 		"edit_mana_regen, edit_move_regen, overedit_hp, overedit_mana, overedit_move, "
 		"overedit_hp_regen, overedit_mana_regen, overedit_move_regen, "
-		"edit_spellfail, overedit_spellfail, edit_pool_migrated "
+		"edit_spellfail, overedit_spellfail, overedit_dispel_bonus, edit_pool_migrated "
 		"FROM character_stats WHERE toon_id = " +
 		toon_id + " LIMIT 1";
 	if(!mysql_query_select_tx(db, sql, res) || !res) {
@@ -6309,7 +6314,7 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 		"cs.edit_hp, cs.edit_mana, cs.edit_move, cs.edit_hp_regen, cs.edit_mana_regen, "
 		"cs.edit_move_regen, cs.overedit_hp, cs.overedit_mana, cs.overedit_move, "
 		"cs.overedit_hp_regen, cs.overedit_mana_regen, cs.overedit_move_regen, "
-		"cs.edit_spellfail, cs.overedit_spellfail, "
+		"cs.edit_spellfail, cs.overedit_spellfail, cs.overedit_dispel_bonus, "
 		"cs.edit_pool_migrated "
 		"FROM character_core cc "
 		"INNER JOIN character_stats cs ON cs.toon_id = cc.toon_id "
@@ -6408,6 +6413,7 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 	st.edit_pool.overedit_move_regen = static_cast<sh_int>(sql_to_ll(row[c++]));
 	const sh_int loaded_edit_spellfail = static_cast<sh_int>(sql_to_ll(row[c++]));
 	const sh_int loaded_overedit_spellfail = static_cast<sh_int>(sql_to_ll(row[c++]));
+	const sh_int loaded_overedit_dispel_bonus = static_cast<sh_int>(sql_to_ll(row[c++]));
 	st.edit_pool.migrated = static_cast<ubyte>(sql_to_ll(row[c++]));
 
 	mysql_free_result(res);
@@ -6415,7 +6421,7 @@ int load_char_mysql(const char* name, struct char_file_u* char_element) {
 
 	std::snprintf(st.name, sizeof(st.name), "%s", pg->name.c_str());
 	remember_spellfail(st.name, sizeof(st.name), loaded_edit_spellfail,
-					   loaded_overedit_spellfail);
+					   loaded_overedit_spellfail, loaded_overedit_dispel_bonus);
 	{
 		/* Resistenze editpool: edit_value/overedit_value. */
 		ResistEditSnap rs;
@@ -7435,7 +7441,7 @@ namespace {
 constexpr long long kRefundEventWindowSec = 5;
 
 /* Colonne di character_stats nello stesso ordine di stats_from_st (StatsSnap::nums). */
-constexpr std::array<const char*, 46> kDeathStatsCols = {
+constexpr std::array<const char*, 47> kDeathStatsCols = {
 	"str", "str_add", "intel", "wis", "dex", "con", "chr", "extra", "extra2",
 	"mana", "max_mana", "mana_gain", "hit", "max_hit", "hit_gain", "move", "max_move",
 	"move_gain", "p_rune_dei", "points_extra1", "points_extra2", "points_extra3", "armor",
@@ -7443,7 +7449,7 @@ constexpr std::array<const char*, 46> kDeathStatsCols = {
 	"edit_hp", "edit_mana", "edit_move", "edit_hp_regen", "edit_mana_regen",
 	"edit_move_regen", "overedit_hp", "overedit_mana", "overedit_move", "overedit_hp_regen",
 	"overedit_mana_regen", "overedit_move_regen", "edit_spellfail", "overedit_spellfail",
-	"edit_pool_migrated"};
+	"overedit_dispel_bonus", "edit_pool_migrated"};
 static_assert(kDeathStatsCols.size() == std::tuple_size<decltype(StatsSnap::nums)>::value,
 			  "kDeathStatsCols deve seguire stats_from_st");
 
@@ -8733,6 +8739,7 @@ void store_to_char(struct char_file_u* st, struct char_data* ch) {
 		const SpellfailSnap sf = lookup_spellfail(st->name, sizeof(st->name));
 		ch->edit_spellfail = sf.edit;
 		ch->overedit_spellfail = sf.over;
+		ch->overedit_dispel_bonus = sf.over_dispel;
 		const ResistEditSnap rs = lookup_resist_edit(st->name, sizeof(st->name));
 		ch->edit_resistance = rs.edit;
 		ch->overedit_resistance = rs.over;
@@ -9067,7 +9074,7 @@ void char_to_store(struct char_data* ch, struct char_file_u* st) {
 
 	strcpy(st->name, GET_NAME(ch));
 	remember_spellfail(st->name, sizeof(st->name), ch->edit_spellfail,
-					   ch->overedit_spellfail);
+					   ch->overedit_spellfail, ch->overedit_dispel_bonus);
 	{
 		ResistEditSnap rs;
 		rs.edit = ch->edit_resistance;

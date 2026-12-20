@@ -38,6 +38,7 @@ extern struct spell_info_type spell_info[MAX_SPL_LIST];
 /* spell_parser.cpp */
 bool ImpSaveSpell(struct char_data* ch, sh_int save_type, int mod);
 bool circle_follow(struct char_data* ch, struct char_data* victim);
+int effective_save_spell(struct char_data* ch, sh_int save_type, bool* auto_save = nullptr);
 bool saves_spell(struct char_data* ch, sh_int save_type);
 void spellid(int nr, struct char_data* ch, int cl, int sl);
 void spello(int nr, ubyte beat, ubyte pos, ubyte mlev, ubyte clev, ubyte dlev, ubyte slev, ubyte plev, ubyte rlev, ubyte ilev, ubyte mana, sh_int tar, spell_func, sh_int sf, sh_int align,

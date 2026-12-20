@@ -406,8 +406,9 @@ Totale = bonus da equip + max(0, INT - 13).
 | $c0011Offensivo (AOE)  $c0007: +d5/+d3/+d2 per SP (mono/bi/multi)
 | $c0011Cure minori      $c0007: +SP / +SP/2 / +SP/3
 | $c0011Cure maggiori    $c0007: +SP*3 / +SP*2 / +SP
-| $c0011Dispel magic     $c0007: +(SP-10)/10 al livello (caster puri);
-|                    fino a +(SP-10)% dopo un save (max 50%)
+| $c0011Dispel magic     $c0007: fasce auto-dispel +1..+4 liv (monoclasse,
+|                    soglie 30/61/92/122 SP); 2o tiro SP dopo il 1o tiro
+|                    1d100 (caster puri, fino a 50%)
 | $c0011Scudi            $c0007: max(mana/N, mana*(SP-10)/(10*N))
 |                    (manashield, mind over matter)
 | $c0011Protezioni       $c0007: punti di resistenza 45 + SP/2 (mono) o 45 + SP/3
@@ -5667,16 +5668,24 @@ $c0013Vedi anche:$c0007 DETECT EVIL
 | $c0011Area effetto     $c0007: 1 creatura in stanza, oggetto
 | $c0011Tiro Salvezza    $c0007: Incantesimi
 | $c0011Allineamento     $c0007: -
-| $c0011Spellpower       $c0007: +(SP-10)/10 liv. e % dopo save
+| $c0011Spellpower       $c0007: fasce auto-dispel (+1..+4, mono) e 2o tiro %
 |______________________________________________________________________
 |
 | $c0015Effetto:$c0007
 |
 |  Con questo spell vengono rimossi tutti gli effetti magici (da spell)
-|  da una vittima. Se la vittima e' di livello inferiore a quello del
-|  caster lo spell funziona sempre, altrimenti c'e' un tiro salvezza
-|  contro spell. Lo spell rende aggressivi i mostri nei vostri
-|  confronti.
+|  da una vittima. Se la vittima e' di livello pari o inferiore a quello
+|  del caster lo spell funziona sempre (i caster monoclasse hanno inoltre
+|  fasce di auto-dispel fino a +4 livelli in base allo Spellpower).
+|
+|  Altrimenti, per ogni singolo effetto si eseguono fino a due tiri:
+|  1) Tiro 1d100 basato sul tiro salvezza Incantesimi del bersaglio,
+|     piu' l'eventuale Bonus dispel (acquistabile via editpool) meno 2%
+|     per ogni livello di differenza (minimo 0%).
+|  2) Se il primo tiro fallisce, i caster puri ottengono un secondo tiro
+|     basato sullo Spellpower.
+|
+|  Lo spell rende aggressivi i mostri nei vostri confronti.
 |
 |  Fuori dal players killing, su un altro giocatore lo spell e' bloccato
 |  a meno che il bersaglio non abbia attivato SET DISPEL ON, oppure il

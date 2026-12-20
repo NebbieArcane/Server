@@ -915,6 +915,7 @@ int ObjPoolUnits(const struct char_edit_pool_data& d, EditPoolField field) {
 	case EditPoolField::MoveRegen:
 		return d.edit_move_regen;
 	case EditPoolField::Spellfail:
+	case EditPoolField::DispelBonus:
 		return 0;
 	}
 	return 0;
@@ -1204,6 +1205,9 @@ void ObjAppendPoolCost(std::string& out, const struct char_edit_pool_data& units
 				break;
 			case EditPoolField::Spellfail:
 				cur = owner->edit_spellfail;
+				break;
+			case EditPoolField::DispelBonus:
+				cur = 0;
 				break;
 			}
 			const int room = std::max(0, cap - cur);

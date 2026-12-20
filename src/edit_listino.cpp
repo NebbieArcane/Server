@@ -1182,6 +1182,9 @@ namespace {
 	if(k == "spellfail" || k == "sf" || k == "fail") {
 		return "spellfail";
 	}
+	if(k == "dispel_bonus" || k == "dispelbonus" || k == "dispel" || k == "db") {
+		return "dispel_bonus";
+	}
 	/* Qualsiasi codice listino noto (es. resist_fire → max_resist_fire). */
 	if(const EditListinoEntry* e = edit_listino_find(k.c_str())) {
 		return e->code.c_str();
@@ -1205,7 +1208,7 @@ void send_wiz_help(char_data* ch) {
 		"    rimborso pieno XP dei trasferimenti broker di resistenze (una volta per transfer).\n\r"
 		"  $c0015configure editpool reset$c0007\n\r"
 		"Campi PG: hit (alias hp), mana, move, hit_regen, mana_regen, move_regen, "
-		"spellfail,\n\r"
+		"spellfail, dispel_bonus,\n\r"
 		"  resist_<tipo> (editpool <nome> res_<tipo> <n>, scala -100..+100).\n\r"
 		"Chiavi riga: max_<campo>, <campo>_xp, <campo>_rune_num, <campo>_rune_den,\n\r"
 		"  max_over_<campo>, over_<campo>_xp, over_<campo>_gold, over_<campo>_rune,\n\r"

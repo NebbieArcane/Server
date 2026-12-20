@@ -1147,6 +1147,10 @@ struct PoolFieldRefs {
 		r.edit = &ch->edit_spellfail;
 		r.over = &ch->overedit_spellfail;
 		break;
+	case EditPoolField::DispelBonus:
+		r.edit = nullptr;
+		r.over = &ch->overedit_dispel_bonus;
+		break;
 	}
 	return r;
 }
@@ -1220,6 +1224,8 @@ int edit_pool_field_cap(EditPoolField field) {
 		return edit_listino_cap_pc("move_regen");
 	case EditPoolField::Spellfail:
 		return edit_listino_cap_pc("spellfail");
+	case EditPoolField::DispelBonus:
+		return edit_listino_cap_pc("dispel_bonus");
 	}
 	return 0;
 }
@@ -1315,6 +1321,7 @@ bool edit_pool_persist_char(struct char_data* ch) {
 		<< ", overedit_move_regen=" << ch->edit_pool.overedit_move_regen
 		<< ", edit_spellfail=" << ch->edit_spellfail
 		<< ", overedit_spellfail=" << ch->overedit_spellfail
+		<< ", overedit_dispel_bonus=" << ch->overedit_dispel_bonus
 		<< ", edit_pool_migrated="
 		<< static_cast<int>(ch->edit_pool.migrated)
 		<< " WHERE toon_id=" << tid;
@@ -1760,7 +1767,8 @@ void edit_pool_boot_migrate() {
 			"overedit_hp <> 0 OR overedit_mana <> 0 OR overedit_move <> 0 OR "
 			"overedit_hp_regen <> 0 OR overedit_mana_regen <> 0 OR "
 			"overedit_move_regen <> 0 OR "
-			"edit_spellfail <> 0 OR overedit_spellfail <> 0)";
+			"edit_spellfail <> 0 OR overedit_spellfail <> 0 OR "
+			"overedit_dispel_bonus <> 0)";
 		if(mysql_query(h, heal_sql) != 0) {
 			mudlog(LOG_SYSERR, "edit_pool_boot_migrate: heal migrated flag failed: %s",
 				   mysql_error(h));
@@ -2547,7 +2555,8 @@ void edit_pool_dust_clear(struct obj_data* obj) {
 
 
 std::string edit_pool_format_snapshot(const struct char_edit_pool_data& pool,
-									  sh_int edit_sf, sh_int over_sf) {
+									  sh_int edit_sf, sh_int over_sf,
+									  sh_int over_dispel) {
 	std::ostringstream out;
 	out << "hit=" << pool.edit_hp << "/" << pool.overedit_hp
 		<< " mana=" << pool.edit_mana << "/" << pool.overedit_mana
@@ -2555,31 +2564,40 @@ std::string edit_pool_format_snapshot(const struct char_edit_pool_data& pool,
 		<< " hr=" << pool.edit_hp_regen << "/" << pool.overedit_hp_regen
 		<< " mr=" << pool.edit_mana_regen << "/" << pool.overedit_mana_regen
 		<< " vr=" << pool.edit_move_regen << "/" << pool.overedit_move_regen
-		<< " sf=" << edit_sf << "/" << over_sf;
+		<< " sf=" << edit_sf << "/" << over_sf
+		<< " db=" << over_dispel;
 	return out.str();
 }
 
 std::string edit_pool_format_snapshot(const struct char_data& ch) {
 	return edit_pool_format_snapshot(ch.edit_pool, ch.edit_spellfail,
-									 ch.overedit_spellfail);
+									 ch.overedit_spellfail,
+									 ch.overedit_dispel_bonus);
 }
 
 std::string edit_pool_format_before_after(const struct char_edit_pool_data& before,
 										  const struct char_edit_pool_data& after,
 										  sh_int before_sf, sh_int before_over_sf,
-										  sh_int after_sf, sh_int after_over_sf) {
+										  sh_int after_sf, sh_int after_over_sf,
+										  sh_int before_over_dispel,
+										  sh_int after_over_dispel) {
 	std::ostringstream out;
-	out << "before " << edit_pool_format_snapshot(before, before_sf, before_over_sf)
-		<< "; after " << edit_pool_format_snapshot(after, after_sf, after_over_sf);
+	out << "before "
+		<< edit_pool_format_snapshot(before, before_sf, before_over_sf, before_over_dispel)
+		<< "; after "
+		<< edit_pool_format_snapshot(after, after_sf, after_over_sf, after_over_dispel);
 	return out.str();
 }
 
 std::string edit_pool_format_before_after(const struct char_edit_pool_data& before,
 										  sh_int before_sf, sh_int before_over_sf,
-										  const struct char_data& after) {
+										  const struct char_data& after,
+										  sh_int before_over_dispel) {
 	return edit_pool_format_before_after(before, after.edit_pool, before_sf,
 										before_over_sf, after.edit_spellfail,
-										after.overedit_spellfail);
+										after.overedit_spellfail,
+										before_over_dispel,
+										after.overedit_dispel_bonus);
 }
 
 void edit_pool_log_event(unsigned long long toon_id, const char* toon_name,

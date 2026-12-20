@@ -1301,24 +1301,47 @@ void say_spell(struct char_data* ch, int si) {
 
 
 
-bool saves_spell(struct char_data* ch, sh_int save_type) {
-	int save;
+int effective_save_spell(struct char_data* ch, sh_int save_type, bool* auto_save) {
+	if(auto_save != nullptr) {
+		*auto_save = false;
+	}
+	if(ch == nullptr) {
+		if(auto_save != nullptr) {
+			*auto_save = true;
+		}
+		return 1;
+	}
 
 	/* Negative apply_saving_throw makes saving throw better! */
-	save = ch->specials.apply_saving_throw[save_type];
+	int save = ch->specials.apply_saving_throw[save_type];
 
 	if(!IS_NPC(ch)) {
-		save += saving_throws[BestMagicClass(ch)][save_type]
-				[(int)GET_LEVEL(ch, BestMagicClass(ch)) ];
+		const int best_cls = BestMagicClass(ch);
+		save += saving_throws[best_cls][save_type]
+				[static_cast<int>(GET_LEVEL(ch, best_cls))];
 		if(GetMaxLevel(ch) > MAX_MORT) {
-			return(TRUE);
+			if(auto_save != nullptr) {
+				*auto_save = true;
+			}
+			return save;
 		}
 	}
 
 	if(GET_RACE(ch) == RACE_GOD) {  /* gods always save */
-		return(1);
+		if(auto_save != nullptr) {
+			*auto_save = true;
+		}
 	}
 
+	return save;
+}
+
+bool saves_spell(struct char_data* ch, sh_int save_type) {
+	bool auto_save = false;
+	const int save = effective_save_spell(ch, save_type, &auto_save);
+	if(auto_save) {
+		return TRUE;
+	}
 	return(MAX(1,save) < number(1,20));
 }
 

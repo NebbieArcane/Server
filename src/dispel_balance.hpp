@@ -15,9 +15,12 @@ constexpr int DISPEL_MONO_BAND_MAX = 4;
  * Persistenza: tabella spell_balance (KV), schema ODB 15 / heal_v15 + CREATE al boot.
  *
  * Mono (IS_CASTER_N + monclasse, se mono_band):
- *   tiro fasce una volta per cast; se fallisce → solo seconda chance (niente 1d20).
+ *   tiro fasce una volta per cast; se fallisce → 1o tiro 1d100 + seconda chance SP.
  *   T[k] = mono_t[k-1] → 100% auto vs caster+k; a T[k]-1 → mono_soft_pct%;
  *   sotto, rampa 0..soft_pct nella fascia.
+ *
+ * 1o tiro dispel (tutti, 1d100):
+ *   chance_1 = clamp(max(1, save) * 5 + dispel_bonus - diff * level_diff_penalty, 0, 100)
  *
  * Seconda chance (uguale mono e cl/mu, default soft):
  *   over = SP - sp_baseline
@@ -32,6 +35,7 @@ struct DispelBalanceConfig {
 	int level_bonus_cap = 5; /* legacy /10 se mono_band off */
 	int high_level = 56;
 	int high_level_pct = 50;
+	int level_diff_penalty = 2; /* malus % per livello di diff nel 1o tiro */
 
 	bool mono_band = true;
 	int mono_soft_pct = 85;

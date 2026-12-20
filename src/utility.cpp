@@ -6318,14 +6318,23 @@ bool DispelAffectSucceeded(struct char_data* ch, struct char_data* victim, bool 
 	if(auto_dispel) {
 		return true;
 	}
-	/* Mono a fasce: niente 1d20, solo seconda chance. */
-	if(DispelMonoBandPath(ch)) {
-		const int pct = SpellpowerDispelPctBonus(ch, victim);
-		return pct > 0 && number(1, 100) <= pct;
+	/* 1o tiro (1d100, valido per tutti inclusi i monoclasse):
+	 * chance = clamp(max(1, save) * 5 + dispel_bonus - diff * level_diff_penalty, 0, 100) */
+	bool auto_save = false;
+	const int save = effective_save_spell(victim, SAVING_SPELL, &auto_save);
+	if(!auto_save) {
+		const DispelBalanceConfig& cfg = dispel_balance_config();
+		const int diff = std::max(0, GetMaxLevel(victim) - GetMaxLevel(ch));
+		const int dispel_bonus =
+			IS_PC(ch) ? std::max(0, static_cast<int>(ch->overedit_dispel_bonus)) : 0;
+		const int base = std::max(1, save) * 5;
+		const int chance_1 =
+			std::clamp(base + dispel_bonus - diff * cfg.level_diff_penalty, 0, 100);
+		if(chance_1 > 0 && number(1, 100) <= chance_1) {
+			return true;
+		}
 	}
-	if(!saves_spell(victim, SAVING_SPELL)) {
-		return true;
-	}
+	/* 2o tiro (1d100): seconda chance da Spellpower (solo caster puri). */
 	const int pct = SpellpowerDispelPctBonus(ch, victim);
 	return pct > 0 && number(1, 100) <= pct;
 }

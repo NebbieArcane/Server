@@ -554,6 +554,7 @@ struct LegacyEditExtras {
 	bool have_spellfail = false;
 	int edit_spellfail = 0;
 	int overedit_spellfail = 0;
+	int overedit_dispel_bonus = 0;
 	std::vector<std::array<int, 3>> resist; /* {bit, edit, over} */
 };
 
@@ -564,7 +565,8 @@ LegacyEditExtras legacy_snapshot_edit_extras(odb::database* db, unsigned long lo
 	MYSQL* h = mc.handle();
 	{
 		std::ostringstream sel;
-		sel << "SELECT edit_spellfail, overedit_spellfail FROM character_stats WHERE toon_id="
+		sel << "SELECT edit_spellfail, overedit_spellfail, overedit_dispel_bonus "
+			   "FROM character_stats WHERE toon_id="
 			<< toon_id << " LIMIT 1";
 		if(mysql_query(h, sel.str().c_str()) == 0) {
 			if(MYSQL_RES* res = mysql_store_result(h)) {
@@ -572,6 +574,7 @@ LegacyEditExtras legacy_snapshot_edit_extras(odb::database* db, unsigned long lo
 					out.have_spellfail = true;
 					out.edit_spellfail = row[0] ? std::atoi(row[0]) : 0;
 					out.overedit_spellfail = row[1] ? std::atoi(row[1]) : 0;
+					out.overedit_dispel_bonus = row[2] ? std::atoi(row[2]) : 0;
 				}
 				mysql_free_result(res);
 			}
@@ -597,10 +600,14 @@ LegacyEditExtras legacy_snapshot_edit_extras(odb::database* db, unsigned long lo
 
 void legacy_restore_edit_extras(odb::database* db, unsigned long long toon_id,
 								const LegacyEditExtras& ex) {
-	if(ex.have_spellfail && (ex.edit_spellfail != 0 || ex.overedit_spellfail != 0)) {
+	if(ex.have_spellfail &&
+	   (ex.edit_spellfail != 0 || ex.overedit_spellfail != 0 ||
+		ex.overedit_dispel_bonus != 0)) {
 		std::ostringstream upd;
 		upd << "UPDATE character_stats SET edit_spellfail=" << ex.edit_spellfail
-			<< ", overedit_spellfail=" << ex.overedit_spellfail << " WHERE toon_id=" << toon_id;
+			<< ", overedit_spellfail=" << ex.overedit_spellfail
+			<< ", overedit_dispel_bonus=" << ex.overedit_dispel_bonus
+			<< " WHERE toon_id=" << toon_id;
 		db->execute(upd.str().c_str());
 	}
 	for(const auto& r : ex.resist) {

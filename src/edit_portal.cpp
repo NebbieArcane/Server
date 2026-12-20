@@ -1912,6 +1912,7 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 struct PortalSpellfailPool {
 	int edit = 0;
 	int over = 0;
+	int over_dispel = 0;
 };
 
 [[nodiscard]] int portal_sql_int(const char* s) noexcept {
@@ -1942,6 +1943,8 @@ struct PortalSpellfailPool {
 		return pool.edit_move_regen;
 	case EditPoolField::Spellfail:
 		return static_cast<sh_int>(sf.edit);
+	case EditPoolField::DispelBonus:
+		return 0;
 	}
 	return 0;
 }
@@ -1964,13 +1967,15 @@ struct PortalSpellfailPool {
 		return pool.overedit_move_regen;
 	case EditPoolField::Spellfail:
 		return static_cast<sh_int>(sf.over);
+	case EditPoolField::DispelBonus:
+		return static_cast<sh_int>(sf.over_dispel);
 	}
 	return 0;
 }
 
-/** Over pool dal portale: solo spellfail (over_cap listino, es. 50). */
+/** Over pool dal portale: spellfail e dispel_bonus (over_cap listino). */
 [[nodiscard]] bool portal_pool_over_supported(EditPoolField field) noexcept {
-	return field == EditPoolField::Spellfail;
+	return field == EditPoolField::Spellfail || field == EditPoolField::DispelBonus;
 }
 
 [[nodiscard]] bool load_edit_pool_for_toon(unsigned long long toon_id,
@@ -1988,7 +1993,7 @@ struct PortalSpellfailPool {
 			"SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, edit_mana_regen, "
 			"edit_move_regen, overedit_hp, overedit_mana, overedit_move, "
 			"overedit_hp_regen, overedit_mana_regen, overedit_move_regen, "
-			"edit_spellfail, overedit_spellfail, "
+			"edit_spellfail, overedit_spellfail, overedit_dispel_bonus, "
 			"edit_pool_migrated "
 			"FROM character_stats WHERE toon_id = " +
 			std::to_string(toon_id) + " LIMIT 1";
@@ -2021,8 +2026,9 @@ struct PortalSpellfailPool {
 		if(sf != nullptr) {
 			sf->edit = portal_sql_int(row[12]);
 			sf->over = portal_sql_int(row[13]);
+			sf->over_dispel = portal_sql_int(row[14]);
 		}
-		pool.migrated = static_cast<ubyte>(row[14] ? std::atoi(row[14]) : 0);
+		pool.migrated = static_cast<ubyte>(row[15] ? std::atoi(row[15]) : 0);
 		mysql_free_result(res);
 		return true;
 	}
@@ -2048,6 +2054,8 @@ struct PortalSpellfailPool {
 	j["over_move_regen"] = pool.overedit_move_regen;
 	j["spellfail"] = sf.edit;
 	j["over_spellfail"] = sf.over;
+	j["dispel_bonus"] = 0;
+	j["over_dispel_bonus"] = sf.over_dispel;
 	j["migrated"] = pool.migrated ? 1 : 0;
 	Json caps = Json::object();
 	caps["hit"] = kEditPoolMaxHit;
@@ -2057,9 +2065,11 @@ struct PortalSpellfailPool {
 	caps["mana_regen"] = kEditPoolMaxManaRegen;
 	caps["move_regen"] = kEditPoolMaxMoveRegen;
 	caps["spellfail"] = edit_pool_field_cap(EditPoolField::Spellfail);
+	caps["dispel_bonus"] = edit_pool_field_cap(EditPoolField::DispelBonus);
 	j["caps"] = caps;
 	Json over_caps = Json::object();
 	over_caps["spellfail"] = edit_listino_over_cap("spellfail");
+	over_caps["dispel_bonus"] = edit_listino_over_cap("dispel_bonus");
 	j["over_caps"] = over_caps;
 	return j;
 }
@@ -2449,6 +2459,13 @@ struct ToonInventoryEditScan {
 		sf_field["over_cap"] = edit_listino_over_cap("spellfail");
 		sf_field["step"] = portal_pool_field_step(EditPoolField::Spellfail);
 		fields.push_back(std::move(sf_field));
+	}
+	{
+		Json db_field = pool_field("dispel_bonus", EditPoolField::DispelBonus, 0);
+		db_field["over"] = std::max(0, sf_db.over_dispel);
+		db_field["over_cap"] = edit_listino_over_cap("dispel_bonus");
+		db_field["step"] = portal_pool_field_step(EditPoolField::DispelBonus);
+		fields.push_back(std::move(db_field));
 	}
 	pool["fields"] = fields;
 
@@ -2955,10 +2972,13 @@ struct ToonInventoryEditScan {
 		if(path == "/internal/quote-pool") {
 			const unsigned long long toon_id = parse_json_toon_id(req);
 			const std::string field = req.value("field", "");
-			const bool on_over = parse_json_int(req, "on_over", 0) != 0;
+			bool on_over = parse_json_int(req, "on_over", 0) != 0;
 			EditPoolField pool_field {};
 			if(toon_id == 0 || !portal_pool_parse_field_key(field.c_str(), pool_field)) {
 				return json_error("toon_id e campo pool valido richiesti", 400);
+			}
+			if(!on_over && pool_field == EditPoolField::DispelBonus) {
+				on_over = true;
 			}
 			const EditPoolResistType* res_rt = edit_pool_resist_type(pool_field);
 			if(res_rt != nullptr) {
@@ -4049,7 +4069,7 @@ struct ToonInventoryEditScan {
 		if(path == "/internal/apply-pool") {
 			const unsigned long long target_toon_id = parse_json_ull(req, "target_toon_id");
 			const std::string field = req.value("field", "");
-			const bool on_over = parse_json_int(req, "on_over", 0) != 0;
+			bool on_over = parse_json_int(req, "on_over", 0) != 0;
 			const int req_pay_xp = parse_json_int(req, "pay_xp", 0);
 			const int req_pay_rune = parse_json_int(req, "pay_rune", 0);
 
@@ -4074,6 +4094,9 @@ struct ToonInventoryEditScan {
 			EditPoolField pool_field {};
 			if(!portal_pool_parse_field_key(field.c_str(), pool_field)) {
 				return fail_apply("campo pool non valido", 400);
+			}
+			if(!on_over && pool_field == EditPoolField::DispelBonus) {
+				on_over = true;
 			}
 			const EditPoolResistType* res_rt = edit_pool_resist_type(pool_field);
 			if(res_rt != nullptr) {
@@ -4202,6 +4225,9 @@ struct ToonInventoryEditScan {
 				} else {
 					sf.edit = v;
 				}
+			} else if(pool_field == EditPoolField::DispelBonus) {
+				const sh_int v = static_cast<sh_int>(std::clamp(target, 0, std::max(0, cap)));
+				sf.over_dispel = v;
 			} else if(!portal_pool_set_absolute(&pool, pool_field, target)) {
 				return fail_apply("delta pool rifiutato (cap listino)", 400);
 			}
@@ -4246,6 +4272,7 @@ struct ToonInventoryEditScan {
 					<< ", overedit_move_regen=" << pool.overedit_move_regen
 					<< ", edit_spellfail=" << sf.edit
 					<< ", overedit_spellfail=" << sf.over
+					<< ", overedit_dispel_bonus=" << sf.over_dispel
 					<< ", edit_pool_migrated=1 WHERE toon_id = " << target_toon_id;
 				std::string sql_err;
 				if(!portal_mysql_exec(db, upd.str(), sql_err, "portal:apply_pool")) {
@@ -4267,6 +4294,7 @@ struct ToonInventoryEditScan {
 			d["edit_move_regen"] = pool.edit_move_regen;
 			d["edit_spellfail"] = sf.edit;
 			d["overedit_spellfail"] = sf.over;
+			d["overedit_dispel_bonus"] = sf.over_dispel;
 			d["field"] = field;
 			d["on_over"] = on_over ? 1 : 0;
 			d["paid_xp"] = xp_cost;

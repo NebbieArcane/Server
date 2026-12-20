@@ -485,6 +485,8 @@ bool portal_pool_parse_field_key(const char* key, EditPoolField& out) noexcept {
 		{"mana_regen", EditPoolField::ManaRegen},
 		{"move_regen", EditPoolField::MoveRegen},
 		{"spellfail", EditPoolField::Spellfail},
+		{"dispel_bonus", EditPoolField::DispelBonus},
+		{"dispel", EditPoolField::DispelBonus},
 	};
 	for(const auto& m : kMap) {
 		if(std::strcmp(key, m.key) == 0) {
@@ -523,6 +525,8 @@ const char* portal_pool_listino_code(EditPoolField field) noexcept {
 		return "move_regen";
 	case EditPoolField::Spellfail:
 		return "spellfail";
+	case EditPoolField::DispelBonus:
+		return "dispel_bonus";
 	}
 	return "hit";
 }
@@ -545,6 +549,7 @@ int portal_pool_field_step(EditPoolField field) noexcept {
 	case EditPoolField::MoveRegen:
 		return 5;
 	case EditPoolField::Spellfail:
+	case EditPoolField::DispelBonus:
 		return 1;
 	}
 	return 1;
@@ -612,6 +617,7 @@ bool portal_pool_set_absolute(struct char_edit_pool_data* pool, EditPoolField fi
 		pool->edit_move_regen = v;
 		return true;
 	case EditPoolField::Spellfail:
+	case EditPoolField::DispelBonus:
 		return false;
 	}
 	return false;

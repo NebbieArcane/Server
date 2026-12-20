@@ -95,7 +95,8 @@ enum class EditPoolField {
 	HpRegen,
 	ManaRegen,
 	MoveRegen,
-	Spellfail
+	Spellfail,
+	DispelBonus
 	/* Resistenze: valori kEditPoolResistFieldBase + indice in
 	 * kEditPoolResistTypes (vedi edit_pool_resist_field). Non hanno un
 	 * enumeratore: gli switch esistenti li ignorano. */
@@ -257,19 +258,23 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply);
 	return location == APPLY_IMMUNE || location == APPLY_M_IMMUNE;
 }
 
-/** Snapshot tag: "hit=20/0 ... vr=0/0 sf=0/0" (edit/over). */
+/** Snapshot tag: "hit=20/0 ... vr=0/0 sf=0/0 db=0" (edit/over). */
 std::string edit_pool_format_snapshot(const struct char_edit_pool_data& pool,
-									  sh_int edit_sf = 0, sh_int over_sf = 0);
+									  sh_int edit_sf = 0, sh_int over_sf = 0,
+									  sh_int over_dispel = 0);
 std::string edit_pool_format_snapshot(const struct char_data& ch);
 
 /** "before ...; after ...". */
 std::string edit_pool_format_before_after(const struct char_edit_pool_data& before,
 										  const struct char_edit_pool_data& after,
 										  sh_int before_sf = 0, sh_int before_over_sf = 0,
-										  sh_int after_sf = 0, sh_int after_over_sf = 0);
+										  sh_int after_sf = 0, sh_int after_over_sf = 0,
+										  sh_int before_over_dispel = 0,
+										  sh_int after_over_dispel = 0);
 std::string edit_pool_format_before_after(const struct char_edit_pool_data& before,
 										  sh_int before_sf, sh_int before_over_sf,
-										  const struct char_data& after);
+										  const struct char_data& after,
+										  sh_int before_over_dispel = 0);
 
 /**
  * Appende una riga edit_pool_event. Errori solo in mudlog(LOG_SYSERR):

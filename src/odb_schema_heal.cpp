@@ -1302,6 +1302,8 @@ void heal_v16(DB* db) {
 	 * in character_affects e contati da SyncImmunities a runtime.
 	 * DROP solo se la colonna esiste: idempotente a ogni boot. */
 	exec_ignore_exists(db, "ALTER TABLE `character_resistance` DROP COLUMN `value`");
+	ensure_column(db, "character_stats", "overedit_dispel_bonus",
+				  "SMALLINT NOT NULL DEFAULT 0");
 }
 
 using HealStepFn = void (*)(DB*);

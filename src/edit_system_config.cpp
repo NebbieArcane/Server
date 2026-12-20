@@ -131,10 +131,12 @@ void build_defaults() {
 	currencies_reset_defaults();
 	g_entries.clear();
 	const char* pool_fields[] = {"hit", "mana", "move", "hit_regen",
-								 "mana_regen", "move_regen", "spellfail"};
+								 "mana_regen", "move_regen", "spellfail",
+								 "dispel_bonus"};
 	const char* pool_labels[] = {"Hit points", "Mana", "Move", "Hit regen",
-								 "Mana regen", "Move regen", "Spellfail"};
-	for(int i = 0; i < 7; ++i) {
+								 "Mana regen", "Move regen", "Spellfail",
+								 "Bonus dispel"};
+	for(std::size_t i = 0; i < std::size(pool_fields); ++i) {
 		Entry e;
 		e.id = std::string("pool.") + pool_fields[i];
 		e.kind = "pool";
@@ -494,6 +496,20 @@ void load_from_disk() {
 				sf.enabled = true;
 				sf.label = "Spellfail";
 				g_entries.push_back(std::move(sf));
+			}
+			const bool has_dispel_bonus = std::any_of(
+				g_entries.begin(), g_entries.end(), [](const Entry& e) {
+					return e.kind == "pool" && e.pool_field == "dispel_bonus";
+				});
+			if(!has_dispel_bonus) {
+				Entry db;
+				db.id = "pool.dispel_bonus";
+				db.kind = "pool";
+				db.pool_field = "dispel_bonus";
+				db.target = EditSystemTarget::Character;
+				db.enabled = true;
+				db.label = "Bonus dispel";
+				g_entries.push_back(std::move(db));
 			}
 			g_loaded = true;
 			if(!had_portal) {

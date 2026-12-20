@@ -695,6 +695,7 @@ public:
   short overedit_move_regen;
   short edit_spellfail;
   short overedit_spellfail;
+  short overedit_dispel_bonus;
   unsigned char edit_pool_migrated;
 };
 
@@ -1373,6 +1374,7 @@ public:
 #pragma db member(character_stats::overedit_move_regen) not_null default(0)
 #pragma db member(character_stats::edit_spellfail) not_null default(0)
 #pragma db member(character_stats::overedit_spellfail) not_null default(0)
+#pragma db member(character_stats::overedit_dispel_bonus) not_null default(0)
 #pragma db member(character_stats::edit_pool_migrated) not_null default(0)
 
 #pragma db object(registered) session(false)

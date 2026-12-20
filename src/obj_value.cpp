@@ -101,6 +101,7 @@ const EditListinoDefault kEditListinoDefaults[] = {
 	{"hit_regen", "Hit regen", "pool", 3000000L, 44, 15, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_HIT_REGEN, 0UL, 0, "", 5, 1},
 	{"move_regen", "Move regen", "pool", 2000000L, 4, 1, 1, 0, 1, 0, 1, 50, "", 0, 0, 0, 0L, 0L, 0, APPLY_MOVE_REGEN, 0UL, 0, "", 5, 1},
 	{"spellfail", "Spellfail", "pool", 20000000L, 24, 1, -1, 0, 1, 0, 1, 100, "", 50, 1, 24, 20000000L, 100000L, 50, APPLY_SPELLFAIL, 0UL, 0, "", 1, 1},
+	{"dispel_bonus", "Bonus dispel", "pool", 0L, 0, 1, 1, 0, 1, 0, 1, 0, "", 20, 1, 40, 50000000L, 500000L, 50, APPLY_NONE, 0UL, 0, "", 1, 1},
 	{"ac", "Classe armatura", "combat", 10000000L, 15, 1, -1, 40, 10, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_AC, 0UL, 0, "", 1, 1},
 	{"hitroll", "Hitroll", "combat", 45000000L, 50, 1, 1, 2, 1, 1, 0, 0, "", 0, 0, 0, 0L, 0L, 0, APPLY_HITROLL, 0UL, 0, "", 1, 1},
 	{"damroll", "Damroll", "combat", 100000000L, 120, 1, 1, 2, 1, 1, 0, 30, "dam_sp", 0, 0, 0, 0L, 0L, 0, APPLY_DAMROLL, 0UL, 0, "", 1, 1},

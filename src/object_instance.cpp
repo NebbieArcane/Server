@@ -3047,6 +3047,7 @@ struct EditTotalsData {
 	char_edit_pool_data pool {};
 	short edit_spellfail{0};
 	short overedit_spellfail{0};
+	short overedit_dispel_bonus{0};
 	/* Resistenze editpool (indice = posizione bit IMM_*). */
 	std::array<short, kMaxResistTypes> edit_resist {};
 	std::array<short, kMaxResistTypes> overedit_resist {};
@@ -3135,6 +3136,7 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 			data.pool = online->edit_pool;
 			data.edit_spellfail = online->edit_spellfail;
 			data.overedit_spellfail = online->overedit_spellfail;
+			data.overedit_dispel_bonus = online->overedit_dispel_bonus;
 			for(std::size_t i = 0; i < data.edit_resist.size(); ++i) {
 				data.edit_resist[i] = online->edit_resistance[i];
 				data.overedit_resist[i] = online->overedit_resistance[i];
@@ -3146,7 +3148,8 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 			sql << "SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, "
 				   "edit_mana_regen, edit_move_regen, overedit_hp, overedit_mana, "
 				   "overedit_move, overedit_hp_regen, overedit_mana_regen, "
-				   "overedit_move_regen, edit_spellfail, overedit_spellfail "
+				   "overedit_move_regen, edit_spellfail, overedit_spellfail, "
+				   "overedit_dispel_bonus "
 				   "FROM character_stats WHERE toon_id="
 				<< data.toon_id << " LIMIT 1";
 			if(mysql_query(h, sql.str().c_str()) == 0) {
@@ -3170,6 +3173,7 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 						data.pool.overedit_move_regen = as_short(row[11]);
 						data.edit_spellfail = as_short(row[12]);
 						data.overedit_spellfail = as_short(row[13]);
+						data.overedit_dispel_bonus = as_short(row[14]);
 						data.have_pool = true;
 					}
 					mysql_free_result(res);
@@ -3605,6 +3609,8 @@ void append_edits_wrapped(std::ostringstream& out, std::string_view label,
 	add_over(lab_mrgn, pool.overedit_mana_regen, "mana_regen");
 	add_over(lab_vrgn, pool.overedit_move_regen, "move_regen");
 	add_over(lab_sf, data.overedit_spellfail, "spellfail");
+	add_over(italian ? "Bonus dispel" : "Dispel bonus",
+			 data.overedit_dispel_bonus, "dispel_bonus");
 	if(!car_over.cells.empty()) {
 		car.push_back(std::move(car_over));
 	}
