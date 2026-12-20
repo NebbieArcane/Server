@@ -460,6 +460,28 @@ void spell_fireball(byte level, struct char_data* ch,
 
 namespace {
 
+[[nodiscard]] bool magic_viewer_has_pwp(const char_data* to, unsigned long flag) {
+	if(to == nullptr) {
+		return false;
+	}
+	const char_data* who = (to->desc && to->desc->original) ? to->desc->original : to;
+	return IS_SET(who->player.user_flags, flag);
+}
+
+[[nodiscard]] bool magic_same_group(char_data* to, char_data* attacker) {
+	if(to == nullptr || attacker == nullptr) {
+		return false;
+	}
+	char_data* a = attacker;
+	if(IS_NPC(a) && a->master != nullptr) {
+		a = a->master;
+	}
+	if(a == to) {
+		return true;
+	}
+	return in_group_strict(to, a) || in_group_strict(a, to);
+}
+
 // PWP: [N] a chi lancia, [-N] a chi subisce (niente "-" se 0).
 void quake_pwp_attacker(std::string& msg, int dam) {
 	msg += " $c0003[";
@@ -474,6 +496,28 @@ void quake_pwp_victim(std::string& msg, int dam) {
 	}
 	msg += std::to_string(std::max(dam, 0));
 	msg += "]$c0007";
+}
+
+void send_room_heal_line(const char* room_msg, struct char_data* ch,
+						 struct char_data* victim, int healpoints) {
+	if(ch == nullptr || room_msg == nullptr || *room_msg == '\0') {
+		return;
+	}
+	room_data* rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return;
+	}
+	std::string pwp_line = room_msg;
+	pwp_line += (healpoints < 0) ? " $c0001[" : " $c0014[";
+	pwp_line += std::to_string(healpoints);
+	pwp_line += "]$c0007";
+	for(char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+		if(to == ch || to == victim) {
+			continue;
+		}
+		act_to_one(magic_viewer_has_pwp(to, PWP_ALL_MODE) ? pwp_line.c_str() : room_msg,
+				   false, ch, nullptr, victim, to);
+	}
 }
 
 // Livello <= 4: la terra inghiotte la vittima invece di farla cadere.
@@ -510,16 +554,35 @@ void earthquake_messages(struct char_data* ch, struct char_data* victim, int dam
 		to_ch = "$N barcolla ma resta in piedi!";
 		to_vict = "Barcolli ma resti in piedi!";
 	}
-	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+	if(magic_viewer_has_pwp(ch, PWP_MODE)) {
 		quake_pwp_attacker(to_ch, dam);
 	}
 	act(to_ch.c_str(), false, ch, nullptr, victim, TO_CHAR);
-	if(IS_SET(victim->player.user_flags, PWP_MODE)) {
+	if(magic_viewer_has_pwp(victim, PWP_MODE)) {
 		quake_pwp_victim(to_vict, dam);
 	}
 	act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
 	if(to_room != nullptr) {
-		act(to_room, false, ch, nullptr, victim, TO_NOTVICT);
+		if(room_data* rp = real_roomp(ch->in_room); rp != nullptr) {
+			for(char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+				if(to == ch || to == victim) {
+					continue;
+				}
+				if(magic_viewer_has_pwp(to, PWP_ALL_MODE)) {
+					std::string line = to_room;
+					if(magic_same_group(to, ch)) {
+						quake_pwp_attacker(line, dam);
+					}
+					else {
+						quake_pwp_victim(line, dam);
+					}
+					act_to_one(line.c_str(), false, ch, nullptr, victim, to);
+				}
+				else {
+					act_to_one(to_room, false, ch, nullptr, victim, to);
+				}
+			}
+		}
 	}
 }
 
@@ -678,7 +741,7 @@ void spell_call_lightning(byte level, struct char_data* ch,
 namespace {
 
 void append_heal_pwp(std::string& msg, struct char_data* who, int healpoints) {
-	if(!IS_SET(who->player.user_flags, PWP_MODE)) {
+	if(!magic_viewer_has_pwp(who, PWP_MODE)) {
 		return;
 	}
 	msg += " $c0014[";
@@ -717,14 +780,14 @@ int ApplyHealPoints(struct char_data* ch, struct char_data* victim, int healpoin
 									   : "$c0015Curi $N$c0015.";
 		append_heal_pwp(to_char, ch, healpoints);
 		act(to_char.c_str(), false, ch, nullptr, victim, TO_CHAR);
-		act(room_other, false, ch, nullptr, victim, TO_NOTVICT);
+		send_room_heal_line(room_other, ch, victim, healpoints);
 		std::string to_vict = necrotic ? "$c0015$n$c0015 ti nutre con energia oscura."
 									   : "$c0015$n$c0015 ti cura.";
 		append_heal_pwp(to_vict, victim, healpoints);
 		act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
 	}
 	else {
-		act(room_self, false, ch, nullptr, victim, TO_NOTVICT);
+		send_room_heal_line(room_self, ch, victim, healpoints);
 		std::string to_self = necrotic ? "$c0015Ti nutri di energia oscura."
 									   : "$c0015Ti curi.";
 		append_heal_pwp(to_self, victim, healpoints);
@@ -1602,7 +1665,7 @@ void spell_heal(byte level, struct char_data* ch,
 	update_pos(victim);
 
 	const auto append_heal_pwp_signed = [](std::string& msg, struct char_data* who, int amount) {
-		if(!IS_SET(who->player.user_flags, PWP_MODE)) {
+		if(!magic_viewer_has_pwp(who, PWP_MODE)) {
 			return;
 		}
 		msg += (amount < 0) ? " $c0001[" : " $c0014[";
@@ -1614,7 +1677,7 @@ void spell_heal(byte level, struct char_data* ch,
 		std::string to_char = "$c0015Curi $N$c0015.";
 		append_heal_pwp_signed(to_char, ch, healpoints);
 		act(to_char.c_str(), false, ch, nullptr, victim, TO_CHAR);
-		act("$c0015$n$c0015 cura $N$c0015.", false, ch, nullptr, victim, TO_NOTVICT);
+		send_room_heal_line("$c0015$n$c0015 cura $N$c0015.", ch, victim, healpoints);
 		std::string to_vict = "$c0015$n$c0015 ti cura.";
 		append_heal_pwp_signed(to_vict, victim, healpoints);
 		act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
@@ -1630,7 +1693,7 @@ void spell_heal(byte level, struct char_data* ch,
 		}
 	}
 	else {
-		act("$c0015$n$c0015 si cura.", false, ch, nullptr, victim, TO_NOTVICT);
+		send_room_heal_line("$c0015$n$c0015 si cura.", ch, victim, healpoints);
 		std::string to_self = "$c0015Ti curi.";
 		append_heal_pwp_signed(to_self, victim, healpoints);
 		act(to_self.c_str(), false, ch, nullptr, victim, TO_VICT);

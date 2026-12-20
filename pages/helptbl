@@ -1513,8 +1513,9 @@ $c0011Opzioni generali$c0007:
                colpiscono lo stesso bersaglio escono in una riga sola con
                il loro numero davanti, "(6x)". Spento, una riga per mob.
   $c0013SUMMARY$c0007      (normalmente spento) a fine round, se sei in gruppo,
-               leggi i colpi a segno e i danni dei compagni nella tua
-               stanza (non i tuoi), anche quelli che hai nascosto.
+               un riepilogo $c0006[Gruppo]$c0007 con i danni inflitti e subiti da
+               ogni membro del gruppo nella tua stanza (te compreso, con
+               seguaci e charmati), dal piu' alto, anche quelli nascosti.
 
 $c0011Preset$c0007 (raggruppamento dei mob sempre attivo, riepilogo solo con
 $c0013RAID$c0007; mancati e incantesimi d'arma restano come sono):

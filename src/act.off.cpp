@@ -623,9 +623,31 @@ void off_order_followers(struct char_data* ch, const std::string& command) {
 	off_order_send_ok(ch);
 }
 
+[[nodiscard]] bool off_viewer_has_pwp(const struct char_data* to, unsigned long flag) {
+	if(to == nullptr) {
+		return false;
+	}
+	const struct char_data* who = (to->desc && to->desc->original) ? to->desc->original : to;
+	return IS_SET(who->player.user_flags, flag);
+}
+
+[[nodiscard]] bool off_same_group(struct char_data* to, struct char_data* attacker) {
+	if(to == nullptr || attacker == nullptr) {
+		return false;
+	}
+	struct char_data* a = attacker;
+	if(IS_NPC(a) && a->master != nullptr) {
+		a = a->master;
+	}
+	if(a == to) {
+		return true;
+	}
+	return in_group_strict(to, a) || in_group_strict(a, to);
+}
+
 void off_kick_append_pwp_attacker(std::string& msg, int damage) {
 	msg += " $c0003[";
-	msg += std::to_string(damage);
+	msg += std::to_string(std::max(damage, 0));
 	msg += "]$c0007";
 }
 
@@ -634,44 +656,64 @@ void off_kick_append_pwp_victim(std::string& msg, int damage) {
 	if(damage > 0) {
 		msg += '-';
 	}
-	msg += std::to_string(damage);
+	msg += std::to_string(std::max(damage, 0));
 	msg += "]$c0007";
 }
 
 void off_kick_act_char(struct char_data* ch, struct char_data* victim,
                       const std::string& text) {
-	char buf[MAX_STRING_LENGTH];
-	std::snprintf(buf, sizeof(buf), "%s", text.c_str());
-	act(buf, FALSE, ch, ch->equipment[WIELD], victim, TO_CHAR);
+	act(text.c_str(), FALSE, ch, ch->equipment[WIELD], victim, TO_CHAR);
 }
 
 void off_kick_act_victim(struct char_data* ch, struct char_data* victim,
                          const std::string& text) {
-	char buf[MAX_STRING_LENGTH];
-	std::snprintf(buf, sizeof(buf), "%s", text.c_str());
-	act(buf, FALSE, ch, ch->equipment[WIELD], victim, TO_VICT);
+	act(text.c_str(), FALSE, ch, ch->equipment[WIELD], victim, TO_VICT);
 }
 
 void off_kick_act_room(struct char_data* ch, struct char_data* victim,
-                       const char* roomMsg) {
-	act(roomMsg, FALSE, ch, ch->equipment[WIELD], victim, TO_NOTVICT);
+                       const char* roomMsg, int damage) {
+	if(ch == nullptr || roomMsg == nullptr || *roomMsg == '\0') {
+		return;
+	}
+	struct room_data* rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return;
+	}
+	for(struct char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+		if(to == ch || to == victim) {
+			continue;
+		}
+		if(off_viewer_has_pwp(to, PWP_ALL_MODE)) {
+			std::string line = roomMsg;
+			if(off_same_group(to, ch)) {
+				off_kick_append_pwp_attacker(line, damage);
+			}
+			else {
+				off_kick_append_pwp_victim(line, damage);
+			}
+			act_to_one(line.c_str(), FALSE, ch, ch->equipment[WIELD], victim, to);
+		}
+		else {
+			act_to_one(roomMsg, FALSE, ch, ch->equipment[WIELD], victim, to);
+		}
+	}
 }
 
 void off_kick_emit_set(struct char_data* ch, struct char_data* victim,
                        const char* chLine, const char* victLine, const char* roomLine,
                        int damage) {
 	std::string msg = chLine;
-	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+	if(off_viewer_has_pwp(ch, PWP_MODE)) {
 		off_kick_append_pwp_attacker(msg, damage);
 	}
 	off_kick_act_char(ch, victim, msg);
 
 	msg = victLine;
-	if(IS_SET(victim->player.user_flags, PWP_MODE)) {
+	if(off_viewer_has_pwp(victim, PWP_MODE)) {
 		off_kick_append_pwp_victim(msg, damage);
 	}
 	off_kick_act_victim(ch, victim, msg);
-	off_kick_act_room(ch, victim, roomLine);
+	off_kick_act_room(ch, victim, roomLine, damage);
 }
 
 int off_kick_race_message_index(struct char_data* victim) {

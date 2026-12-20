@@ -350,6 +350,7 @@ user flags*/
 	constexpr unsigned long ACCEPT_DISPEL                                =1048576; /*allows other players to dispel magic on you below the PK threshold*/
 	constexpr unsigned long SHOW_ATTR_NEW                                =2097152; /*prince: attribute shows numeric bonuses/resistances (immortals always)*/
 	constexpr unsigned long SHOW_LABELS_IT                               =4194304; /*display labels (resistances, item types, edits) in Italian; default English*/
+	constexpr unsigned long PWP_ALL_MODE                                 =8388608; /*show exact damage and heal amounts for all visible actions in the room*/
 
 //Template for enum to unsigned byte
 

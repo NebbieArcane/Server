@@ -4162,8 +4162,16 @@ void send_set_flags_listing(struct char_data* ch) {
 				   << RACE_WAR_MIN_LEVEL << "$c0007";
 		AppendSetFlagRow(os, "pkill", "on/enable", pkillState.str());
 	}
-	AppendSetFlagRow(os, "pwp", "on/off",
-					 SetFlagOnOffColored(IS_SET(ch->player.user_flags, PWP_MODE)));
+	{
+		const char* pwpState = "$c0007OFF$c0007";
+		if(IS_SET(ch->player.user_flags, PWP_ALL_MODE)) {
+			pwpState = "$c0010ALL$c0007";
+		}
+		else if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+			pwpState = "$c0010ON$c0007";
+		}
+		AppendSetFlagRow(os, "pwp", "on/all/off", pwpState);
+	}
 	AppendSetFlagRow(os, "realname", "<nome reale>",
 					 SetTextStateColored(realname, realnameSet));
 	if(IS_PRINCE(ch) || IS_IMMORTAL(ch)) {
@@ -4408,13 +4416,47 @@ ACTION_FUNC(do_set_flags) {
 		return;
 	}
 	if(!strcmp(type, "pwp")) {
-		HandleSetOnOffOption(
-			ch, field, PWP_MODE, false,
-			"Usa 'set pwp on/off'\n\r"
-			"Mostra l'ammontare esatto dei danni dati e ricevuti (solo i tuoi colpi).\n\r",
-			"Uso: set pwp on/off\n\r",
-			"Adesso i danni verranno affiancati dal valore esatto.\n\r",
-			"Adesso il valore esatto di ciascun attacco non verra' mostrato.\n\r");
+		if(field[0] == '\0') {
+			send_to_char(
+				"Usa 'set pwp on/all/off'\n\r"
+				"on : mostra il valore esatto solo dei tuoi danni e delle tue cure.\n\r"
+				"all: mostra il valore esatto di tutti i danni e le cure visibili nella stanza.\n\r"
+				"off: non mostra i valori numerici.\n\r",
+				ch);
+			return;
+		}
+		if(!strcasecmp(field, "all") || !strcasecmp(field, "tutti")) {
+			SET_BIT(ch->player.user_flags, PWP_MODE);
+			SET_BIT(ch->player.user_flags, PWP_ALL_MODE);
+			send_to_char(
+				"Adesso tutti i danni e le cure visibili nella stanza verranno affiancati dal valore esatto.\n\r",
+				ch);
+			return;
+		}
+		const int parsed = ParseSetOnOff(field);
+		if(parsed == 1) {
+			SET_BIT(ch->player.user_flags, PWP_MODE);
+			if(IS_SET(ch->player.user_flags, PWP_ALL_MODE)) {
+				REMOVE_BIT(ch->player.user_flags, PWP_ALL_MODE);
+			}
+			send_to_char(
+				"Adesso i tuoi danni e le tue cure verranno affiancati dal valore esatto.\n\r",
+				ch);
+			return;
+		}
+		if(parsed == 0) {
+			if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+				REMOVE_BIT(ch->player.user_flags, PWP_MODE);
+			}
+			if(IS_SET(ch->player.user_flags, PWP_ALL_MODE)) {
+				REMOVE_BIT(ch->player.user_flags, PWP_ALL_MODE);
+			}
+			send_to_char(
+				"Adesso il valore esatto di ciascun attacco e cura non verra' mostrato.\n\r",
+				ch);
+			return;
+		}
+		send_to_char("Uso: set pwp on/all/off\n\r", ch);
 		return;
 	}
 	if(!strcmp(type, "labels")) {

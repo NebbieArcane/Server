@@ -2786,6 +2786,7 @@ const char* special_user_flags[] = {
 	"ACCEPT_DISPEL",
 	"SHOW_ATTR_NEW",
 	"SHOW-LABELS-IT",
+	"PWP_ALL_MODE",
 	"\n"
 };
 

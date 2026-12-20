@@ -2882,16 +2882,31 @@ void append_pwp_damage(std::string& msg, std::string_view color, bool minus_sign
  * restano puntatori pendenti. */
 namespace {
 
+/* Protezione che ha fermato un incantesimo d'arma (scudo, globi...):
+ * None = voce normale di colpi a segno/mancati. */
+enum class DeflectKind : unsigned char {
+	None,
+	Shield,
+	IronWill,
+	AntiMagic,
+	GlobeMinor,
+	GlobeMajor
+};
+
 struct CompactCombatEntry {
 	char_data* ch;
 	char_data* victim;
 	int type;                  /* TYPE_HIT.. per la mischia, SPELL_* per l'arma */
-	bool weapon_spell;
+	bool weapon_spell;         /* riga da incantesimo (anche il rimbalzo del fireshield) */
+	bool fireshield;           /* rimbalzo del fireshield: non e' un incantesimo d'arma */
 	int hits;
 	int misses;
 	int dam;                   /* danno finale sommato dei colpi a segno */
 	const char* immunity_msg;  /* riga d'immunita' alle armi per l'attaccante */
 	int regen;                 /* rigenerazione del troll sommata (DamageEpilog) */
+	DeflectKind deflect;       /* != None: incantesimo d'arma fermato da una protezione */
+	int deflected;             /* quante volte e' stato fermato */
+	std::array<std::string, 3> deflect_lines; /* righe per attaccante, vittima, stanza */
 };
 
 std::vector<CompactCombatEntry> g_compact_entries;
@@ -2914,6 +2929,23 @@ struct WeaponSpellCasterGuard {
 	const char_data* prev;
 };
 
+/* Chi sta rimbalzando il proprio fireshield sull'attaccante
+ * (FireshieldRebound), o nullptr. Solo confronto di puntatori. */
+const char_data* g_fireshield_rebound_caster = nullptr;
+
+struct FireshieldReboundGuard {
+	explicit FireshieldReboundGuard(const char_data* caster)
+		: prev(g_fireshield_rebound_caster) {
+		g_fireshield_rebound_caster = caster;
+	}
+	~FireshieldReboundGuard() {
+		g_fireshield_rebound_caster = prev;
+	}
+	FireshieldReboundGuard(const FireshieldReboundGuard&) = delete;
+	FireshieldReboundGuard& operator=(const FireshieldReboundGuard&) = delete;
+	const char_data* prev;
+};
+
 /* Opzioni di chi riceve la riga: se e' in switch/poly contano quelle del pg. */
 [[nodiscard]] int combat_view_value(const char_data* to) {
 	const char_data* who = (to->desc && to->desc->original) ? to->desc->original : to;
@@ -2931,6 +2963,55 @@ struct WeaponSpellCasterGuard {
 		return true;
 	}
 	return in_group_strict(to, a) || in_group_strict(a, to);
+}
+
+[[nodiscard]] bool viewer_has_pwp(const char_data* to, unsigned long flag) {
+	if(to == nullptr) {
+		return false;
+	}
+	const char_data* who = (to->desc && to->desc->original) ? to->desc->original : to;
+	return IS_SET(who->player.user_flags, flag);
+}
+
+/* Suffisso PWP per chi guarda dalla stanza (TO_NOTVICT) con PWP_ALL_MODE:
+ * giallo [N] se l'attaccante e' nel gruppo di to, rosso [-N] (o [0]) altrimenti. */
+void append_room_pwp_damage(std::string& line, char_data* to, char_data* attacker, int dam) {
+	if(!viewer_has_pwp(to, PWP_ALL_MODE)) {
+		return;
+	}
+	const int shown = std::max(0, dam);
+	if(attacker != nullptr && combat_same_group(to, attacker)) {
+		append_pwp_damage(line, "$c0003", false, shown);
+	}
+	else {
+		append_pwp_damage(line, "$c0001", shown > 0, shown);
+	}
+}
+
+/* Invia una riga di danno alla stanza (TO_NOTVICT), aggiungendo PWP a chi
+ * ha PWP_ALL_MODE e lasciando il testo invariato agli altri. */
+void send_room_damage_line(const char* room_msg, int hide_invisible, char_data* ch,
+						   obj_data* obj, char_data* victim, int dam) {
+	if(ch == nullptr || room_msg == nullptr || *room_msg == '\0') {
+		return;
+	}
+	room_data* rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return;
+	}
+	for(char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+		if(to == ch || to == victim) {
+			continue;
+		}
+		if(viewer_has_pwp(to, PWP_ALL_MODE)) {
+			std::string line = room_msg;
+			append_room_pwp_damage(line, to, ch, dam);
+			act_to_one(line.c_str(), hide_invisible, ch, obj, victim, to);
+		}
+		else {
+			act_to_one(room_msg, hide_invisible, ch, obj, victim, to);
+		}
+	}
 }
 
 /* Categoria della riga per chi la riceve: i suoi colpi, i colpi che subisce,
@@ -3216,6 +3297,16 @@ constexpr std::array<CompactTier, 13> compact_tiers{{
  * [danno] PWP e l'eventuale prefisso "(Nx) " (solo vittima e stanza). */
 void compact_send_line(const CompactCombatEntry& e, char_data* to, CombatViewRole role,
 					   bool no_miss, const std::string& prefix) {
+	if(e.deflect != DeflectKind::None) {
+		/* fermato da scudo/globo: nessun danno, niente [0] PWP; resta
+		 * visibile anche a chi nasconde i mancati */
+		const std::string& text = e.deflect_lines[static_cast<std::size_t>(role)];
+		const std::string suffix = e.deflected > 1 ? " (" + compact_times(e.deflected) + ")" : std::string();
+		const std::string line = insert_before_final_punct(text, suffix);
+		act_to_one(line.c_str(), FALSE, e.ch, nullptr, e.victim, to,
+				   role == CombatViewRole::Attacker ? nullptr : prefix.c_str());
+		return;
+	}
 	std::string line;
 	if(!e.weapon_spell && e.hits == 0 && e.immunity_msg != nullptr &&
 			role == CombatViewRole::Attacker) {
@@ -3228,11 +3319,14 @@ void compact_send_line(const CompactCombatEntry& e, char_data* to, CombatViewRol
 	else {
 		line = compact_melee_line(e, role, no_miss);
 	}
-	if(role == CombatViewRole::Attacker && IS_SET(to->player.user_flags, PWP_MODE)) {
+	if(role == CombatViewRole::Attacker && viewer_has_pwp(to, PWP_MODE)) {
 		append_pwp_damage(line, "$c0003", false, std::max(0, e.dam));
 	}
-	else if(role == CombatViewRole::Victim && IS_SET(to->player.user_flags, PWP_MODE)) {
+	else if(role == CombatViewRole::Victim && viewer_has_pwp(to, PWP_MODE)) {
 		append_pwp_damage(line, "$c0001", e.dam > 0, std::max(0, e.dam));
+	}
+	else if(role == CombatViewRole::Room && viewer_has_pwp(to, PWP_ALL_MODE)) {
+		append_room_pwp_damage(line, to, e.ch, e.dam);
 	}
 	act_to_one(line.c_str(), FALSE, e.ch, nullptr, e.victim, to,
 			   role == CombatViewRole::Attacker ? nullptr : prefix.c_str());
@@ -3256,7 +3350,7 @@ void compact_print_entry(const CompactCombatEntry& e, int count,
 		if(view.mode != combat_view::Mode::Compact) {
 			return;
 		}
-		if(e.weapon_spell && view.no_weapon_spell) {
+		if(e.weapon_spell && !e.fireshield && view.no_weapon_spell) {
 			return;
 		}
 		if(count > 1 && !view.stack) {
@@ -3287,23 +3381,30 @@ void send_regen_lines(char_data* ch, char_data* victim, int regen) {
 	auto wanted = [ch, victim](char_data* to) {
 		return combat_line_view(to, ch, victim).mode == combat_view::Mode::Full;
 	};
+	const std::string pwp = " $c0006[+" + std::to_string(regen) + "]$c0007";
 	if(wanted(victim)) {
 		std::string to_victim = "Rigeneri!";
-		if(IS_SET(victim->player.user_flags, PWP_MODE)) {
-			to_victim += " $c0006[+" + std::to_string(regen) + "]$c0007";
+		if(viewer_has_pwp(victim, PWP_MODE)) {
+			to_victim += pwp;
 		}
 		act_to_one(to_victim.c_str(), TRUE, victim, nullptr, ch, victim);
 	}
 	if(wanted(ch)) {
 		std::string to_char = "$N rigenera!";
-		if(IS_SET(ch->player.user_flags, PWP_MODE)) {
-			to_char += " $c0006[+" + std::to_string(regen) + "]$c0007";
+		if(viewer_has_pwp(ch, PWP_MODE)) {
+			to_char += pwp;
 		}
 		act_to_one(to_char.c_str(), TRUE, ch, nullptr, victim, ch);
 	}
 	for(char_data* to = real_roomp(ch->in_room)->people; to; to = to->next_in_room) {
 		if(to != ch && to != victim && wanted(to)) {
-			act_to_one("$N rigenera!", TRUE, ch, nullptr, victim, to);
+			if(viewer_has_pwp(to, PWP_ALL_MODE)) {
+				const std::string to_room = "$N rigenera!" + pwp;
+				act_to_one(to_room.c_str(), TRUE, ch, nullptr, victim, to);
+			}
+			else {
+				act_to_one("$N rigenera!", TRUE, ch, nullptr, victim, to);
+			}
 		}
 	}
 }
@@ -3336,7 +3437,8 @@ void compact_print_regen(char_data* victim, int regen,
 		}
 		std::string line = to == victim ? "Rigeneri!" : "$n rigenera!";
 		const bool attacker = std::find(attackers.begin(), attackers.end(), to) != attackers.end();
-		if((to == victim || attacker) && IS_SET(to->player.user_flags, PWP_MODE)) {
+		if(((to == victim || attacker) && viewer_has_pwp(to, PWP_MODE)) ||
+				viewer_has_pwp(to, PWP_ALL_MODE)) {
 			line += pwp;
 		}
 		act_to_one(line.c_str(), TRUE, victim, nullptr, nullptr, to);
@@ -3348,7 +3450,8 @@ void compact_print_regen(char_data* victim, int regen,
  * I pg non si raggruppano mai. */
 [[nodiscard]] bool compact_same_group(const CompactCombatEntry& a, const CompactCombatEntry& b) {
 	if(a.ch == b.ch || a.victim != b.victim || a.type != b.type ||
-			a.weapon_spell != b.weapon_spell) {
+			a.weapon_spell != b.weapon_spell || a.fireshield != b.fireshield ||
+			a.deflect != b.deflect) {
 		return false;
 	}
 	if(!char_is_valid(a.ch) || !char_is_valid(b.ch)) {
@@ -3366,47 +3469,152 @@ void compact_print_regen(char_data* victim, int regen,
 		   same(a.ch->player.name, b.ch->player.name);
 }
 
-/* Riepilogo del gruppo (COMBAT SUMMARY): colpi a segno e danni dei
- * compagni (non i propri) nel round, per chi l'ha chiesto. Si somma a ogni
- * uscita di voci, qualunque sia la vista delle righe, e si stampa alla
- * chiusura dello scope piu' esterno. viewer non resta mai pendente:
- * compact_combat_forget lo toglie. */
+/* Riepilogo del gruppo (COMBAT SUMMARY): danni inflitti e subiti nel round
+ * da ogni membro del gruppo di chi guarda (lui compreso, con seguaci e
+ * charmati), per chi l'ha chiesto ed e' in gruppo. Si somma a ogni uscita di
+ * voci, qualunque sia la vista delle righe, e si stampa alla chiusura dello
+ * scope piu' esterno. viewer non resta mai pendente: compact_combat_forget
+ * lo toglie; i membri sono solo chiavi, il nome e' copiato subito. */
+struct GroupSummaryMember {
+	const char_data* who;
+	std::string name;
+	int dam;
+};
+
 struct GroupSummaryTally {
 	char_data* viewer;
-	int hits;
-	int dam;
+	std::vector<GroupSummaryMember> dealt;
+	std::vector<GroupSummaryMember> taken;
 };
 
 std::vector<GroupSummaryTally> g_group_summary;
 
+[[nodiscard]] std::string group_summary_name(const char_data* c) {
+	const char* n = IS_NPC(c) ? c->player.short_descr : GET_NAME(c);
+	return n != nullptr ? std::string(n) : std::string("qualcuno");
+}
+
+void group_summary_add(std::vector<GroupSummaryMember>& list, const char_data* who, int dam) {
+	auto it = std::find_if(list.begin(), list.end(),
+						   [who](const GroupSummaryMember& m) {
+							   return m.who == who;
+						   });
+	if(it == list.end()) {
+		list.push_back(GroupSummaryMember{who, group_summary_name(who), dam});
+	}
+	else {
+		it->dam += dam;
+	}
+}
+
+GroupSummaryTally& group_summary_tally(char_data* to) {
+	auto it = std::find_if(g_group_summary.begin(), g_group_summary.end(),
+						   [to](const GroupSummaryTally& t) {
+							   return t.viewer == to;
+						   });
+	if(it != g_group_summary.end()) {
+		return *it;
+	}
+	g_group_summary.push_back(GroupSummaryTally{to, {}, {}});
+	return g_group_summary.back();
+}
+
+void compact_tally_viewers(const CompactCombatEntry& e, room_data* rp) {
+	for(char_data* to = rp->people; to; to = to->next_in_room) {
+		if(to->desc == nullptr || !IS_AFFECTED(to, AFF_GROUP) ||
+				!combat_view::summary(combat_view_value(to))) {
+			continue;
+		}
+		const bool dealt = combat_same_group(to, e.ch);
+		const bool taken = combat_same_group(to, e.victim);
+		if(!dealt && !taken) {
+			continue;
+		}
+		GroupSummaryTally& t = group_summary_tally(to);
+		if(dealt) {
+			group_summary_add(t.dealt, e.ch, e.dam);
+		}
+		if(taken) {
+			group_summary_add(t.taken, e.victim, e.dam);
+		}
+	}
+}
+
 void compact_tally_summary(const std::vector<CompactCombatEntry>& out) {
 	for(const auto& e : out) {
-		if(e.hits <= 0 || !char_is_valid(e.ch)) {
+		if(e.hits <= 0 || e.dam <= 0 || e.deflected > 0 ||
+				!char_is_valid(e.ch) || !char_is_valid(e.victim)) {
 			continue;
 		}
 		room_data* rp = real_roomp(e.ch->in_room);
-		if(rp == nullptr) {
-			continue;
+		if(rp != nullptr) {
+			compact_tally_viewers(e, rp);
 		}
-		for(char_data* to = rp->people; to; to = to->next_in_room) {
-			if(to == e.ch || to->desc == nullptr ||
-					!combat_view::summary(combat_view_value(to)) ||
-					!combat_same_group(to, e.ch)) {
-				continue;
-			}
-			auto it = std::find_if(g_group_summary.begin(), g_group_summary.end(),
-								   [to](const GroupSummaryTally& t) {
-									   return t.viewer == to;
-								   });
-			if(it == g_group_summary.end()) {
-				g_group_summary.push_back(GroupSummaryTally{to, e.hits, e.dam});
-			}
-			else {
-				it->hits += e.hits;
-				it->dam += e.dam;
+		if(e.victim->in_room != e.ch->in_room) {
+			room_data* vrp = real_roomp(e.victim->in_room);
+			if(vrp != nullptr) {
+				compact_tally_viewers(e, vrp);
 			}
 		}
 	}
+}
+
+/* Una lista del riepilogo: "<prefisso>$c0015Nome $c0011N$c0008, ..." dal
+ * danno piu' alto, con "(tot. N)" se i membri sono almeno due. Va a capo
+ * oltre kGroupSummaryWidth caratteri visibili (senza i codici colore), con le
+ * righe seguenti rientrate sotto il primo nome. */
+constexpr std::size_t kGroupSummaryWidth = 75;
+
+void send_group_summary_list(char_data* viewer, std::string_view prefix, std::size_t prefix_vis,
+							 std::vector<GroupSummaryMember> list, std::string_view num_color) {
+	std::stable_sort(list.begin(), list.end(),
+					 [](const GroupSummaryMember& a, const GroupSummaryMember& b) {
+						 return a.dam > b.dam;
+					 });
+	std::string line(prefix);
+	std::size_t vis = prefix_vis;
+	auto wrap = [&]() {
+		line += "$c0007";
+		act_to_one(line.c_str(), FALSE, viewer, nullptr, nullptr, viewer);
+		line.assign(prefix_vis, ' ');
+		vis = prefix_vis;
+	};
+	long long total = 0;
+	for(std::size_t i = 0; i < list.size(); ++i) {
+		const std::string num = std::to_string(list[i].dam);
+		const std::size_t item_vis = list[i].name.size() + 1 + num.size();
+		if(i > 0) {
+			line += "$c0008,";
+			++vis;
+			if(vis + 1 + item_vis > kGroupSummaryWidth) {
+				wrap();
+			}
+			else {
+				line += ' ';
+				++vis;
+			}
+		}
+		line += "$c0015" + list[i].name + " ";
+		line += num_color;
+		line += num;
+		vis += item_vis;
+		total += list[i].dam;
+	}
+	if(list.size() >= 2) {
+		const std::string tot = std::to_string(total);
+		const std::size_t tot_vis = 6 + tot.size() + 1; /* "(tot. N)" */
+		if(vis + 1 + tot_vis > kGroupSummaryWidth) {
+			wrap();
+			line += "$c0008(tot. ";
+		}
+		else {
+			line += "$c0008 (tot. ";
+		}
+		line += num_color;
+		line += tot + "$c0008)";
+	}
+	line += "$c0007";
+	act_to_one(line.c_str(), FALSE, viewer, nullptr, nullptr, viewer);
 }
 
 void compact_print_summaries() {
@@ -3415,14 +3623,24 @@ void compact_print_summaries() {
 	}
 	std::vector<GroupSummaryTally> out;
 	out.swap(g_group_summary);
-	for(const auto& t : out) {
-		if(t.hits <= 0 || !char_is_valid(t.viewer)) {
+	for(auto& t : out) {
+		if((t.dealt.empty() && t.taken.empty()) || !char_is_valid(t.viewer)) {
 			continue;
 		}
-		std::string line = "Il tuo gruppo: " + std::to_string(t.hits) +
-						   (t.hits == 1 ? " colpo, " : " colpi, ") + std::to_string(t.dam) +
-						   (t.dam == 1 ? " danno." : " danni.");
-		act_to_one(line.c_str(), FALSE, t.viewer, nullptr, nullptr, t.viewer);
+		if(!t.dealt.empty()) {
+			/* "[Gruppo] Inflitti: " = 19 visibili */
+			send_group_summary_list(t.viewer, "$c0006[Gruppo] $c0003Inflitti: ", 19,
+									std::move(t.dealt), "$c0011");
+			/* subiti incolonnati sotto gli inflitti */
+			if(!t.taken.empty()) {
+				send_group_summary_list(t.viewer, "$c0006[Gruppo] $c0001Subiti:   ", 19,
+										std::move(t.taken), "$c0009");
+			}
+		}
+		else {
+			send_group_summary_list(t.viewer, "$c0006[Gruppo] $c0001Subiti: ", 17,
+									std::move(t.taken), "$c0009");
+		}
 	}
 }
 
@@ -3460,6 +3678,7 @@ void compact_flush_if(Pred&& pred) {
 				groups[g].misses += e.misses;
 				groups[g].dam += e.dam;
 				groups[g].regen += e.regen;
+				groups[g].deflected += e.deflected;
 				if(groups[g].immunity_msg == nullptr) {
 					groups[g].immunity_msg = e.immunity_msg;
 				}
@@ -3524,10 +3743,26 @@ void compact_flush_if_idle() {
 	return ch != victim && ch->in_room != NOWHERE && ch->in_room == victim->in_room;
 }
 
+/* Nuova voce in coda. Il rimbalzo del fireshield va subito dopo l'ultima
+ * voce del colpo che l'ha provocato (attaccante = victim, vittima = ch),
+ * cosi' in compatta esce sempre sotto i colpi dell'attaccante. */
+void compact_push_entry(CompactCombatEntry entry) {
+	auto pos = g_compact_entries.end();
+	if(entry.fireshield) {
+		for(auto it = g_compact_entries.begin(); it != g_compact_entries.end(); ++it) {
+			if(it->ch == entry.victim && it->victim == entry.ch && !it->fireshield) {
+				pos = std::next(it);
+			}
+		}
+	}
+	g_compact_entries.insert(pos, std::move(entry));
+}
+
 void compact_record(char_data* ch, char_data* victim, int type, bool weapon_spell,
-					bool hit_ok, int dam, const char* immunity_msg) {
+					bool fireshield, bool hit_ok, int dam, const char* immunity_msg) {
 	for(auto& e : g_compact_entries) {
-		if(e.ch == ch && e.victim == victim && e.type == type && e.weapon_spell == weapon_spell) {
+		if(e.ch == ch && e.victim == victim && e.type == type && e.weapon_spell == weapon_spell &&
+				e.fireshield == fireshield && e.deflect == DeflectKind::None) {
 			if(hit_ok) {
 				++e.hits;
 				e.dam += std::max(0, dam);
@@ -3541,9 +3776,25 @@ void compact_record(char_data* ch, char_data* victim, int type, bool weapon_spel
 			return;
 		}
 	}
-	g_compact_entries.push_back(CompactCombatEntry{
-		ch, victim, type, weapon_spell, hit_ok ? 1 : 0, hit_ok ? 0 : 1,
-		hit_ok ? std::max(0, dam) : 0, immunity_msg, 0});
+	compact_push_entry(CompactCombatEntry{
+		ch, victim, type, weapon_spell, fireshield, hit_ok ? 1 : 0, hit_ok ? 0 : 1,
+		hit_ok ? std::max(0, dam) : 0, immunity_msg, 0, DeflectKind::None, 0, {}});
+}
+
+/* Incantesimo d'arma fermato da una protezione: una voce per
+ * (attaccante, vittima, incantesimo, protezione), il conteggio sale a ogni
+ * proc fermato allo stesso modo. Mai sommata ai colpi a segno/mancati. */
+void compact_record_deflect(char_data* ch, char_data* victim, int type, DeflectKind kind,
+							bool fireshield, const std::array<std::string, 3>& lines) {
+	for(auto& e : g_compact_entries) {
+		if(e.ch == ch && e.victim == victim && e.type == type && e.weapon_spell &&
+				e.fireshield == fireshield && e.deflect == kind) {
+			++e.deflected;
+			return;
+		}
+	}
+	compact_push_entry(CompactCombatEntry{
+		ch, victim, type, true, fireshield, 0, 0, 0, nullptr, 0, kind, 1, lines});
 }
 
 /* Rigenerazione del troll dopo un colpo gia' contato in una voce compatta
@@ -3556,14 +3807,17 @@ void compact_record(char_data* ch, char_data* victim, int type, bool weapon_spel
 		return false;
 	}
 	const bool melee = attacktype >= TYPE_HIT && attacktype < TYPE_RANGE_WEAPON;
-	const bool weapon_spell = !melee && g_weapon_spell_caster != nullptr &&
-							  g_weapon_spell_caster == ch;
+	const bool fireshield = !melee && g_fireshield_rebound_caster != nullptr &&
+							g_fireshield_rebound_caster == ch;
+	const bool weapon_spell = !melee && (fireshield || (g_weapon_spell_caster != nullptr &&
+							  g_weapon_spell_caster == ch));
 	if(!melee && !weapon_spell) {
 		return false;
 	}
 	for(auto& e : g_compact_entries) {
 		if(e.ch == ch && e.victim == victim && e.type == attacktype &&
-				e.weapon_spell == weapon_spell) {
+				e.weapon_spell == weapon_spell && e.fireshield == fireshield &&
+				e.deflect == DeflectKind::None) {
 			e.regen += regen;
 			return true;
 		}
@@ -3630,12 +3884,12 @@ void dam_message(int dam, char_data* ch, char_data* victim,
 	std::string to_char = (to_char_override != nullptr)
 						  ? std::string(to_char_override)
 						  : expand_dam_template(tier.to_char, words);
-	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+	if(viewer_has_pwp(ch, PWP_MODE)) {
 		append_pwp_damage(to_char, "$c0003", false, shown_dam);
 	}
 
 	std::string to_victim = expand_dam_template(tier.to_victim, words);
-	if(IS_SET(victim->player.user_flags, PWP_MODE)) {
+	if(viewer_has_pwp(victim, PWP_MODE)) {
 		append_pwp_damage(to_victim, "$c0001", shown_dam > 0, shown_dam);
 	}
 
@@ -3654,6 +3908,12 @@ void dam_message(int dam, char_data* ch, char_data* victim,
 		}
 		const bool override_line = role == CombatViewRole::Attacker && to_char_override != nullptr;
 		if(is_miss && !override_line && view.no_miss) {
+			return;
+		}
+		if(role == CombatViewRole::Room && viewer_has_pwp(to, PWP_ALL_MODE)) {
+			std::string room_pwp = to_room;
+			append_room_pwp_damage(room_pwp, to, ch, shown_dam);
+			act_to_one(room_pwp.c_str(), false, ch, wield, victim, to);
 			return;
 		}
 		const std::string& line = role == CombatViewRole::Attacker ? to_char :
@@ -3852,21 +4112,30 @@ bool ImmunityMessages(struct char_data* ch, struct char_data* v, int type) {
 		return false;
 	}
 	std::string to_char = lines->to_char;
-	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+	if(viewer_has_pwp(ch, PWP_MODE)) {
 		append_pwp_damage(to_char, "$c0003", false, 0);
 	}
 	std::string to_vict = lines->to_vict;
-	if(IS_SET(v->player.user_flags, PWP_MODE)) {
+	if(viewer_has_pwp(v, PWP_MODE)) {
 		append_pwp_damage(to_vict, "$c0001", false, 0);
 	}
 	/* Incantesimo dell'arma: rispetta le opzioni COMBAT di chi guarda. */
 	const bool from_weapon = g_weapon_spell_caster != nullptr && g_weapon_spell_caster == ch;
+	const bool from_fireshield = g_fireshield_rebound_caster != nullptr &&
+								 g_fireshield_rebound_caster == ch;
 	for_each_combat_viewer(ch, v, [&](char_data* to, CombatViewRole role) {
-		if(from_weapon) {
+		if(from_weapon || from_fireshield) {
 			const CombatLineView view = combat_line_view(to, ch, v);
-			if(view.mode == combat_view::Mode::Hidden || view.no_weapon_spell) {
+			if(view.mode == combat_view::Mode::Hidden ||
+					(from_weapon && !from_fireshield && view.no_weapon_spell)) {
 				return;
 			}
+		}
+		if(role == CombatViewRole::Room && viewer_has_pwp(to, PWP_ALL_MODE)) {
+			std::string room_pwp = lines->to_room;
+			append_room_pwp_damage(room_pwp, to, ch, 0);
+			act_to_one(room_pwp.c_str(), FALSE, ch, nullptr, v, to);
+			return;
 		}
 		const char* line = role == CombatViewRole::Attacker ? to_char.c_str() :
 						   role == CombatViewRole::Victim ? to_vict.c_str() : lines->to_room;
@@ -3890,10 +4159,46 @@ static bool is_psionic_attack(int type) {
 	}
 }
 
+/* Messaggi di un attacco fermato da scudo/globo/protezione psionica.
+ * Incantesimo lanciato a mano: act() subito, come sempre. Incantesimo
+ * dell'arma (WeaponSpell): rispetta le opzioni COMBAT di chi guarda
+ * (nascosto, niente incantesimi d'arma, completo subito, compatto in una
+ * riga raggruppata a fine turno). */
+static void DeflectMessages(char_data* ch, char_data* v, int type, DeflectKind kind,
+							const std::string& to_char, const std::string& to_vict,
+							const std::string& to_room) {
+	const bool from_fireshield = g_fireshield_rebound_caster != nullptr &&
+								 g_fireshield_rebound_caster == ch && ch != v;
+	const bool from_weapon = !from_fireshield && g_weapon_spell_caster != nullptr &&
+							 g_weapon_spell_caster == ch && ch != v;
+	if(!from_weapon && !from_fireshield) {
+		act(to_room.c_str(), FALSE, ch, nullptr, v, TO_NOTVICT);
+		act(to_char.c_str(), FALSE, ch, nullptr, v, TO_CHAR);
+		act(to_vict.c_str(), FALSE, ch, nullptr, v, TO_VICT);
+		return;
+	}
+	const bool compact = compact_recordable(ch, v);
+	if(compact) {
+		compact_record_deflect(ch, v, type, kind, from_fireshield, {to_char, to_vict, to_room});
+	}
+	for_each_combat_viewer(ch, v, [&](char_data* to, CombatViewRole role) {
+		const CombatLineView view = combat_line_view(to, ch, v);
+		if(view.mode == combat_view::Mode::Hidden || (from_weapon && view.no_weapon_spell) ||
+				(compact && view.mode == combat_view::Mode::Compact)) {
+			return;
+		}
+		const std::string& line = role == CombatViewRole::Attacker ? to_char :
+								  role == CombatViewRole::Victim ? to_vict : to_room;
+		act_to_one(line.c_str(), FALSE, ch, nullptr, v, to);
+	});
+	if(compact) {
+		compact_flush_if_idle();
+	}
+}
+
 int DamageTrivia(struct char_data* ch, struct char_data* v,
 				 int dam, int type, int location, int* stuff_dam) {
 
-	char buf[255];
 	int classe=-1;
 	int dummy,result;
 	g_weapon_immunity_msg = nullptr;
@@ -3971,29 +4276,27 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 	}
 
 	/* shield makes you immune to magic missle! */
-	if(affected_by_spell(v, SPELL_SHIELD) && type == SPELL_MAGIC_MISSILE) {
-		act("Il missile magico di $n e' deviato dallo scudo di $N!", FALSE, ch,
-			0, v, TO_NOTVICT);
-		act("Lo scudo di $N devia il tuo missile magico!", FALSE, ch, 0, v,
-			TO_CHAR);
-		act("Il tuo scudo devia il missile magico di $n!", FALSE, ch, 0, v,
-			TO_VICT);
+	/* Una sola protezione per colpo: appena una ferma l'attacco (dam < 0)
+	 * le successive non controllano ne' stampano piu' niente. */
+	if(dam >= 0 && affected_by_spell(v, SPELL_SHIELD) && type == SPELL_MAGIC_MISSILE) {
+		DeflectMessages(ch, v, type, DeflectKind::Shield,
+						"Lo scudo di $N devia il tuo missile magico!",
+						"Il tuo scudo devia il missile magico di $n!",
+						"Il missile magico di $n e' deviato dallo scudo di $N!");
 		dam = -1;
 	}
 
-	if(affected_by_spell(v, SKILL_TOWER_IRON_WILL) &&
+	if(dam >= 0 && affected_by_spell(v, SKILL_TOWER_IRON_WILL) &&
 			type == SKILL_PSIONIC_BLAST) {
-		act("L'attacco psionico di $n e ignorato da $N!", FALSE, ch, 0, v,
-			TO_NOTVICT);
-		act("Lo scudo psionico di $N lo protegge dal tuo attacco!", FALSE, ch,
-			0, v, TO_CHAR);
-		act("La tua protezione psionica ti protegge dall'attacco di $n!", FALSE,
-			ch, 0, v, TO_VICT);
+		DeflectMessages(ch, v, type, DeflectKind::IronWill,
+						"Lo scudo psionico di $N lo protegge dal tuo attacco!",
+						"La tua protezione psionica ti protegge dall'attacco di $n!",
+						"L'attacco psionico di $n e' ignorato da $N!");
 		dam = -1;
 	}
 
 	/* we check for prot from breath weapons here */
-	if(type >= FIRST_BREATH_WEAPON && type <= LAST_BREATH_WEAPON) {
+	if(dam >= 0 && type >= FIRST_BREATH_WEAPON && type <= LAST_BREATH_WEAPON) {
 		int right_protection=FALSE;
 
 		if(affected_by_spell(v,SPELL_PROT_DRAGON_BREATH)) {
@@ -4032,28 +4335,23 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 		}
 
 	} /* else non-breath type hit/spell */
-	else {
+	else if(dam >= 0) {
 		if(anti_magic_shields(ch, v) &&
 				IsMagicSpell(type) && !is_psionic_attack(type)) {
 			SpellNameIt sn = spell_name_it(type);
-			char nome[256];
+			std::string nome_fallback;
 			if(sn.nome == nullptr) {
-				const std::string fallback = spell_display_name(type, true);
-				snprintf(nome, sizeof(nome), "incantesimo %s", fallback.c_str());
-				sn = {nome, false, false};
+				nome_fallback = "incantesimo " + spell_display_name(type, true);
+				sn = {nome_fallback.c_str(), false, false};
 			}
 			const std::string art = con_articolo(sn);
 			const std::string tuo = maiuscola(con_tuo(sn));
-			const char* spegne = sn.plurale ? "si spengono" : "si spegne";
-			sprintf(buf, "$N ridacchia mentre %s di $n %s sul suo globo "
-					"anti-magia!", art.c_str(), spegne);
-			act(buf, FALSE, ch, 0, v, TO_NOTVICT);
-			sprintf(buf, "%s %s contro il globo anti-magia di $N!",
-					tuo.c_str(), spegne);
-			act(buf, FALSE, ch, 0, v, TO_CHAR);
-			sprintf(buf, "%s di $n %s contro il tuo globo anti-magia!",
-					maiuscola(art).c_str(), spegne);
-			act(buf, FALSE, ch, 0, v, TO_VICT);
+			const std::string spegne = sn.plurale ? "si spengono" : "si spegne";
+			DeflectMessages(ch, v, type, DeflectKind::AntiMagic,
+							tuo + " " + spegne + " contro il globo anti-magia di $N!",
+							maiuscola(art) + " di $n " + spegne + " contro il tuo globo anti-magia!",
+							"$N ridacchia mentre " + art + " di $n " + spegne +
+							" sul suo globo anti-magia!");
 			dam = -1;
 		}
 		else if(affected_by_spell(v, SPELL_GLOBE_MINOR_INV) &&
@@ -4061,29 +4359,22 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 				&& spell_info[ type ].spell_pointer) { // SALVO se torna 0 non sono nella spell_list.h
 			/* minor globe: immune a spell mage livello 1-5 */
 			const std::string sn = spell_display_name(type, true);
-			sprintf(buf, "$N ridacchia mentre %s di $n svanisce sul suo globo!",
-					sn.c_str());
-			act(buf, FALSE, ch, 0, v, TO_NOTVICT);
-			sprintf(buf, "Il globo di $N devia il tuo %s!", sn.c_str());
-			act(buf, FALSE, ch, 0, v, TO_CHAR);
-			sprintf(buf, "Il tuo globo devia %s di $n!", sn.c_str());
-			act(buf, FALSE, ch, 0, v, TO_VICT);
+			DeflectMessages(ch, v, type, DeflectKind::GlobeMinor,
+							"Il globo di $N devia il tuo " + sn + "!",
+							"Il tuo globo devia " + sn + " di $n!",
+							"$N ridacchia mentre " + sn + " di $n svanisce sul suo globo!");
 			dam = -1;
 		}
-
-		/* major globe: immune a spell mage livello 5-10 */
-		if(affected_by_spell(v,SPELL_GLOBE_MAJOR_INV) && type < TYPE_HIT &&
+		/* major globe: immune a spell mage livello 5-10 (con entrambi i
+		 * globi un solo messaggio: quello del minore, se basta) */
+		else if(affected_by_spell(v,SPELL_GLOBE_MAJOR_INV) && type < TYPE_HIT &&
 				spell_info[type].min_level_magic < 11
 				&& spell_info[ type ].spell_pointer) { // SALVO se torna 0 non sono nella spell_list.h
-
 			const std::string sn = spell_display_name(type, true);
-			sprintf(buf, "$N ride mentre %s di $n rimbalza sul suo globo!",
-					sn.c_str());
-			act(buf, FALSE, ch, 0, v, TO_NOTVICT);
-			sprintf(buf, "Il globo di $N devia completamente il tuo %s!", sn.c_str());
-			act(buf, FALSE, ch, 0, v, TO_CHAR);
-			sprintf(buf, "Il tuo globo devia completamente %s di $n!", sn.c_str());
-			act(buf, FALSE, ch, 0, v, TO_VICT);
+			DeflectMessages(ch, v, type, DeflectKind::GlobeMajor,
+							"Il globo di $N devia completamente il tuo " + sn + "!",
+							"Il tuo globo devia completamente " + sn + " di $n!",
+							"$N ride mentre " + sn + " di $n rimbalza sul suo globo!");
 			dam = -1;
 		}
 	} /* was not breath spell */
@@ -4207,7 +4498,13 @@ DamageResult FireshieldRebound(struct char_data* ch, struct char_data* v,
 		return AllLiving;
 	}
 
-	const DamageResult rebound = damage(v, ch, dam, SPELL_FIREBALL, location);
+	DamageResult rebound = AllLiving;
+	{
+		/* il rimbalzo segue le opzioni COMBAT (compatta: una riga a fine
+		 * turno sotto i colpi di ch), ma non e' un incantesimo d'arma */
+		FireshieldReboundGuard fireshield_guard(v);
+		rebound = damage(v, ch, dam, SPELL_FIREBALL, location);
+	}
 
 	/* Se il rimbalzo ha ucciso ch, die() lo ha gia' estratto e un NPC e'
 	 * stato liberato con free(): prima di leggere GET_POS(ch) controllo
@@ -4267,7 +4564,6 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 					int attacktype, int location, int dam_req) {
 	int nr, max_hit, i, j;
 	struct message_type* messages;
-	char buf[MAX_STRING_LENGTH];
 
 	/* Skill/spell RIUSCITO (dam_req > 0) ma danno finale ridotto a 0
 	 * (sanctuary, scudo, immunita'...): testo di colpo, non di fallimento.
@@ -4327,7 +4623,7 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 		 * turno (le armi a distanza restano colpo per colpo). */
 		const bool compact = attacktype != TYPE_RANGE_WEAPON && compact_recordable(ch, v);
 		if(compact) {
-			compact_record(ch, v, attacktype, false, dam > 0 || hit_ok_zero, dam, immunity_msg);
+			compact_record(ch, v, attacktype, false, false, dam > 0 || hit_ok_zero, dam, immunity_msg);
 		}
 		dam_message(hit_ok_zero ? 1 : dam, ch, v, attacktype, location, dam, immunity_msg,
 					compact);
@@ -4363,37 +4659,23 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 					if(dam == 0 && !hit_ok_zero && damage_over_time_type(attacktype)) {
 						continue;
 					}
-                    sprintf(buf, "%s", messages->god_msg.attacker_msg);
-                    if(IS_SET(ch->player.user_flags,PWP_MODE))
-                    {
-                        std::string msg = buf;
-                        msg += " $c0003[";
-                        msg += std::to_string((dam < 0 ? 0 : dam));
-                        msg += "]$c0007";
-                        std::snprintf(buf, MAX_STRING_LENGTH, "%s", msg.c_str());
-                    }
-					/* ch == v (veleno, calore): solo la riga della vittima, come sotto */
 					if(ch != v && dam_text_usable(messages->god_msg.attacker_msg)) {
-						act(buf, FALSE, ch, ch->equipment[WIELD], v, TO_CHAR);
+						std::string to_char = messages->god_msg.attacker_msg;
+						if(viewer_has_pwp(ch, PWP_MODE)) {
+							append_pwp_damage(to_char, "$c0003", false, std::max(0, dam));
+						}
+						act(to_char.c_str(), FALSE, ch, ch->equipment[WIELD], v, TO_CHAR);
 					}
-                    sprintf(buf, "%s", messages->god_msg.victim_msg);
-                    if(IS_SET(v->player.user_flags,PWP_MODE))
-                    {
-                        std::string msg = buf;
-                        msg += " $c0001[";
-                        if(dam > 0) {
-                            msg += "-";
-                        }
-                        msg += std::to_string((dam < 0 ? 0 : dam));
-                        msg += "]$c0007";
-                        std::snprintf(buf, MAX_STRING_LENGTH, "%s", msg.c_str());
-                    }
 					if(dam_text_usable(messages->god_msg.victim_msg)) {
-						act(buf, FALSE, ch, ch->equipment[WIELD], v, TO_VICT);
+						std::string to_victim = messages->god_msg.victim_msg;
+						if(viewer_has_pwp(v, PWP_MODE)) {
+							append_pwp_damage(to_victim, "$c0001", dam > 0, std::max(0, dam));
+						}
+						act(to_victim.c_str(), FALSE, ch, ch->equipment[WIELD], v, TO_VICT);
 					}
 					if(dam_text_usable(messages->god_msg.room_msg)) {
-						act(messages->god_msg.room_msg,
-							FALSE, ch, ch->equipment[WIELD], v, TO_NOTVICT);
+						send_room_damage_line(messages->god_msg.room_msg,
+											  FALSE, ch, ch->equipment[WIELD], v, dam);
 					}
 				}
 				else {
@@ -4413,34 +4695,43 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 					}
 					if(text != nullptr) {
 						std::string to_char = text->attacker_msg ? text->attacker_msg : "";
-						if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+						if(viewer_has_pwp(ch, PWP_MODE)) {
 							append_pwp_damage(to_char, "$c0003", false, std::max(0, dam));
 						}
 						std::string to_victim = text->victim_msg ? text->victim_msg : "";
-						if(IS_SET(v->player.user_flags, PWP_MODE)) {
+						if(viewer_has_pwp(v, PWP_MODE)) {
 							append_pwp_damage(to_victim, "$c0001", dam > 0, std::max(0, dam));
 						}
 						/* Incantesimo dell'arma (WeaponSpell) che non uccide: riga
 						 * per riga secondo le opzioni di chi guarda. La morte si
 						 * vede sempre per intero. */
+						const bool from_fireshield = !is_death && g_fireshield_rebound_caster != nullptr &&
+													 g_fireshield_rebound_caster == ch && ch != v;
 						const bool from_weapon = !is_death && g_weapon_spell_caster != nullptr &&
 												 g_weapon_spell_caster == ch && ch != v;
-						if(from_weapon) {
+						if(from_weapon || from_fireshield) {
 							const bool compact = compact_recordable(ch, v);
 							if(compact) {
-								compact_record(ch, v, attacktype, true, !is_miss, dam, nullptr);
+								compact_record(ch, v, attacktype, true, from_fireshield, !is_miss, dam, nullptr);
 							}
 							const char* room_line = text->room_msg;
 							for_each_combat_viewer(ch, v, [&](char_data* to, CombatViewRole role) {
 								const CombatLineView view = combat_line_view(to, ch, v);
 								if(view.mode == combat_view::Mode::Hidden ||
 										(compact && view.mode == combat_view::Mode::Compact) ||
-										view.no_weapon_spell || (is_miss && view.no_miss)) {
+										(!from_fireshield && view.no_weapon_spell) ||
+										(is_miss && view.no_miss)) {
 									return;
 								}
 								const char* const src = role == CombatViewRole::Attacker ? text->attacker_msg :
 														role == CombatViewRole::Victim ? text->victim_msg : room_line;
 								if(!dam_text_usable(src)) {
+									return;
+								}
+								if(role == CombatViewRole::Room && viewer_has_pwp(to, PWP_ALL_MODE)) {
+									std::string room_pwp = room_line;
+									append_room_pwp_damage(room_pwp, to, ch, dam);
+									act_to_one(room_pwp.c_str(), FALSE, ch, ch->equipment[WIELD], v, to);
 									return;
 								}
 								const char* line = role == CombatViewRole::Attacker ? to_char.c_str() :
@@ -4459,7 +4750,7 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 								act(to_victim.c_str(), FALSE, ch, ch->equipment[WIELD], v, TO_VICT);
 							}
 							if(dam_text_usable(text->room_msg)) {
-								act(text->room_msg, FALSE, ch, ch->equipment[WIELD], v, TO_NOTVICT);
+								send_room_damage_line(text->room_msg, FALSE, ch, ch->equipment[WIELD], v, dam);
 							}
 						}
 					}
@@ -4514,8 +4805,8 @@ void DamageMessages(struct char_data* ch, struct char_data* v, int dam,
 				((IS_NPC(v) && IS_SET(v->specials.act, ACT_WIMPY)) ||
 				 (!IS_NPC(v) && IS_SET(v->specials.act, PLR_WIMPY)
 				  && GET_HIT(v)<v->specials.WimpyLevel))) {
-			strcpy(buf, "flee");
-			command_interpreter(v, buf);
+			std::string flee_cmd = "flee";
+			command_interpreter(v, flee_cmd.data());
 		}
 		if(MOUNTED(v)) {
 			/* chance they fall off */
@@ -5156,35 +5447,31 @@ int DamageEpilog(struct char_data* ch, struct char_data* victim,
 					send_regen_lines(ch, victim, regenerate);
 				}
 				else if(dam > 0 && regenerate > 0) {
-					sprintf(buf, "Rigeneri!");
-					if(IS_SET(victim->player.user_flags, PWP_MODE)) {
-						std::string msg = buf;
-						msg += " $c0006[";
-						if(regenerate != 0) {
-							msg += "+";
-						}
-						msg += std::to_string((regenerate < 0 ? 0 : regenerate));
-						msg += "]$c0007";
-						std::snprintf(buf, sizeof(buf), "%s", msg.c_str());
+					const std::string pwp = " $c0006[+" + std::to_string(regenerate) + "]$c0007";
+					std::string to_victim = "Rigeneri!";
+					if(viewer_has_pwp(victim, PWP_MODE)) {
+						to_victim += pwp;
 					}
-					act(buf, TRUE, victim, 0, ch, TO_CHAR);
+					act(to_victim.c_str(), TRUE, victim, nullptr, ch, TO_CHAR);
 					/* "$N rigenera!" non a chi rigenera: su self-damage ch==victim
 					 * TO_NOTVICT resta visibile alla stanza. */
 					if(ch != victim) {
-						sprintf(buf, "$N rigenera!");
-						if(IS_SET(ch->player.user_flags, PWP_MODE)) {
-							std::string msg = buf;
-							msg += " $c0006[";
-							if(regenerate != 0) {
-								msg += "+";
-							}
-							msg += std::to_string((regenerate < 0 ? 0 : regenerate));
-							msg += "]$c0007";
-							std::snprintf(buf, sizeof(buf), "%s", msg.c_str());
+						std::string to_char = "$N rigenera!";
+						if(viewer_has_pwp(ch, PWP_MODE)) {
+							to_char += pwp;
 						}
-						act(buf, TRUE, ch, 0, victim, TO_CHAR);
+						act(to_char.c_str(), TRUE, ch, nullptr, victim, TO_CHAR);
 					}
-					act("$N rigenera!", TRUE, ch, 0, victim, TO_NOTVICT);
+					if(room_data* rp = real_roomp(ch->in_room); rp != nullptr) {
+						const std::string room_pwp = "$N rigenera!" + pwp;
+						for(char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+							if(to == ch || to == victim) {
+								continue;
+							}
+							act_to_one(viewer_has_pwp(to, PWP_ALL_MODE) ? room_pwp.c_str() : "$N rigenera!",
+									   TRUE, ch, nullptr, victim, to);
+						}
+					}
 				}
 				break;
 			}

@@ -2442,7 +2442,8 @@ ACTION_FUNC(do_score) {
 	settingsMsg += "$c0005) $c0015Autoexits$c0005($c0015";
 	settingsMsg += IS_SET(ch->player.user_flags, SHOW_EXITS) ? "on" : "off";
 	settingsMsg += "$c0005) $c0015Pwp$c0005($c0015";
-	settingsMsg += IS_SET(ch->player.user_flags, PWP_MODE) ? "on" : "off";
+	settingsMsg += IS_SET(ch->player.user_flags, PWP_ALL_MODE) ? "all"
+				 : IS_SET(ch->player.user_flags, PWP_MODE) ? "on" : "off";
 	settingsMsg += "$c0005) $c0015Warnings$c0005($c0015";
 	settingsMsg += IS_SET(ch->player.user_flags, WARNINGS_MODE_OFF) ? "off" : "on";
 	settingsMsg += "$c0005) $c0015Who$c0005($c0015";
