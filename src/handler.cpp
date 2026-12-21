@@ -1325,6 +1325,10 @@ void char_to_room(struct char_data* ch, long room) {
 			/* start up the zone.  */
 			reset_zone(rp->zone);
 		}
+		/* REQUIEM 2026: caccia fissa — unico collo di bottiglia per ogni
+		 * ingresso stanza (camminata, portal, astral, tree, doorway, skill
+		 * psioniche, goto): spawn preda all'ingresso zona o fail all'uscita. */
+		QuestHuntOnEnterRoom(ch);
 	}
 }
 

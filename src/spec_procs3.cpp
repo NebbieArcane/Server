@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <string>
+#include <unordered_set>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -27,6 +28,7 @@
 #include "act.info.hpp"
 #include "act.move.hpp"
 #include "act.obj.hpp"
+#include "act.obj_common.hpp"
 #include "act.off.hpp"
 #include "act.other.hpp"
 #include "act.social.hpp"
@@ -5070,6 +5072,45 @@ static int QuestPickVnumOffset() {
     return candidates[number(0, n - 1)];
 }
 
+/* Vnum dell'oggetto "Contratto di caccia": ultimo slot del range quest
+ * (9700-9799) nell'area QuestFisse in Aree. Clonato e personalizzato
+ * all'ingaggio, distrutto a fine quest. */
+static constexpr int QUEST_CONTRACT_VNUM = QUEST_ZONE + 99;  /* 9799 */
+
+/* Cacciatori gia' avvisati che un passo (a piedi) uscirebbe dalla zona: il
+ * primo tentativo viene ignorato con un avviso, il successivo lasciato passare.
+ * Transiente (per nome pg), non persiste e non tocca il formato del pg. */
+static std::unordered_set<std::string> g_quest_leave_warned;
+
+/* Crea e consegna il Contratto di caccia (nota NODROP, obj QUEST_CONTRACT_VNUM),
+ * personalizzato con nome preda e area. Se l'oggetto base non e' nel mondo
+ * (Aree non aggiornate) salta silenziosamente: la quest resta valida. */
+static void QuestGiveContract(struct char_data* ch, const std::string& prey, const std::string& area) {
+    const int rnum = real_object(QUEST_CONTRACT_VNUM);
+    if(rnum < 0) {
+        return;
+    }
+    struct obj_data* contract = read_object(rnum, REAL);
+    if(contract == nullptr) {
+        return;
+    }
+    obj_replace_dup_cstr(contract->name, "contratto caccia pergamena " + prey);
+    obj_replace_dup_cstr(contract->short_description, "un $c0003contratto di caccia$c0007 per " + prey);
+    obj_replace_dup_cstr(contract->description, "Un contratto di caccia sigillato giace qui.");
+
+    std::string body;
+    body  = "$c0015--- Gilda dei Mercenari ---$c0007\n\r\n\r";
+    body += "La Gilda ha vidimato un nuovo ingaggio a tuo nome.\n\r\n\r";
+    body += "  $c0011Obiettivo:$c0007   " + prey + "\n\r";
+    body += "  $c0011Avvistato a:$c0007 " + area + "\n\r\n\r";
+    body += "Mettiti sulle sue tracce. Quando sentirai la preda vicina non\n\r";
+    body += "darle tregua: al primo tentennamento ti sfuggira' per sempre.\n\r\n\r";
+    body += "$c0008Che gli Dei guidino la tua lama.$c0007\n\r";
+    obj_replace_dup_cstr(contract->action_description, body);
+
+    obj_to_char(contract, ch);
+}
+
 /* Bilanciamento della preda sulle potenzialita' del cacciatore. */
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
     if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
@@ -5116,6 +5157,30 @@ void EndQuest(struct char_data* ch, bool failed) {
     if(ch == nullptr) {
         return;
     }
+
+    /* Distruggi il contratto di caccia eventualmente in mano al cacciatore e,
+     * se era una caccia, salutalo. prey va calcolato ORA, prima di togliere
+     * STATUS_QUEST (il descrittore e' nel modifier). */
+    {
+        struct affected_type* qaf = QuestAffect(ch);
+        std::string prey;
+        if(qaf && QuestDescValid(qaf->modifier)) {
+            prey = QuestMobName(QuestSeed(QuestRealSelf(ch), qaf->modifier));
+        }
+        for(struct obj_data* o = ch->carrying; o != nullptr; ) {
+            struct obj_data* nxt = o->next_content;
+            if(o->item_number >= 0 && obj_index[o->item_number].iVNum == QUEST_CONTRACT_VNUM) {
+                extract_obj(o);
+            }
+            o = nxt;
+        }
+        if(!prey.empty()) {
+            const std::string msg = "\n\r$c0008Il contratto di caccia per " + prey + " si sbriciola magicamente nell'aria...$c0007\n\r";
+            send_to_char(msg.c_str(), ch);
+        }
+    }
+
+    g_quest_leave_warned.erase(GET_NAME(ch));
 
     struct char_data* mob = ch->specials.quest_ref;
     unlink_quest_refs(ch);
@@ -5229,9 +5294,11 @@ bool QuestHuntGearLocked(struct char_data* ch) {
     return prp->zone == mrp->zone;
 }
 
-/* Hook sul cambio stanza del cacciatore: spawn all'ingresso zona, fallimento
- * all'uscita dall'area. */
-void QuestHuntOnMove(struct char_data* ch) {
+/* Chiamata da char_to_room per ogni PC, cosi' da coprire TUTTI i modi di
+ * entrare/uscire da una zona (camminata, portal, astral walk, transport via
+ * tree/plant, doorway, skill psioniche, goto immortale): spawn della preda
+ * all'ingresso della zona bersaglio, fallimento all'uscita dall'area. */
+void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(ch == nullptr || !IS_PC(ch)) {
         return;
     }
@@ -5245,11 +5312,13 @@ void QuestHuntOnMove(struct char_data* ch) {
     }
 
     if(char_is_live(ch->specials.quest_ref)) {
-        /* preda spawnata: se il cacciatore lascia la zona, la caccia fallisce */
+        /* preda spawnata: se il cacciatore e' uscito dalla zona, fallisce */
         struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
         if(mrp == nullptr || mrp->zone != prp->zone) {
-            send_to_char("\n\r$c0014Ti allontani dall'area: la tua preda ti sfugge e la caccia fallisce.$c0007\n\r", ch);
+            send_to_char("\n\r$c0014Hai lasciato l'area: la tua preda ti sfugge e la caccia fallisce.$c0007\n\r", ch);
             EndQuest(ch, true);
+        } else {
+            g_quest_leave_warned.erase(GET_NAME(ch));  /* di nuovo in zona */
         }
         return;
     }
@@ -5258,6 +5327,39 @@ void QuestHuntOnMove(struct char_data* ch) {
     if(prp->zone == QuestDescZone(af->modifier)) {
         QuestSpawnHuntTarget(ch);
     }
+}
+
+/* Camminata (RawMove): se il passo porterebbe fuori dalla zona della preda, la
+ * prima volta ignora il comando con un avviso; al tentativo successivo lo
+ * lascia passare (sara' char_to_room/QuestHuntOnEnterRoom a far fallire).
+ * Solo per la caccia a piedi: gli altri trasferimenti non sono inibiti. */
+bool QuestHuntWalkBlocked(struct char_data* ch, long new_room) {
+    if(ch == nullptr || !IS_PC(ch)) {
+        return false;
+    }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return false;
+    }
+    if(!char_is_live(ch->specials.quest_ref)) {
+        return false;  /* preda non ancora spawnata: nessun vincolo */
+    }
+    struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
+    struct room_data* drp = real_roomp(new_room);
+    if(mrp == nullptr || drp == nullptr) {
+        return false;
+    }
+    if(drp->zone == mrp->zone) {
+        g_quest_leave_warned.erase(GET_NAME(ch));  /* resta in zona */
+        return false;
+    }
+    const std::string key = GET_NAME(ch);
+    if(g_quest_leave_warned.find(key) == g_quest_leave_warned.end()) {
+        g_quest_leave_warned.insert(key);
+        send_to_char("\n\r$c0014Stai per lasciare la zona, la tua preda potrebbe fuggire...$c0007\n\r", ch);
+        return true;   /* ignora il comando (prima volta) */
+    }
+    return false;      /* gia' avvisato: lascia uscire */
 }
 
 MOBSPECIAL_FUNC(AssignQuest) {
@@ -5307,7 +5409,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     /* CACCIA (REQUIEM 2026): non spawno ora. Riservo una zona
                      * bersaglio e armo STATUS_QUEST (descrittore in modifier);
                      * la preda viene istanziata e bilanciata quando il cacciatore
-                     * entra nella zona -> QuestHuntOnMove/QuestSpawnHuntTarget. */
+                     * entra nella zona -> QuestHuntOnEnterRoom/QuestSpawnHuntTarget. */
                     int target_room = -1;
                     int zone_idx = -1;
                     for(int tries = 0; tries < 50; tries++) {
@@ -5350,7 +5452,11 @@ MOBSPECIAL_FUNC(AssignQuest) {
                      * spawn, cosi' coincide con quello che il player trovera'. */
                     const std::string prey_name = QuestMobName(QuestSeed(QuestRealSelf(ch), descriptor));
 
-                    sprintf(buf, "%s Ho un contratto di caccia per te: la tua preda si chiama %s e si aggira da qualche parte verso %s. Mettiti sulle sue tracce, ma non abbandonare quell'area o la perderai.", GET_NAME(ch), prey_name.c_str(), zonename_by_room(target_room));
+                    /* I dettagli vanno sul contratto (la battuta di do_tell si
+                     * troncava): qui solo nome + "eccoti il contratto". */
+                    QuestGiveContract(ch, prey_name, zonename_by_room(target_room));
+
+                    sprintf(buf, "%s Ho un contratto di caccia per te: la tua preda si chiama %s, eccoti il contratto con i dettagli. Mettiti sulle sue tracce, e buona fortuna.", GET_NAME(ch), prey_name.c_str());
 
                 // Quest Achievement
                     if(IS_POLY(ch))

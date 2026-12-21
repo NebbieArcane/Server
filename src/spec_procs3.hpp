@@ -10,7 +10,8 @@ namespace Alarmud {
 /* REQUIEM 2026 Quest fisse: gestione centralizzata di fine/fallimento quest e
  * hook di movimento/equip per le quest di caccia. */
 void EndQuest(struct char_data* ch, bool failed);
-void QuestHuntOnMove(struct char_data* ch);
+void QuestHuntOnEnterRoom(struct char_data* ch);
+bool QuestHuntWalkBlocked(struct char_data* ch, long new_room);
 bool QuestHuntGearLocked(struct char_data* ch);
 MOBSPECIAL_FUNC(AcidBlob);
 OBJSPECIAL_FUNC(AntiSunItem);

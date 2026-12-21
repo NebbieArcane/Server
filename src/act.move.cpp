@@ -50,7 +50,7 @@
 #include "spells.hpp"        // for SKILL_MEDITATE, SKILL_MEMORIZE, SKILL_PI...
 #include "trap.hpp"          // for CheckForMoveTrap
 #include "utility.hpp"       // for exit_ok, FallOffMount, LearnFromMistake
-#include "spec_procs3.hpp"   // REQUIEM 2026: QuestHuntOnMove (quest di caccia)
+#include "spec_procs3.hpp"   // REQUIEM 2026: QuestHuntWalkBlocked (quest di caccia)
 #include "vt_screen.hpp"     // display 2: uscite gia' nel pannello
 
 namespace Alarmud {
@@ -1184,6 +1184,14 @@ int RawMove(struct char_data* ch, int dir, int bCheckSpecial) {
 		return (FALSE);
 	}
 
+	/* REQUIEM 2026: caccia a piedi — se il passo uscirebbe dalla zona della
+	 * preda, il primo tentativo viene ignorato con un avviso (prima di spendere
+	 * movimento); il successivo passa e char_to_room fara' fallire la quest. */
+	if(QuestHuntWalkBlocked(ch, new_r)) {
+		SetStatus("return quest-hunt leave-warn in RawMove");
+		return (FALSE);
+	}
+
 	SetStatus("Loosing movement in RawMove");
 	if(!IS_IMMORTAL(ch) || MOUNTED(ch)) {
 		if(IS_NPC(ch)) {
@@ -1234,11 +1242,8 @@ int RawMove(struct char_data* ch, int dir, int bCheckSpecial) {
 		return (FALSE);
 	}
 
-	/* REQUIEM 2026: quest di caccia — rileva l'ingresso nella zona bersaglio
-	 * (spawn+bilanciamento della preda) o l'uscita dall'area (fallimento). */
-	if(IS_PC(ch)) {
-		QuestHuntOnMove(ch);
-	}
+	/* Ingresso/uscita zona per la caccia: ora gestiti centralmente in
+	 * char_to_room (coprono tutti i trasferimenti, non solo la camminata). */
 
 	/*
 	 **  do something with track
