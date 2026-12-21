@@ -4960,6 +4960,36 @@ OBJSPECIAL_FUNC(thion_loader) {
  dei premi, creiamo ora delle procedure per la creazione e l'assegnazione
  delle quest dai mob. */
 
+/* REQUIEM 2026: chiusura centralizzata di una quest.
+ * Slinca i riferimenti, rimuove (se presente) il mob/oggetto quest ancora vivo,
+ * toglie STATUS_QUEST dal personaggio cosi' che possa richiederne un'altra, e
+ * conteggia il fallimento se richiesto. Da NON usare nel death-handler del mob
+ * quest stesso (li' il mob viene gia' estratto dal normale flusso di morte). */
+void EndQuest(struct char_data* ch, bool failed) {
+    if(ch == nullptr) {
+        return;
+    }
+
+    struct char_data* mob = ch->specials.quest_ref;
+    unlink_quest_refs(ch);
+
+    if(char_is_live(mob) && !IS_PC(mob)) {
+        struct room_data* rp = real_roomp(mob->in_room);
+        if(rp && rp->people) {
+            act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
+        }
+        extract_char(mob);
+    }
+
+    if(affected_by_spell(ch, STATUS_QUEST)) {
+        affect_from_char(ch, STATUS_QUEST);
+    }
+
+    if(failed) {
+        CheckQuestFail(ch);
+    }
+}
+
 MOBSPECIAL_FUNC(AssignQuest) {
 	char buf[MAX_STRING_LENGTH], buf2[MAX_STRING_LENGTH];
 	struct char_data* questor;
