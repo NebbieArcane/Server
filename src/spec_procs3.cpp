@@ -4969,14 +4969,17 @@ OBJSPECIAL_FUNC(thion_loader) {
  * altrimenti inutilizzato e location resta APPLY_NONE, quindi NON viene
  * applicato ad alcuna statistica: nessun cambio al formato del personaggio.
  * 0 = nessuna caccia armata.
- * Codifica: 1 + zona*QUEST_DESC_ZONE_MUL + offset_vnum (offset in [0,99]). */
+ * Codifica: 1 + tipo*QUEST_DESC_TYPE_MUL + zona*QUEST_DESC_ZONE_MUL + offset_vnum
+ * (offset in [0,99], tipo: 0 caccia, 1 salvataggio, altri futuri). */
 static constexpr int QUEST_DESC_ZONE_MUL = 100;
+static constexpr int QUEST_DESC_TYPE_MUL = 10000000;
 
-static int QuestDescPack(int zone_idx, int vnum_off) {
-    return 1 + (zone_idx * QUEST_DESC_ZONE_MUL) + vnum_off;
+static int QuestDescPack(int qtype, int zone_idx, int vnum_off) {
+    return 1 + (qtype * QUEST_DESC_TYPE_MUL) + (zone_idx * QUEST_DESC_ZONE_MUL) + vnum_off;
 }
 static bool QuestDescValid(long m)  { return m > 0; }
-static int  QuestDescZone(long m)   { return static_cast<int>((m - 1) / QUEST_DESC_ZONE_MUL); }
+static int  QuestDescType(long m)   { return static_cast<int>((m - 1) / QUEST_DESC_TYPE_MUL); }
+static int  QuestDescZone(long m)   { return static_cast<int>(((m - 1) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
 static int  QuestDescOffset(long m) { return static_cast<int>((m - 1) % QUEST_DESC_ZONE_MUL); }
 
 /* Affect STATUS_QUEST sul personaggio (nullptr se assente). */
@@ -5045,13 +5048,40 @@ static int QuestRandomRoomInZone(int zone_idx) {
     if(hi < lo) {
         return -1;
     }
-    for(int tries = 0; tries < 200; tries++) {
+    for(int tries = 0; tries < 300; tries++) {
         const int vnum = number(lo, hi);
         struct room_data* rp = real_roomp(vnum);
-        if(rp && rp->zone == zone_idx &&
-           !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE)) {
-            return vnum;
+        if(rp == nullptr || rp->zone != zone_idx) {
+            continue;
         }
+        /* no_mob/deathtrap/private/peaceful e stanze teleport */
+        if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
+            continue;
+        }
+        if(IS_SET(TELE_COUNT, rp->tele_mask)) {
+            continue;
+        }
+        /* serve almeno un'uscita: evita stanze scollegate dal mondo */
+        bool has_exit = false;
+        for(int d = 0; d < 6; d++) {
+            if(rp->dir_option[d]) { has_exit = true; break; }
+        }
+        if(!has_exit) {
+            continue;
+        }
+        /* la stanza di caricamento non deve contenere altri mob (ne' aggressivi
+         * ne' boss ne' innocui): deve essere "pulita" per la preda/il disperso */
+        bool has_mob = false;
+        for(struct char_data* p = rp->people; p; p = p->next_in_room) {
+            if(IS_MOB(p)) {
+                has_mob = true;
+                break;
+            }
+        }
+        if(has_mob) {
+            continue;
+        }
+        return vnum;
     }
     return -1;
 }
@@ -5070,6 +5100,37 @@ static int QuestPickVnumOffset() {
         return -1;
     }
     return candidates[number(0, n - 1)];
+}
+
+/* Nomi di zona non validi come bersaglio quest: segnaposto "free", aree
+ * speciali e l'errore di lookup. Evita ingaggi verso zone vuote/senza senso. */
+static bool QuestBadAreaName(const char* nm) {
+    if(nm == nullptr) {
+        return true;
+    }
+    return strcmp(nm, "free") == 0
+        || strcmp(nm, "last_area") == 0
+        || strcmp(nm, "polymorph & change form") == 0
+        || strcmp(nm, "Scratch zone for static game") == 0
+        || strncmp(nm, "un posto che non esiste", 23) == 0;
+}
+
+/* Sceglie una stanza bersaglio in una zona con nome reale (non "free"/speciale).
+ * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = zona. */
+static int QuestPickTargetRoom(struct char_data* ch, int* zone_out) {
+    for(int tries = 0; tries < 80; tries++) {
+        const int r = RandomRoomByLevel(GetMaxLevel(ch));
+        struct room_data* rp = real_roomp(r);
+        if(rp == nullptr) {
+            continue;
+        }
+        if(QuestBadAreaName(zonename_by_room(r))) {
+            continue;
+        }
+        *zone_out = rp->zone;
+        return r;
+    }
+    return -1;
 }
 
 /* Vnum dell'oggetto "Contratto di caccia": ultimo slot del range quest
@@ -5179,6 +5240,24 @@ static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_t
     quest_tgt->points.damroll = (GetMaxLevel(ch)/10)+ch->points.damroll;
 }
 
+/* Bilanciamento del disperso (salvataggio) sulle potenzialita' del questante. */
+static void QuestScaleRescueTarget(struct char_data* ch, struct char_data* quest_tgt) {
+    if(GetMaxLevel(ch) < IMMORTALE) {
+        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = GetMaxLevel(ch);
+    }
+    if(HasClass(ch, CLASS_MONK)) {
+        quest_tgt->points.max_hit = GET_MAX_HIT(ch);
+    } else if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
+                       CLASS_BARBARIAN | CLASS_THIEF)) {
+        quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
+    } else {
+        quest_tgt->points.max_hit = GET_MAX_HIT(ch)*2;
+    }
+    GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+    quest_tgt->points.max_move = NewMobMov(quest_tgt);
+    GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
+}
+
 /* REQUIEM 2026: chiusura centralizzata di una quest.
  * Slinca i riferimenti, rimuove (se presente) il mob/oggetto quest ancora vivo,
  * toglie STATUS_QUEST dal personaggio cosi' che possa richiederne un'altra, e
@@ -5233,39 +5312,43 @@ void EndQuest(struct char_data* ch, bool failed) {
     }
 }
 
-/* Istanzia e bilancia la preda quando il cacciatore entra nella zona bersaglio.
- * Identita' (vnum/nome/descr) rigenerata in modo deterministico dal descrittore
- * + nome del pg, cosi' resta identica ad ogni respawn/relog. */
-static void QuestSpawnHuntTarget(struct char_data* ch) {
+/* Istanzia e bilancia il bersaglio quando il questante entra nella zona.
+ * Dispatcha per tipo (0 caccia, 1 salvataggio). Identita' (vnum/nome/descr)
+ * rigenerata in modo deterministico dal descrittore + nome del pg, cosi' resta
+ * identica ad ogni respawn/relog. */
+static void QuestSpawnTarget(struct char_data* ch) {
     struct affected_type* af = QuestAffect(ch);
     if(af == nullptr || !QuestDescValid(af->modifier)) {
         return;
     }
     if(char_is_live(ch->specials.quest_ref)) {
-        return;  /* gia' spawnata */
+        return;  /* gia' spawnato */
     }
 
+    const int qtype    = QuestDescType(af->modifier);
+    const bool rescue  = (qtype == 1);
     const int zone_idx = QuestDescZone(af->modifier);
     const int vnum     = QUEST_ZONE + QuestDescOffset(af->modifier);
 
     if(real_mobile(vnum) < 0) {
-        send_to_char("\n\r$c0014La tua preda sembra essersi dileguata per sempre...$c0007\n\r", ch);
+        send_to_char("\n\r$c0014Il bersaglio della tua missione sembra svanito nel nulla...$c0007\n\r", ch);
         EndQuest(ch, true);
         return;
     }
 
-    AssignMob(vnum, MobCaccia, "MobCaccia", "");
+    AssignMob(vnum, rescue ? MobSalvataggio : MobCaccia,
+              rescue ? "MobSalvataggio" : "MobCaccia", "");
 
     struct char_data* quest_tgt = read_mobile(real_mobile(vnum), REAL);
     if(quest_tgt == nullptr) {
-        send_to_char("\n\r$c0014La tua preda sembra essersi dileguata per sempre...$c0007\n\r", ch);
+        send_to_char("\n\r$c0014Il bersaglio della tua missione sembra svanito nel nulla...$c0007\n\r", ch);
         EndQuest(ch, true);
         return;
     }
 
     int dest = QuestRandomRoomInZone(zone_idx);
     if(dest < 0) {
-        dest = ch->in_room;  /* fallback: stanza del cacciatore */
+        dest = ch->in_room;  /* fallback: stanza del questante */
     }
     char_to_room(quest_tgt, dest);
 
@@ -5277,29 +5360,34 @@ static void QuestSpawnHuntTarget(struct char_data* ch) {
         quest_tgt->player.short_descr = (char*)strdup(full.c_str());
     }
 
-    /* link preda <-> cacciatore */
+    /* link bersaglio <-> questante */
     ch->specials.quest_ref = quest_tgt;
     quest_tgt->specials.quest_ref = ch;
 
     /* EqValueIndex del pg al momento dello spawn: bilanciamento d'ingresso */
     quest_tgt->specials.eq_val_idx = GetCharBonusIndex(ch);
 
-    QuestScaleHuntTarget(ch, quest_tgt);
-
-    /* preda pinnata nella zona: sentinella, non aggressiva, non esce dall'area */
+    /* sentinella + non aggressivo in entrambi i casi */
     SET_BIT(quest_tgt->specials.act, ACT_SENTINEL);
-    SET_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
     REMOVE_BIT(quest_tgt->specials.act, ACT_AGGRESSIVE);
     REMOVE_BIT(quest_tgt->specials.act, ACT_META_AGG);
     REMOVE_BIT(quest_tgt->specials.act, ACT_HATEFUL);
-    SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
-    SET_BIT(quest_tgt->specials.affected_by, AFF_WATERBREATH);
 
-    spell_quest(GetMaxLevel(ch)/2, quest_tgt, quest_tgt, 0);
+    if(rescue) {
+        QuestScaleRescueTarget(ch, quest_tgt);
+        /* niente pin/volo e niente print: il player entra/esce liberamente */
+        spell_quest(GetMaxLevel(ch)/4, quest_tgt, quest_tgt, 0);
+    } else {
+        QuestScaleHuntTarget(ch, quest_tgt);
+        /* preda pinnata nella zona: non deve uscire dall'area */
+        SET_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
+        SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
+        SET_BIT(quest_tgt->specials.affected_by, AFF_WATERBREATH);
+        spell_quest(GetMaxLevel(ch)/2, quest_tgt, quest_tgt, 0);
+        send_to_char("\n\r$c0011Senti che la tua preda e' vicina... allontanarsi da quest'area potrebbe farla scappare!$c0007\n\r", ch);
+    }
 
-    mudlog(LOG_CHECK, "%s hunt spawn: %s in %s", GET_NAME(ch), GET_NAME(quest_tgt), zonename_by_room(quest_tgt->in_room));
-
-    send_to_char("\n\r$c0011Senti che la tua preda e' vicina... allontanarsi da quest'area potrebbe farla scappare!$c0007\n\r", ch);
+    mudlog(LOG_CHECK, "%s quest spawn (tipo %d): %s in %s", GET_NAME(ch), qtype, GET_NAME(quest_tgt), zonename_by_room(quest_tgt->in_room));
 }
 
 /* Equip bloccato finche' il cacciatore e' nella zona della preda spawnata:
@@ -5311,7 +5399,10 @@ bool QuestHuntGearLocked(struct char_data* ch) {
     }
     struct affected_type* af = QuestAffect(self);
     if(af == nullptr || !QuestDescValid(af->modifier)) {
-        return false;  /* solo caccia (il salvataggio ha modifier 0) */
+        return false;
+    }
+    if(QuestDescType(af->modifier) != 0) {
+        return false;  /* solo la caccia blocca l'equip; il salvataggio no */
     }
     struct char_data* mob = self->specials.quest_ref;
     if(!char_is_live(mob) || IS_PC(mob)) {
@@ -5343,20 +5434,23 @@ void QuestHuntOnEnterRoom(struct char_data* ch) {
     }
 
     if(char_is_live(ch->specials.quest_ref)) {
-        /* preda spawnata: se il cacciatore e' uscito dalla zona, fallisce */
-        struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
-        if(mrp == nullptr || mrp->zone != prp->zone) {
-            send_to_char("\n\r$c0014Hai lasciato l'area: la tua preda ti sfugge e la caccia fallisce.$c0007\n\r", ch);
-            EndQuest(ch, true);
-        } else {
-            g_quest_leave_warned.erase(GET_NAME(ch));  /* di nuovo in zona */
+        /* solo la caccia fallisce uscendo dall'area; il salvataggio e' libero:
+         * il player puo' entrare e uscire a piacimento senza far fallire. */
+        if(QuestDescType(af->modifier) == 0) {
+            struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
+            if(mrp == nullptr || mrp->zone != prp->zone) {
+                send_to_char("\n\r$c0014Hai lasciato l'area: la tua preda ti sfugge e la caccia fallisce.$c0007\n\r", ch);
+                EndQuest(ch, true);
+            } else {
+                g_quest_leave_warned.erase(GET_NAME(ch));  /* di nuovo in zona */
+            }
         }
         return;
     }
 
-    /* armata ma non spawnata: entrando nella zona bersaglio istanzio la preda */
+    /* armata ma non spawnata: entrando nella zona bersaglio istanzio il bersaglio */
     if(prp->zone == QuestDescZone(af->modifier)) {
-        QuestSpawnHuntTarget(ch);
+        QuestSpawnTarget(ch);
     }
 }
 
@@ -5371,6 +5465,9 @@ bool QuestHuntWalkBlocked(struct char_data* ch, long new_room) {
     struct affected_type* af = QuestAffect(ch);
     if(af == nullptr || !QuestDescValid(af->modifier)) {
         return false;
+    }
+    if(QuestDescType(af->modifier) != 0) {
+        return false;  /* solo la caccia e' vincolata all'area */
     }
     if(!char_is_live(ch->specials.quest_ref)) {
         return false;  /* preda non ancora spawnata: nessun vincolo */
@@ -5394,11 +5491,10 @@ bool QuestHuntWalkBlocked(struct char_data* ch, long new_room) {
 }
 
 MOBSPECIAL_FUNC(AssignQuest) {
-	char buf[MAX_STRING_LENGTH], buf2[MAX_STRING_LENGTH];
+	char buf[MAX_STRING_LENGTH];
 	struct char_data* questor;
-    struct char_data* quest_tgt;
     struct obj_data* given_contract = nullptr;  /* contratto consegnato, per il gesto finale */
-    int x, y, t, durata;
+    int durata;
     int quest_type;     /* 0.Caccia 1.salvataggio 2.ricerca 3.Consegna */
 
 	questor = FindMobInRoomWithFunction(ch->in_room, reinterpret_cast<genericspecial_func>(AssignQuest));
@@ -5441,18 +5537,9 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     /* CACCIA (REQUIEM 2026): non spawno ora. Riservo una zona
                      * bersaglio e armo STATUS_QUEST (descrittore in modifier);
                      * la preda viene istanziata e bilanciata quando il cacciatore
-                     * entra nella zona -> QuestHuntOnEnterRoom/QuestSpawnHuntTarget. */
-                    int target_room = -1;
+                     * entra nella zona -> QuestHuntOnEnterRoom/QuestSpawnTarget. */
                     int zone_idx = -1;
-                    for(int tries = 0; tries < 50; tries++) {
-                        const int r = RandomRoomByLevel(GetMaxLevel(ch));
-                        struct room_data* rrp = real_roomp(r);
-                        if(rrp) {
-                            target_room = r;
-                            zone_idx = rrp->zone;
-                            break;
-                        }
-                    }
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx);
                     const int off = QuestPickVnumOffset();
 
                     if(zone_idx < 0 || off < 0) {
@@ -5461,7 +5548,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         return(TRUE);
                     }
 
-                    const int descriptor = QuestDescPack(zone_idx, off);
+                    const int descriptor = QuestDescPack(0, zone_idx, off);
 
                     durata = GetMaxLevel(ch)/2;
                     spell_quest(durata, ch, ch, 0);
@@ -5515,65 +5602,37 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     break;
                 }
                 case 1      : {
+                    /* SALVATAGGIO (REQUIEM 2026): come la caccia, armo lo stato;
+                     * il disperso viene istanziato e bilanciato all'ingresso
+                     * nella zona (QuestHuntOnEnterRoom -> QuestSpawnTarget). A
+                     * differenza della caccia, il player puo' entrare e uscire
+                     * liberamente: nessun fallimento all'uscita, nessun lock. */
+                    int zone_idx = -1;
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx);
+                    const int off = QuestPickVnumOffset();
+
+                    if(zone_idx < 0 || off < 0) {
+                        sprintf(buf, "%s Al momento non ho missioni da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int descriptor = QuestDescPack(1, zone_idx, off);
+
                     durata = GetMaxLevel(ch)/4;
-
-                    do {
-                        x = number(QUEST_ZONE,QUEST_ZONE+99);
-                    } while (real_mobile(x) < 0);
-
-                    AssignMob(x, MobSalvataggio, "MobSalvataggio","");
-
-                    quest_tgt = read_mobile(real_mobile(x), REAL);
-
-                    char_to_room(quest_tgt, RandomRoomByLevel(GetMaxLevel(ch)));
-
-                    for (y = 0; NameGenStart[y] != NULL; y++);
-                    t = number(0,y-2);
-                    sprintf(buf2, "%s", NameGenStart[t]);
-
-                    for (y = 0; NameGenMid[y] != NULL; y++);
-                    t = number(0,y-2);
-                    strcat(buf2, NameGenMid[t]);
-
-                    for (y = 0; NameGenEnd[y] != NULL; y++);
-                    t = number(0,y-2);
-                    strcat(buf2, NameGenEnd[t]);
-
-                    quest_tgt->player.name = (char*)strdup(buf2);
-
-                    std::string mob_name = buf2;
-                    mob_name += ", ";
-                    mob_name += quest_tgt->player.short_descr;
-                    std::snprintf(buf2, sizeof(buf2), "%s", mob_name.c_str());
-
-                    quest_tgt->player.short_descr = (char*)strdup(buf2);
-
-                    /* creo il link tra mob e pg */
-                    ch->specials.quest_ref = quest_tgt;
-                    quest_tgt->specials.quest_ref = ch;
-
-                    /* adattiamo il mob al questante */
-
-                    if(GetMaxLevel(ch) < IMMORTALE) {
-                        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = GetMaxLevel(ch);
+                    spell_quest(durata, ch, ch, 0);
+                    {
+                        struct affected_type* qaf = QuestAffect(ch);
+                        if(qaf) {
+                            qaf->modifier = descriptor;
+                        }
                     }
 
-                    if(HasClass(ch, CLASS_MONK)) {
-                        quest_tgt->points.max_hit = GET_MAX_HIT(ch);
-                    } else if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
-                                       CLASS_BARBARIAN | CLASS_THIEF)) {
-                        quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
-                    } else {
-                        quest_tgt->points.max_hit = GET_MAX_HIT(ch)*2;
-                    }
+                    const std::string lost_name = QuestMobName(QuestSeed(QuestRealSelf(ch), descriptor));
 
-                    GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
-                    quest_tgt->points.max_move = NewMobMov(quest_tgt);
-                    GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
+                    given_contract = QuestGiveContract(ch, 1, lost_name, zonename_by_room(target_room));
 
-                    spell_quest(durata,quest_tgt,quest_tgt,0);
-
-                    sprintf(buf, "%s %s si e' smarrit%s, l'ultima volta e' stato vist%s a %s... troval%s!",GET_NAME(ch), quest_tgt->player.name,SSLF(quest_tgt),SSLF(quest_tgt), zonename_by_room(quest_tgt->in_room),SSLF(quest_tgt));
+                    sprintf(buf, "%s %s si e' smarrito da qualche parte verso %s... eccoti il contratto, trovalo!", GET_NAME(ch), lost_name.c_str(), zonename_by_room(target_room));
 
                 // Quest Achievement
                     if(IS_POLY(ch))
@@ -5595,10 +5654,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         }
                     }
 
-                    if(quest_tgt != nullptr) {
-                        given_contract = QuestGiveContract(ch, 1, quest_tgt->player.name,
-                                                           zonename_by_room(quest_tgt->in_room));
-                    }
+                    mudlog(LOG_CHECK, "%s rescue armed: zona %s vnum %d", GET_NAME(ch), zonename_by_room(target_room), QUEST_ZONE + off);
 
                     break;
                 }
@@ -5610,37 +5666,9 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     break;
             }
 
-            /* Solo il salvataggio spawna subito un quest_tgt: la caccia arma lo
-             * stato e spawnera' piu' tardi (QuestSpawnHuntTarget applica i suoi
-             * flag e lo STATUS_QUEST al pg nella fase di assegnazione). */
-            if(quest_type == 1) {
-                if(!IS_SET(quest_tgt->specials.act, ACT_SENTINEL)) {
-                    SET_BIT(quest_tgt->specials.act, ACT_SENTINEL);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_STAY_ZONE)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_AGGRESSIVE)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_AGGRESSIVE);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_META_AGG)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_META_AGG);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_HATEFUL)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_HATEFUL);
-                }
-                if(!IS_SET(quest_tgt->specials.affected_by, AFF_FLYING)) {
-                    SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
-                }
-                if(!IS_SET(quest_tgt->specials.affected_by, AFF_WATERBREATH)) {
-                    SET_BIT(quest_tgt->specials.affected_by, AFF_WATERBREATH);
-                }
-
-                sprintf(buf2,"%s quest: tipo %s, target: %s",GET_NAME(ch),QuestKind[quest_type],GET_NAME(quest_tgt));
-                mudlog(LOG_CHECK, "%s", buf2);
-
-                spell_quest(durata,ch,ch,0);
-            }
+            /* Caccia e salvataggio ora armano soltanto lo stato: lo spawn e il
+             * bilanciamento del bersaglio avvengono all'ingresso nella zona
+             * (QuestSpawnTarget), non qui. */
 
             } else {
 
