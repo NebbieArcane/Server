@@ -1428,7 +1428,8 @@ int new_descriptor(int s) {
 int process_output(struct descriptor_data *t) {
   char i[MAX_STRING_LENGTH + MAX_STRING_LENGTH];
 
-  if (!t->prompt_mode && !t->connected)
+  if (!t->prompt_mode && !t->connected &&
+      telnet_client_type(t, nullptr) != 0)
     if (write_to_descriptor(t->descriptor, "\n\r") < 0) {
       return (-1);
     }
@@ -1460,9 +1461,11 @@ int process_output(struct descriptor_data* t) {
    * l'output accodato, cosi' i messaggi dello stesso pulse ("Fuggi!")
    * restano visibili sopra la nuova stanza */
   const std::string screen_prefix = vt_take_output_prefix(t);
-  /* in gioco, senza prompt in corso: si va a capo prima del testo */
+  /* in gioco, senza prompt in corso: si va a capo prima del testo
+   * (i client MUD come Mudlet vanno gia' a capo sul Telnet GA del prompt) */
   std::string text;
-  if (!t->prompt_mode && !t->connected && screen_prefix.empty()) {
+  if (!t->prompt_mode && !t->connected && screen_prefix.empty() &&
+      telnet_client_type(t, nullptr) != 0) {
     text = "\n\r";
   }
   text += t->output;
