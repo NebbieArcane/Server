@@ -2869,7 +2869,10 @@ struct ToonInventoryEditScan {
 			}
 			int exp = 0;
 			int rune = 0;
-			const bool has_stats = load_stats_for_toon(toon_id, exp, rune);
+			int gold = 0;
+			int bank_gold = 0;
+			const bool has_stats =
+				load_stats_for_toon(toon_id, exp, rune, &gold, &bank_gold);
 			const int max_level = max_level_for_toon(toon_id);
 			const long long prince_reserve =
 				(max_level >= PRINCIPE) ? static_cast<long long>(PRINCEEXP) : 0LL;
@@ -2954,6 +2957,8 @@ struct ToonInventoryEditScan {
 			d["max_level"] = max_level;
 			d["exp"] = exp;
 			d["rune"] = rune;
+			d["gold"] = gold;
+			d["bank_gold"] = bank_gold;
 			d["available_xp"] = available_xp;
 			{
 				long mxp_w = 0;
