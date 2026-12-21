@@ -2,7 +2,7 @@
  *ALARMUD* AlarMUD 2.0
  *ALARMUD* See COPYING for licence information
  *ALARMUD*/
-/* EditAffectBroker — config trasferimenti (oedit affect -> broker).
+/* EditAffectBroker - config trasferimenti (oedit affect -> broker).
  *
  * BrokerXfer::Enable  = si puo' trasferire
  * BrokerXfer::Disable = no (resta in lista config per poterlo riattivare)

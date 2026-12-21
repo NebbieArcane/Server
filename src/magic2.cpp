@@ -19,6 +19,7 @@
 #include "constants.hpp"
 #include "utils.hpp"
 #include "utility.hpp"
+#include "dispel_balance.hpp"
 /***************************  Local    include ************************************/
 #include "magic2.hpp"
 #include "act.off.hpp"
@@ -32,6 +33,7 @@
 #include "magicutils.hpp"
 #include "phase_boss.hpp"
 #include "regen.hpp"
+#include "skills.hpp"
 #include "spell_parser.hpp"
 #include "maximums.hpp"
 
@@ -381,59 +383,36 @@ void spell_resurrection(byte level, struct char_data* ch,
 
 void spell_cause_light(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(ch && victim);
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	dam = dice(1,8);
-
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	damage(ch, victim, dam, SPELL_CAUSE_LIGHT, 5);
-
+	/* Stesso ammontare di cure light: 1d8 + SP cure minori (no dadi attacco). */
+	const int dam = dice(1, 8) + SpellpowerMinorCureBonus(ch);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_CAUSE_LIGHT, true);
 }
 
 void spell_cause_critical(byte level, struct char_data* ch,
 						  struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(ch && victim);
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	dam = dice(3,8) + 3;
-
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	damage(ch, victim, dam, SPELL_CAUSE_CRITICAL, 5);
-
+	const int dam = dice(3, 8) + 3 + SpellpowerMinorCureBonus(ch);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_CAUSE_CRITICAL, true);
 }
 
 void spell_cause_serious(byte level, struct char_data* ch,
 						 struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(ch && victim);
 
-	dam = dice(2,8) + 2;
-
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	damage(ch, victim, dam, SPELL_CAUSE_SERIOUS, 5);
-
+	const int dam = dice(2, 8) + 2 + SpellpowerMinorCureBonus(ch);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_CAUSE_SERIOUS, true);
 }
 
 void spell_cure_serious(byte level, struct char_data* ch,
 						struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-    char buf[MAX_STRING_LENGTH];
-
 	if(!ch && victim) {
 		send_to_char("Chi vuoi curare?",ch);
 		mudlog(LOG_SYSERR,"Cure serious failed ch && victim");
@@ -442,49 +421,12 @@ void spell_cure_serious(byte level, struct char_data* ch,
 
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	healpoints = dice(2,8)+2 + SpellpowerMinorCureBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-        healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim,0);
+	const int healpoints = dice(2,8)+2 + SpellpowerMinorCureBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_CURE_SERIOUS, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim,0);
-	}
-
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0) {
-        send_to_char("Ti senti meglio!\n\r", victim);
-    }
-
-	update_pos(victim);
-#if 0
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch)) {
-		GET_ALIGNMENT(ch)+=2;
-	}
-#endif
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti meglio!\n\r");
 }
 
 void spell_mana(byte level, struct char_data* ch,
@@ -630,7 +572,7 @@ void spell_turn(byte level, struct char_data* ch,
 	bool area_skipped = false; /* Blocco minimo: intoccabili saltati, il ciclo continua */
 	for(victim=real_roomp(ch->in_room)->people; victim; victim = next_victim) {
 		next_victim=victim->next_in_room;
-		if(area_target_untouchable(ch, victim)) {
+		if(area_spell_untouchable(ch, victim)) {
 			area_skipped = true;
 			continue;
 		}
@@ -960,9 +902,9 @@ void spell_stone_skin(byte level, struct char_data* ch,
 
 		af.type      = SPELL_STONE_SKIN;
 		af.duration  = level;
-		af.modifier  = IMM_PIERCE;
-		af.location  = APPLY_IMMUNE;
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE;
+		af.bitvector = static_cast<int>(IMM_PIERCE);
 		affect_to_char(ch, &af);
 	}
 }
@@ -1080,8 +1022,8 @@ void spell_invis_group(byte level, struct char_data* ch,
 	assert(ch);
 	assert((level >= 1) && (level <= ABS_MAX_LVL));
 
-	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
-			tmp_victim = tmp_victim->next_in_room) {
+	for(tmp_victim = skip_anti_magic(ch, real_roomp(ch->in_room)->people); tmp_victim;
+			tmp_victim = skip_anti_magic(ch, tmp_victim->next_in_room)) {
 		if((ch->in_room == tmp_victim->in_room) && (ch != tmp_victim))
 			if(in_group(ch,tmp_victim)) {
 				if(!affected_by_spell(tmp_victim, SPELL_INVISIBLE)) {
@@ -1140,14 +1082,11 @@ void spell_cone_of_cold(byte level, struct char_data* ch,
 	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
 			tmp_victim = temp) {
 		temp = tmp_victim->next_in_room;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
 		if((ch->in_room == tmp_victim->in_room) && (ch != tmp_victim)) {
-			if((GetMaxLevel(tmp_victim)>=LOW_IMMORTAL) && (!IS_NPC(tmp_victim))) { // SALVO non deve agire su un immortale
-				return;
-			}
 			if(!in_group(ch, tmp_victim)) {
 				act("Vieni $c0014congelato$c0007 fino alle $c0015ossa$c0007!\n\r",
 					FALSE, ch, 0, tmp_victim, TO_VICT);
@@ -1183,14 +1122,11 @@ void spell_ice_storm(byte level, struct char_data* ch,
 	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
 			tmp_victim = temp) {
 		temp = tmp_victim->next_in_room;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
 		if((ch->in_room == tmp_victim->in_room) && (ch != tmp_victim)) {
-			if((GetMaxLevel(tmp_victim)>=LOW_IMMORTAL) && (!IS_NPC(tmp_victim))) { // SALVO non deve agire su un immortale
-				return;
-			}
 			if(!in_group(ch, tmp_victim)) {
 				act("Vieni colpito dalla $c0015tempesta$c0007!\n\r",
 					FALSE, ch, 0, tmp_victim, TO_VICT);
@@ -1465,7 +1401,7 @@ void spell_fly_group(byte level, struct char_data* ch,
 		return;
 	}
 
-	for(tch=real_roomp(ch->in_room)->people; tch; tch=tch->next_in_room) {
+	for(tch = skip_anti_magic(ch, real_roomp(ch->in_room)->people); tch; tch = skip_anti_magic(ch, tch->next_in_room)) {
 		if(in_group(ch, tch)) {
 			if(HasActiveFly(tch)) {
 				continue;
@@ -1768,13 +1704,19 @@ void spell_dispel_magic(byte level, struct char_data* ch,
 
 	/* gets rid of infravision, invisibility, detect, etc */
 
-	const int dispel_level = GetMaxLevel(ch) + SpellpowerDispelLevelBonus(ch);
-
-	if(GetMaxLevel(victim) <= dispel_level) {
-		yes = TRUE;
+	/* Mono a fasce: un tiro SP per cast. Altri: soglia livello + bonus. */
+	if(DispelMonoBandPath(ch)) {
+		yes = DispelMonoBandAutoRoll(ch, victim) ? TRUE : FALSE;
+	} else {
+		const int dispel_level = GetMaxLevel(ch) + SpellpowerDispelLevelBonus(ch);
+		yes = (GetMaxLevel(victim) <= dispel_level) ? TRUE : FALSE;
 	}
-	else {
-		yes = FALSE;
+
+	/* 0% su entrambi i tiri: DispelAffectSucceeded fallira' sempre (senza tirare),
+	 * quindi l'eventuale aggro del bersaglio sul sanct resta invariato. */
+	if(!DispelHasAnyChance(ch, victim, yes != 0)) {
+		act("Non hai alcuna possibilita' di dispellare gli incantesimi su $N.",
+			FALSE, ch, 0, victim, TO_CHAR);
 	}
 
 	if(affected_by_spell(victim,SPELL_INVISIBLE))
@@ -1968,7 +1910,7 @@ void spell_dispel_magic(byte level, struct char_data* ch,
 		if(DispelAffectSucceeded(ch, victim, yes)) {
 			affect_from_char(victim,SPELL_FAERIE_FIRE);
 			send_to_char("Non ti senti piu' cosi' $c0013rosa$c0007.\n\r",victim);
-			act("L'$c0013alone rosa$c0007 che circondava $n svanisce.", TRUE, ch, 0, 0, TO_ROOM);
+			act("L'$c0013alone rosa$c0007 che circondava $n svanisce.", TRUE, victim, 0, 0, TO_ROOM);
 		}
 
 	if(affected_by_spell(victim,SPELL_MINOR_TRACK))
@@ -2434,7 +2376,7 @@ void spell_heroes_feast(byte level, struct char_data* ch,
 		return;
 	}
 
-	for(tch=real_roomp(ch->in_room)->people; tch; tch=tch->next_in_room) {
+	for(tch = skip_anti_magic(ch, real_roomp(ch->in_room)->people); tch; tch = skip_anti_magic(ch, tch->next_in_room)) {
 		if((in_group_strict(tch, ch)) && (GET_POS(ch) > POSITION_SLEEPING)) {
 			send_to_char("$c0014Prendi parte ad un magnifico banchetto!\n\r", tch);
 			gain_condition(tch,FULL,24);
@@ -2545,8 +2487,8 @@ void spell_faerie_fog(byte level, struct char_data* ch,
 		TRUE, ch, 0, 0, TO_CHAR);
 
 
-	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
-			tmp_victim = tmp_victim->next_in_room) {
+	for(tmp_victim = skip_anti_magic(ch, real_roomp(ch->in_room)->people); tmp_victim;
+			tmp_victim = skip_anti_magic(ch, tmp_victim->next_in_room)) {
 		if((ch->in_room == tmp_victim->in_room) && (ch != tmp_victim)) {
 			if(IS_IMMORTAL(tmp_victim)) {
 				break;
@@ -2678,7 +2620,7 @@ void spell_geyser(byte level, struct char_data* ch,
 	for(tmp_victim = real_roomp(ch->in_room)->people;
 			tmp_victim; tmp_victim = temp) {
 		temp = tmp_victim->next_in_room;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
@@ -2723,39 +2665,34 @@ void spell_green_slime(byte level, struct char_data* ch,
 
 void spell_prot_dragon_breath(byte level, struct char_data* ch,
 							  struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
+	if(victim == nullptr) {
 		return;
 	}
 
 	if(!affected_by_spell(victim, SPELL_PROT_DRAGON_BREATH)) {
 		if(ch != victim) {
-			act("$n evoca attorno a se un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi un $c0012globo di protezione$c0007 contro i draghi attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_VICT);
+			act("$n evoca un $c0012globo di protezione$c0007 contro i draghi attorno a $N.", FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act("Evochi un $c0012globo di protezione$c0007 contro i draghi attorno a $N.", FALSE, ch, nullptr, victim, TO_CHAR);
+			act("$n evoca attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, nullptr, victim, TO_VICT);
 		}
 		else {
-			act("$n evoca attorno a se un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, 0, victim, TO_CHAR);
+			act("$n evoca attorno a se un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act("Evochi attorno a te un $c0012globo di protezione$c0007 contro i draghi.", FALSE, ch, nullptr, victim, TO_CHAR);
 		}
 
+		struct affected_type af {};
 		af.type      = SPELL_PROT_DRAGON_BREATH;
 		af.modifier  = 0;
 		af.location  = APPLY_NONE;
 		af.bitvector = 0;
-		af.duration  = (int)level/10;
+		af.duration  = static_cast<int>(level) / 10;
 		affect_to_char(victim, &af);
 	}
 	else {
-		if(ch != victim) {
-			sprintf(buf,"Il $c0012globo di protezione$c0007 dal soffio dei draghi avvolge gia' $N.");
-		}
-		else {
-			sprintf(buf,"Il $c0012globo di protezione$c0007 dal soffio dei draghi ti avvolge gia'.");
-		}
-		act(buf, FALSE, ch, 0, victim, TO_CHAR);
+		const char* msg = (ch != victim)
+			? "Il $c0012globo di protezione$c0007 dal soffio dei draghi avvolge gia' $N."
+			: "Il $c0012globo di protezione$c0007 dal soffio dei draghi ti avvolge gia'.";
+		act(msg, FALSE, ch, nullptr, victim, TO_CHAR);
 	}
 }
 
@@ -2773,10 +2710,10 @@ void spell_prot_energy_drain(byte level, struct char_data* ch,
         act("$n evoca uno $c0014scudo$c0007 protettivo contro i $c0008Non-Morti$c0007.", TRUE, ch, 0, 0, TO_ROOM);
 		af.type      = SPELL_PROT_ENERGY_DRAIN;
 		af.duration  = level >= LOW_IMMORTAL ? level: 3;
-		af.modifier  = IMM_DRAIN;
-		af.location  = APPLY_IMMUNE;
-		af.bitvector = 0;
-		affect_to_char(ch, &af);
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE;
+		af.bitvector = static_cast<int>(IMM_DRAIN);
+		affect_to_char(victim, &af);
 	}
 	else {
 		send_to_char("Sei gia' protetto contro i $c0008Non-Morti$c0007.\n\r",ch);
@@ -2842,9 +2779,9 @@ void spell_prot_fire(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_FIRE;
-		af.modifier  = IMM_FIRE;
-		af.location  = APPLY_IMMUNE; /* res to fire */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res to fire */
+		af.bitvector = static_cast<int>(IMM_FIRE);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2880,9 +2817,9 @@ void spell_prot_cold(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_COLD;
-		af.modifier  = IMM_COLD;
-		af.location  = APPLY_IMMUNE; /* res to fire */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res to fire */
+		af.bitvector = static_cast<int>(IMM_COLD);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2918,9 +2855,9 @@ void spell_prot_energy(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_ENERGY;
-		af.modifier  = IMM_ENERGY;
-		af.location  = APPLY_IMMUNE; /* res to fire */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res to fire */
+		af.bitvector = static_cast<int>(IMM_ENERGY);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2956,9 +2893,9 @@ void spell_prot_elec(byte level, struct char_data* ch,
 		}
 
 		af.type      = SPELL_PROT_ELEC;
-		af.modifier  = IMM_ELEC;
-		af.location  = APPLY_IMMUNE; /* res */
-		af.bitvector = 0;
+		af.modifier  = ProtectionResistModifier(ch);
+		af.location  = APPLY_RESISTANCE; /* res */
+		af.bitvector = static_cast<int>(IMM_ELEC);
 		af.duration  = (int)level/10;
 		affect_to_char(victim, &af);
 	}
@@ -2973,196 +2910,142 @@ void spell_prot_elec(byte level, struct char_data* ch,
 	}
 }
 
-void spell_prot_dragon_breath_fire(byte level, struct char_data* ch,
-								   struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
+namespace {
 
-	if(!victim) {
+/**
+ * Protezione di gruppo da un elemento: il lanciatore e ogni membro del suo gruppo
+ * presente nella stanza ricevono un affect APPLY_RESISTANCE (base 40 + spellpower/2
+ * mono o /3 multi, tetto 65/60). Il valore e' calcolato una sola volta sul lanciatore.
+ * Non si somma alla protezione singola: resist_apply_affect_layers tiene la migliore.
+ * Chi ha gia' la protezione di gruppo non viene toccato (come le protezioni singole).
+ * elem: l'elemento con preposizione e colori, es. "dal $c0009fuoco$c0007".
+ */
+void prot_group_apply(byte level, struct char_data* ch, int spl, unsigned long imm_bit,
+					  const std::string& elem) {
+	if(ch == nullptr || real_roomp(ch->in_room) == nullptr) {
+		return;
+	}
+	const int modifier = ProtectionResistModifier(ch, kProtectionGroupResistBase);
+	const std::string evoca_to_char = "Evochi uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a $N.";
+	const std::string evoca_to_room = "$n evoca uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a $N.";
+	const std::string evoca_to_vict = "$n evoca attorno a te uno $c0011scudo$c0007 di protezione " + elem + " di gruppo.";
+	const std::string evoca_self_char = "Evochi attorno a te uno $c0011scudo$c0007 di protezione " + elem + " di gruppo.";
+	const std::string evoca_self_room = "$n evoca attorno a se uno $c0011scudo$c0007 di protezione " + elem + " di gruppo.";
+	const std::string gia_other = "$N ha gia' uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a se.";
+	const std::string gia_self = "Hai gia' uno $c0011scudo$c0007 di protezione " + elem + " di gruppo attorno a te.";
+
+	for(struct char_data* dude = skip_anti_magic(ch, real_roomp(ch->in_room)->people); dude;
+			dude = skip_anti_magic(ch, dude->next_in_room)) {
+		if(dude != ch && !IS_FOLLOWING(ch, dude)) {
+			continue;
+		}
+		if(affected_by_spell(dude, spl)) {
+			act((dude == ch ? gia_self : gia_other).c_str(), FALSE, ch, 0, dude, TO_CHAR);
+			continue;
+		}
+		if(dude == ch) {
+			act(evoca_self_room.c_str(), FALSE, ch, 0, dude, TO_NOTVICT);
+			act(evoca_self_char.c_str(), FALSE, ch, 0, dude, TO_CHAR);
+		}
+		else {
+			act(evoca_to_room.c_str(), FALSE, ch, 0, dude, TO_NOTVICT);
+			act(evoca_to_char.c_str(), FALSE, ch, 0, dude, TO_CHAR);
+			act(evoca_to_vict.c_str(), FALSE, ch, 0, dude, TO_VICT);
+		}
+
+		struct affected_type af;
+		af.type      = spl;
+		af.modifier  = modifier;
+		af.location  = APPLY_RESISTANCE;
+		af.bitvector = static_cast<int>(imm_bit);
+		af.duration  = (int)level/10;
+		affect_to_char(dude, &af);
+	}
+}
+
+void prot_dragon_breath_apply(byte level, struct char_data* ch,
+							  struct char_data* victim, int spl,
+							  const std::string& soffio) {
+	if(victim == nullptr) {
 		return;
 	}
 
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_FIRE)) {
+	if(!affected_by_spell(victim, spl)) {
 		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007.", FALSE, ch, 0, victim, TO_VICT);
+			const std::string to_room = "$n evoca uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + " attorno a $N.";
+			const std::string to_char = "Evochi uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + " attorno a $N.";
+			const std::string to_vict = "$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + ".";
+			act(to_room.c_str(), FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act(to_char.c_str(), FALSE, ch, nullptr, victim, TO_CHAR);
+			act(to_vict.c_str(), FALSE, ch, nullptr, victim, TO_VICT);
 		}
 		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0009infuocato$c0007.", FALSE, ch, 0, victim, TO_CHAR);
+			const std::string to_room = "$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + ".";
+			const std::string to_char = "Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio " + soffio + ".";
+			act(to_room.c_str(), FALSE, ch, nullptr, victim, TO_NOTVICT);
+			act(to_char.c_str(), FALSE, ch, nullptr, victim, TO_CHAR);
 		}
 
-		af.type      = SPELL_PROT_BREATH_FIRE;
+		struct affected_type af {};
+		af.type      = spl;
 		af.modifier  = 0;
 		af.location  = APPLY_NONE;
 		af.bitvector = 0;
-		af.duration  = (int)level/10;
+		af.duration  = static_cast<int>(level) / 10;
 		affect_to_char(victim, &af);
 	}
 	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0009infuocato$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0009infuocato$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
+		const std::string msg = (ch != victim)
+			? "$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio " + soffio + " intorno a se."
+			: "Hai gia' uno $c0011scudo$c0007 di protezione dal soffio " + soffio + " intorno a te.";
+		act(msg.c_str(), FALSE, ch, nullptr, victim, TO_CHAR);
 	}
+}
+
+} // namespace
+
+void spell_prot_fire_group(byte level, struct char_data* ch,
+						   struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_FIRE_GROUP, IMM_FIRE, "dal $c0009fuoco$c0007");
+}
+
+void spell_prot_cold_group(byte level, struct char_data* ch,
+						   struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_COLD_GROUP, IMM_COLD, "dal $c0014freddo$c0007");
+}
+
+void spell_prot_energy_group(byte level, struct char_data* ch,
+							 struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_ENERGY_GROUP, IMM_ENERGY, "dall'$c0011energia$c0007");
+}
+
+void spell_prot_elec_group(byte level, struct char_data* ch,
+						   struct char_data* victim, struct obj_data* obj) {
+	prot_group_apply(level, ch, SPELL_PROT_ELEC_GROUP, IMM_ELEC, "dall'$c0012elettricita'$c0007");
+}
+
+void spell_prot_dragon_breath_fire(byte level, struct char_data* ch,
+								   struct char_data* victim, struct obj_data* obj) {
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_FIRE, "$c0009infuocato$c0007");
 }
 
 void spell_prot_dragon_breath_frost(byte level, struct char_data* ch,
 									struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_FROST)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0014ghiacciato$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_FROST;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0014ghiacciato$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0014ghiacciato$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_FROST, "$c0014ghiacciato$c0007");
 }
-
 
 void spell_prot_dragon_breath_elec(byte level, struct char_data* ch,
 								   struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_ELEC)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0012elettrico$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_ELEC;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0012elettrico$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0012elettrico$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_ELEC, "$c0012elettrico$c0007");
 }
-
 
 void spell_prot_dragon_breath_acid(byte level, struct char_data* ch,
 								   struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_ELEC)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0010acido$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_ACID;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0010acido$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0010acido$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_ACID, "$c0010acido$c0007");
 }
-
 
 void spell_prot_dragon_breath_gas(byte level, struct char_data* ch,
 								  struct char_data* victim, struct obj_data* obj) {
-	struct affected_type af;
-	char buf[254];
-
-	if(!victim) {
-		return;
-	}
-
-	if(!affected_by_spell(victim, SPELL_PROT_BREATH_ELEC)) {
-		if(ch != victim) {
-			act("$n evoca uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007 attorno a $N.", FALSE, ch, 0, victim, TO_CHAR);
-			act("$n evoca attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007.", FALSE, ch, 0, victim, TO_VICT);
-		}
-		else {
-			act("$n evoca attorno a se uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007.", FALSE, ch, 0, victim, TO_NOTVICT);
-			act("Evochi attorno a te uno $c0011scudo$c0007 protettivo contro il soffio $c0011gassoso$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-		}
-
-		af.type      = SPELL_PROT_BREATH_GAS;
-		af.modifier  = 0;
-		af.location  = APPLY_NONE;
-		af.bitvector = 0;
-		af.duration  = (int)level/10;
-		affect_to_char(victim, &af);
-	}
-	else {
-		if(ch != victim) {
-			sprintf(buf,"$N ha gia' uno $c0011scudo$c0007 di protezione dal soffio $c0011gassoso$c0007 intorno a se.");
-		}
-		else {
-			sprintf(buf,"Hai gia' uno $c0011scudo$c0007 di protezione dal soffio $c0011gassoso$c0007 intorno a te.");
-		}
-		act(buf,FALSE,ch,0,victim,TO_CHAR);
-	}
+	prot_dragon_breath_apply(level, ch, victim, SPELL_PROT_BREATH_GAS, "$c0011gassoso$c0007");
 }
 } // namespace Alarmud

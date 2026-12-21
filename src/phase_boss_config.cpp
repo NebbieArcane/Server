@@ -10,7 +10,7 @@
 namespace Alarmud {
 
 /*--------------------------------------------------------------------------
- * Configurazione PhaseBoss — SOLO DATI.
+ * Configurazione PhaseBoss - SOLO DATI.
  * Interrupt: skill di classe (Hilt Smash, Fury Howl, Spellshatter, Mind Spike, …).
  *--------------------------------------------------------------------------*/
 

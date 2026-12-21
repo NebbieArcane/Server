@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 /***************************  Local    include ************************************/
+#include "typedefs.hpp"
 #if USE_MYSQL
 namespace odb {
 class database;
@@ -26,6 +27,9 @@ struct inventory_flat_item {
 	unsigned long long db_instance_id;  /* object_instance.id; 0 = legacy */
 	int list_index;
 	int parent_list_index; /* -1 = root (carry/equip), else list_index of container parent */
+	/* Snapshot al collect (mai rileggere da obj dopo l'extract): wear flags se diversi
+	 * dal prototipo, -1 = usa quelli del prototipo. */
+	int wear_flags = -1;
 };
 
 struct inventory_mysql_row {
@@ -34,6 +38,7 @@ struct inventory_mysql_row {
 	unsigned long long parent_inventory_id;
 	unsigned long long instance_id;
 	obj_file_elem elem;
+	int wear_flags = -1; /* character_inventory.wear_flags, -1 = prototipo */
 };
 
 void CountLimitedItems(struct obj_file_u* st) ;
@@ -63,7 +68,7 @@ void WriteObjsOld(FILE* fl, struct old_obj_file_u* st) ;
 void ZeroRent(char* n) ;
 void add_obj_cost(struct char_data* ch, struct char_data* re,struct obj_data* obj, struct obj_cost* cost);
 int contained_weight(struct obj_data* container) ;
-int creceptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob, int type) ;
+MOBSPECIAL_FUNC(creceptionist);
 void apply_char_extra_entry(struct char_data* ch, const char* tag, const char* value);
 void load_char_extra(struct char_data* ch) ;
 bool load_char_extra_mysql(const char* name, struct char_data* ch);
@@ -101,7 +106,7 @@ void obj_to_store(struct obj_data* obj, struct obj_file_u* st, struct char_data*
 void old_st_to_st(struct old_obj_file_u* old_st, struct obj_file_u* st);
 void put_obj_in_store(struct obj_data* obj, struct obj_file_u* st, struct char_data* ch) ;
 bool recep_offer(struct char_data* ch, struct char_data* receptionist, struct obj_cost* cost, int forcerent);
-int receptionist(struct char_data* ch, int cmd, char* arg, struct char_data* mob, int type) ;
+MOBSPECIAL_FUNC(receptionist);
 /** Rent: salva body CON eq prima di save_obj/strip. */
 void reception_save_migrated_body_before_extract(struct char_data* ch, int save_room);
 /** Rent: extract senza riscrivere body (gia' salvato pre-strip). */
@@ -112,6 +117,10 @@ void collect_char_inventory_flat(struct char_data* ch, struct obj_cost* cost,
 								 struct obj_file_u* st,
 								 std::vector<inventory_flat_item>* flat_out);
 void save_obj(struct char_data* ch, struct obj_cost* cost, int bDelete) ;
+/** Wear flags da salvare in character_inventory: quelli dell'oggetto se diversi
+ *  dal prototipo, altrimenti -1. Con object_instance (db_instance_id) sempre -1:
+ *  li conserva l'istanza. 0 e' un valore valido (nessun flag). */
+[[nodiscard]] int inventory_wear_flags_override(const struct obj_data* obj);
 void save_room(int room) ;
 void SetPersonOnSave(struct char_data* ch, struct obj_data* obj) ;
 void update_file(struct char_data* ch, struct obj_file_u* st,

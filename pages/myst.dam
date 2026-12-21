@@ -131,10 +131,10 @@ $c0006Hai appena il tempo di udire le parole di $n$c0006 prima che tutto diventi
 $c0006La saetta magica lanciata da $n$c0006 colpisce $N$c0006 che crolla in un ammasso senza vita.~
 $c0006La saetta magica trapassa l'aria varie miglia sopra $N$c0006.~
 $c0006Non hai neanche bisogno di chinarti per evitare la saetta magica di $n$c0006.~
-$c0006$n$c0006 tenta invano di cambiare la traiettoria della saetta magica destinata a $N$c0006.~
+$c0006$n$c0006 tenta invano di cambiare la traiettoria della saetta magica diretta verso $N$c0006.~
 $c0006Guardi con autocompiacimento la saetta magica colpire $N$c0006.~
 $c0006Barcolli vistosamente colpit$B dalla saetta magica di $n$c0006.~
-$c0006$n$c0006 lancia una saetta magica a $N$c0006 che vacilla sotto l'impatto del colpo.~
+$c0006$n$c0006 lancia una saetta magica contro $N$c0006 che vacilla sotto l'impatto del colpo.~
 $c0004La tua saetta magica fa scoppiare $N$c0004 in una grassa risata.~
 $c0004Non puoi fare a meno di ridere quando $n$c0004 ti scaglia contro la sua saetta magica.~
 $c0004$N$c0004 scoppia in un'irrefrenabile risata come $n$c0004 $D lancia una saetta magica.~
@@ -143,15 +143,15 @@ M
 $c0007~
 $c0010Il veleno brucia intensamente nelle tue vene e ti uccide.~
 $c0002$N$c0002 e' pres$B dai crampi e muore tra atroci sofferenze.~
-***suffer miss char.~
-***suffer miss victim.~
-***suffer miss room.~
+$c0002Il tuo veleno non riesce a intaccare $N$c0002.~
+$c0010Il veleno scorre nelle tue vene, ma questa volta non ti fa male.~
+$c0002$N$c0002 sembra resistere al veleno.~
 $c0007~
 $c0010Soffri per il bruciore del veleno che scorre nel tuo sangue.~
 $c0002$N$c0002 appare seriamente malat$B, e rabbrividisce inquiet$B.~
-***Suffer god Char..~
-***Suffer god victim..~
-***Suffer god room..~
+$c0002$N$c0002 e' immune al tuo veleno.~
+$c0010Il veleno scorre nelle tue vene, ma non puo' nulla contro un immortale.~
+$c0002$N$c0002 non sembra minimamente toccat$B dal veleno.~
 M
  37
 $c0014$N$c0014 muore fulminat$B.~
@@ -395,15 +395,15 @@ M
 $c0007~
 $c0001Il tuo equipaggiamento arroventato brucia la tua pelle fino ad ucciderti.~
 $c0001L'armatura di $N$c0001 sfrigola contro il suo corpo che urla e muore agonizzando.~
-***suffer miss char.~
-***suffer miss victim.~
-***suffer miss room.~
+$c0001Il calore non riesce a scalfire $N$c0001.~
+$c0001L'equipaggiamento arroventato sfrigola su di te, ma non ti brucia.~
+$c0001L'equipaggiamento di $N$c0001 sfrigola, ma non l$B brucia.~
 $c0007~
 $c0001Le cose che hai addosso ti bruciano sulla pelle. Il dolore e' intenso.~
 $c0001Senti uno sfrigolio, quando l'equipaggiamento di $N$c0001 brucia sulla sua pelle.~
-***Suffer god Char..~
-***Suffer god victim..~
-***Suffer god room..~
+$c0001$N$c0001 non sente neppure il calore del suo equipaggiamento.~
+$c0001Il tuo equipaggiamento arroventato non puo' nulla contro un immortale.~
+$c0001$N$c0001 ignora l'equipaggiamento arroventato che porta addosso.~
 M
  154
 $c0009$N$c0009 viene dilaniat$B dalle fiamme della tua tempesta di fuoco.~
@@ -426,9 +426,9 @@ $N $c0009muore$c0007 appena $n l$B sfiora.~
 $N rimane impassibile alle $c0015vibrazioni$c0007.~
 $n ti sfiora, ma ignori le misere $c0015vibrazioni$c0007.~
 $n tocca $N, che l$b ignora.~
-***quiv damage (bug)~
-***quiv damage (bug)~
-***quiv damage (bug)~
+Il tuo $c0015palmo vibrante$c0007 fa tremare le ossa di $N, che barcolla.~
+Il $c0015palmo vibrante$c0007 di $n ti scuote fin dentro le $c0015ossa$c0007!~
+$n sfiora $N col $c0015palmo vibrante$c0007 e $N barcolla, scoss$B fin dentro le ossa.~
 $c0004Non riesci a far del male a $N$c0004.~
 $c0004$n$c0004 non riesce a nuocerti.~
 $c0004$n$c0004 non riesce nuocere a $N$c0004.~
@@ -544,6 +544,20 @@ $c0009$N$c0009 viene investit$B dal le lingue di fuoco scaturite dalla mente di 
 $c0004$N$c0004 ride mentre tenti di bruciarl$B.~
 $c0004Ridi in faccia a $n$c0004, come poteva solo pensare di fare una cosa del genere?~
 $c0004$N ride in faccia a $n$c0004 mentre prova inutilmente a bruciarl$B.~
+M
+ 271
+$c0010Riduci $N$c0010 in un mucchio di polvere!~
+$c0010Vieni ridott$B un un mucchio di polvere!~
+$c0010$n$c0010 riduce $N$c0010 in un mucchio di polvere!~
+$c0010Gli atomi di $N$c0010 rimangono saldamente uniti.~
+$c0010I tuoi atomi non si disgregano nonostante gli sforzi di $n$c0010.~
+$c0010$n$c0010 cerca, invano, di disintegrare $N$c0010.~
+$c0010Le cellule di $N$c0010 sembrano volersi separare le une dalle altre.~
+$c0010Senti le tue cellule agitarsi ed allontanarsi fra loro.~
+$c0010Le cellule di $N$c0010 sembrano volersi separare le une dalle altre.~
+$c0004Hah, questo si' che e' uno scherzo!~
+$c0004Eviti facilmente di essere disintegrato da $n$c0004.~
+$c0004Il raggio disintegrante di $n$c0004 viene ignorato da $N$c0004.~
 M
  282
 $c0003Annienti $N$c0003 con la forza della tua mente!~
@@ -682,8 +696,93 @@ $c0007~
 Dovresti proprio deciderti a rifocillarti!~
 $N$c0007 ha bisogno di rifocillarsi!~
 $c0007~
-***Suffer god victim..~
-***Suffer god room..~
+Il tuo corpo immortale non ha bisogno di cibo ne' di acqua.~
+$N$c0007 non sembra avere bisogno di cibo ne' di acqua.~
+M
+ 15
+$c0015Il tuo tocco poderoso riduce $N$c0015 in cenere.~
+$c0015Il tocco poderoso di $n$c0015 ti brucia fino a ucciderti.~
+$c0015Il tocco poderoso di $n$c0015 riduce $N$c0015 in cenere.~
+$c0015Il tuo tocco poderoso non trova presa su $N$c0015.~
+$c0015Schivi il tocco poderoso di $n$c0015.~
+$c0015$N$c0015 evita il tocco poderoso di $n$c0015.~
+$c0015Il tuo tocco poderoso brucia la carne non morta di $N$c0015.~
+$c0015Il tocco poderoso di $n$c0015 ti brucia profondamente.~
+$c0015Il tocco poderoso di $n$c0015 brucia $N$c0015.~
+$c0004Il tuo tocco poderoso non ha effetto su $N$c0004.~
+$c0004Ignori il tocco poderoso di $n$c0004.~
+$c0004$N$c0004 ignora il tocco poderoso di $n$c0004.~
+M
+ 16
+$c0015Il tuo tocco leggero uccide $N$c0015.~
+$c0015Il tocco leggero di $n$c0015 ti brucia fino a ucciderti.~
+$c0015Il tocco leggero di $n$c0015 uccide $N$c0015.~
+$c0015Il tuo tocco leggero non trova presa su $N$c0015.~
+$c0015Schivi il tocco leggero di $n$c0015.~
+$c0015$N$c0015 evita il tocco leggero di $n$c0015.~
+$c0015Il tuo tocco leggero brucia $N$c0015.~
+$c0015Il tocco leggero di $n$c0015 ti brucia.~
+$c0015Il tocco leggero di $n$c0015 brucia $N$c0015.~
+$c0004Il tuo tocco leggero non ha effetto su $N$c0004.~
+$c0004Ignori il tocco leggero di $n$c0004.~
+$c0004$N$c0004 ignora il tocco leggero di $n$c0004.~
+M
+ 28
+$c0015Una luce intensa riduce $N$c0015 in cenere.~
+$c0015La luce intensa emessa da $n$c0015 ti brucia fino a ucciderti.~
+$c0015La luce intensa emessa da $n$c0015 riduce $N$c0015 in cenere.~
+$c0015La tua luce intensa non trova presa su $N$c0015.~
+$c0015Schivi la luce intensa emessa da $n$c0015.~
+$c0015$N$c0015 evita la luce intensa emessa da $n$c0015.~
+$c0015Una luce intensa brucia la carne non morta di $N$c0015.~
+$c0015La luce intensa emessa da $n$c0015 ti brucia.~
+$c0015La luce intensa emessa da $n$c0015 brucia $N$c0015.~
+$c0004La tua luce intensa non ha effetto su $N$c0004.~
+$c0004Ignori la luce intensa emessa da $n$c0004.~
+$c0004$N$c0004 ignora la luce intensa emessa da $n$c0004.~
+M
+ 83
+$c0015Il tuo tocco uccide $N$c0015.~
+$c0015Il tocco di $n$c0015 ti brucia fino a ucciderti.~
+$c0015Il tocco di $n$c0015 uccide $N$c0015.~
+$c0015Il tuo tocco non trova presa su $N$c0015.~
+$c0015Schivi il tocco di $n$c0015.~
+$c0015$N$c0015 evita il tocco di $n$c0015.~
+$c0015Il tuo tocco brucia $N$c0015.~
+$c0015Il tocco di $n$c0015 ti brucia.~
+$c0015Il tocco di $n$c0015 brucia $N$c0015.~
+$c0004Il tuo tocco non ha effetto su $N$c0004.~
+$c0004Ignori il tocco di $n$c0004.~
+$c0004$N$c0004 ignora il tocco di $n$c0004.~
+M
+ 168
+$c0015Una luce uccide $N$c0015.~
+$c0015La luce emessa da $n$c0015 ti brucia fino a ucciderti.~
+$c0015La luce emessa da $n$c0015 uccide $N$c0015.~
+$c0015La tua luce non trova presa su $N$c0015.~
+$c0015Schivi la luce emessa da $n$c0015.~
+$c0015$N$c0015 evita la luce emessa da $n$c0015.~
+$c0015Una luce brucia $N$c0015.~
+$c0015La luce emessa da $n$c0015 ti brucia.~
+$c0015La luce emessa da $n$c0015 brucia $N$c0015.~
+$c0004La tua luce non ha effetto su $N$c0004.~
+$c0004Ignori la luce emessa da $n$c0004.~
+$c0004$N$c0004 ignora la luce emessa da $n$c0004.~
+
+M
+ 214
+$c0011Il tuo urlo assordante travolge $N$c0011, uccidendol$B sul colpo!~
+$c0011L'urlo assordante di $n$c0011 ti travolge... non reggi l'urto e muori!~
+$c0011L'urlo assordante di $n$c0011 abbatte $N$c0011 senza lasciar$D scampo!~
+$c0011Il tuo urlo rimbomba nella stanza, ma $N$c0011 non batte ciglio.~
+$c0011$n$c0011 lancia un urlo verso di te, ma resisti all'onda d'urto.~
+$c0011$n$c0011 lancia un urlo fragoroso, ma $N$c0011 resiste all'onda d'urto.~
+$c0011L'onda d'urto del tuo urlo investe $N$c0011 facendol$B barcollare!~
+$c0011L'onda d'urto dell'urlo di $n$c0011 ti travolge facendoti tremare le ossa!~
+$c0011L'onda d'urto dell'urlo di $n$c0011 investe $N$c0011 facendol$B barcollare!~
+$c0004Il tuo urlo si infrange inutilmente contro il potere di $N$c0004.~
+$c0004$n$c0004 urla furiosamente contro di te, ma ti fa solo sorridere.~
+$c0004$n$c0004 lancia un urlo furioso contro $N$c0004, senza ottenere alcun effetto.~
 
 $~
 

@@ -11,6 +11,7 @@
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <string>
 /***************************  General include ************************************/
 #include "config.hpp"
@@ -46,8 +47,11 @@
 #include "spec_procs2.hpp"
 #include "spec_procs4.hpp"
 #include "spell_parser.hpp"
+#include "spells1.hpp"
 #include "spells2.hpp"
 #include "object_instance.hpp"
+#include "character_item_loss.hpp"
+#include "toon_migration.hpp"
 namespace Alarmud {
 
 
@@ -149,14 +153,11 @@ void spell_burning_hands(byte level, struct char_data* ch,
 	for(tmp_victim = real_roomp(ch->in_room)->people; tmp_victim;
 			tmp_victim = temp) {
 		temp = tmp_victim->next_in_room;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
 		if((ch->in_room == tmp_victim->in_room) && (ch != tmp_victim)) {
-			if((GetMaxLevel(tmp_victim)>=LOW_IMMORTAL) && (!IS_NPC(tmp_victim))) { // SALVO non deve agire su un immortale
-				return;
-			}
 			if(!in_group(ch, tmp_victim)) {
 				act("$c0001Vieni raggiunt$b dalle fiamme!\n\r",
 					FALSE, ch, 0, tmp_victim, TO_VICT);
@@ -247,92 +248,167 @@ void spell_colour_spray(byte level, struct char_data* ch,
 }
 
 
-/* Drain XP, MANA, HP - caster gains HP and MANA */
-void spell_energy_drain(byte level, struct char_data* ch,
-						struct char_data* victim, struct obj_data* obj) {
-	int dam;
-	int tmp;
-	void set_title(struct char_data *ch);
-	void gain_exp(struct char_data *ch, int gain);
+namespace {
 
-	assert(victim && ch);
-	if(IS_PC(ch) && !IS_NPC(victim) && !IS_IMMORTAL(ch)) {
-		actall("Cerchi invano di risucchiare l'energia vitale di",
-			   "cerca invano di risucchiarti l'energia vitale",
-			   "cerca di risucchiare l'energia vitale di",
-			   ch,victim);
+constexpr int kNecroticPcCap = 50;                      // un PG conta al massimo +50 per il danno (come PreProcDam)
+constexpr int kNecroticImmune = 100;                    // mob: totale >= +100 = immune
+constexpr int kNecroticSuscThreshold = -50;             // totale <= -50 = suscettibile (fallisce sempre il tiro)
+constexpr long long kDrainXpCapPerLevel = 5000;         // furto xp: mob colpito, PG colpito da PG
+constexpr long long kDrainXpCapPcByMob = 50000000LL;    // furto xp: PG colpito da un mob (10%)
+
+/** Resistenza necrotic usata per il DANNO: stessa regola di PreProcDam (PG max +50). */
+int NecroticDamageResistance(const char_data* c) {
+	int r = GetEffectiveResistance(c, IMM_DRAIN);
+	if(IS_PC(c) && r > kNecroticPcCap) {
+		r = kNecroticPcCap;
+	}
+	return r;
+}
+
+/** Immune al necrotic: solo i mob (bit M_immune o totale >= +100). Un PG non lo e' mai. */
+bool IsNecroticImmune(const char_data* c) {
+	if(IS_PC(c)) {
+		return false;
+	}
+	return IS_SET(c->M_immune, IMM_DRAIN) ||
+		   GetEffectiveResistance(c, IMM_DRAIN) >= kNecroticImmune;
+}
+
+/** base * (100 - r) / 100: con r negativo aumenta (-50 = +50%). Mai negativo, mai oltre un int. */
+int ScaleByNecroticResistance(long long base, int r) {
+	if(base <= 0) {
+		return 0;
+	}
+	const long long pct = std::clamp(100 - r, 0, 200);
+	const long long scaled = base * pct / 100;
+	return static_cast<int>(std::min<long long>(scaled, std::numeric_limits<int>::max()));
+}
+
+/** Ritorno di fiamma su chi lancia: meta' del danno, ridotto dalla sua resistenza necrotic. */
+void NecroticBackfire(struct char_data* ch, int spell_dam) {
+	if(IsNecroticImmune(ch)) {
+		send_to_char("Il tuo incantesimo fallisce miseramente.\n\r", ch);
 		return;
 	}
+	send_to_char("Il tuo incantesimo ti si ritorce contro!\n\r", ch);
+	const int dam = ScaleByNecroticResistance(spell_dam / 2, NecroticDamageResistance(ch));
+	if(dam > 0) {
+		/* TYPE_SUFFERING: damage(ch, ch, ...) con SPELL_ENERGY_DRAIN verrebbe rifiutato
+		 * da DamDetailsOk; la resistenza e' gia' applicata qui sopra. */
+		damage(ch, ch, dam, TYPE_SUFFERING, 5);
+	}
+}
 
+/** Esperienza rubata da un tiro salvezza fallito. Va chiamata PRIMA di damage(): la vittima puo' morire. */
+void DrainEnergyExperience(struct char_data* ch, struct char_data* victim, int resistance) {
+	const long long victim_exp = std::max<long long>(0, GET_EXP(victim));
+	const int victim_level = std::max<int>(1, GetMaxLevel(victim));
+	const bool victim_is_pc = IS_PC(victim);
+	const bool caster_gains = (ch != victim) && (!victim_is_pc || IS_PC(ch));
+
+	long long base = 0;
+	if(!victim_is_pc || caster_gains) {
+		/* mob colpito, oppure PG colpito da un altro PG: exp / livello, tetto 5000 */
+		base = std::min(victim_exp / victim_level, kDrainXpCapPerLevel);
+	}
+	else {
+		/* PG colpito da un mob (o da se' stesso con la pozione): 10%, tetto 50 milioni */
+		base = std::min(victim_exp / 10, kDrainXpCapPcByMob);
+	}
+
+	int loss = ScaleByNecroticResistance(base, resistance);
+	loss = static_cast<int>(std::min<long long>(loss, std::max<long long>(0, victim_exp - 1)));
+
+	if(!victim_is_pc) {
+		/* Solo i mob perdono HP massimi (minimo 1), mai i PG */
+		const int hp_loss = GET_MAX_HIT(victim) / victim_level;
+		victim->points.max_hit = static_cast<sh_int>(std::max(1, victim->points.max_hit - hp_loss));
+		victim->points.hit = static_cast<sh_int>(std::max(1, victim->points.hit - hp_loss));
+	}
+
+	if(loss <= 0) {
+		return;
+	}
+	GET_EXP(victim) -= loss;
+
+	if(victim_is_pc) {
+		std::string msg = "$c0005Hai perso $c0013" + std::to_string(loss) + " $c0005" +
+						  (loss == 1 ? "punto" : "punti") + " esperienza.\n\r";
+		send_to_char(msg.c_str(), victim);
+	}
+	if(caster_gains) {
+		/* al limite (int o gilda) entra solo quel che ci sta; la vittima perde comunque tutto */
+		const int added = add_exp_checked(ch, loss);
+		if(added > 0) {
+			std::string msg = "$c0005Guadagni $c0013" + std::to_string(added) + " $c0005" +
+							  (added == 1 ? "punto" : "punti") + " esperienza.\n\r";
+			send_to_char(msg.c_str(), ch);
+		}
+	}
+}
+
+} // namespace
+
+/* Energy drain: danno necrotic dice(level,7) con spellpower, tiro salvezza unico.
+ * Fallito: danno pieno + furto di esperienza (scalato dalla resistenza necrotic).
+ * Superato: meta' danno, niente furto. Vittima immune (solo mob): ritorno di fiamma. */
+void spell_energy_drain(byte level, struct char_data* ch,
+						struct char_data* victim, struct obj_data* obj) {
+	if(ch == nullptr || victim == nullptr) {
+		return;
+	}
 	if(level < 0 || level > ABS_MAX_LVL) {
 		return;
 	}
 
-	if(!saves_spell(victim, SAVING_SPELL)) {
+	const bool self_cast = (ch == victim); /* pozione */
+	if(!self_cast && combat_is_denied(ch, victim, SPELL_ENERGY_DRAIN)) {
+		return; /* pace, intoccabile, PK negato: prima di toccare l'esperienza */
+	}
+
+	if(IS_IMMORTAL(victim)) {
+		if(!self_cast) {
+			send_to_char("Un misero mortale cerca di risucchiare la tua energia...\n\r", victim);
+		}
+		return;
+	}
+
+	const int base_dam = dice(level, 7);
+
+	if(IsNecroticImmune(victim)) {
+		if(self_cast) {
+			send_to_char("Il tuo incantesimo fallisce miseramente.\n\r", ch);
+		}
+		else {
+			ImmunityMessages(ch, victim, SPELL_ENERGY_DRAIN);
+			NecroticBackfire(ch, SpellDamageBeforeApply(ch, base_dam, SPELL_ENERGY_DRAIN, false, false));
+		}
+		return;
+	}
+
+	/* Resistenza piena (-100..+100): decide suscettibilita' e furto di esperienza. */
+	const int resistance = GetEffectiveResistance(victim, IMM_DRAIN);
+	const bool saved =
+		(resistance > kNecroticSuscThreshold) && saves_spell(victim, SAVING_SPELL);
+
+	if(!saved) {
 		if(!IS_IMMORTAL(ch)) {
-			apply_alignment_delta(ch, -200);
+			apply_alignment_delta(ch, -200); /* il minimo (-1000) e' applicato da set_alignment */
 		}
-
 		if(GetMaxLevel(victim) <= 1) {
+			SpellpowerSuppressGuard no_double_sp;
 			damage(ch, victim, 100, SPELL_ENERGY_DRAIN, 5); /* Kill the sucker */
+			return;
 		}
-		else if((!IS_NPC(victim)) && (GetMaxLevel(victim) >= LOW_IMMORTAL)) {
-			send_to_char("Un misero mortale cerca di risucchiare la tua energia...\n\r",victim);
-		}
-		else { /* Ne' primo livello, ne' immortale */
-			if(!IS_SET(victim->M_immune, IMM_DRAIN) &&
-					(!IS_SET(victim->immune, IMM_DRAIN) ||
-					 !saves_spell(victim, SAVING_SPELL))) {
-				/* Fallito secondo tiro salvezza */
-				send_to_char("$c0008La tua energia vitale viene risucchiata!\n\r", victim);
-				dam = 4;
-				damage(ch, victim, dam, SPELL_ENERGY_DRAIN, 5);
-				if(IS_PC(victim)) {
-					GET_EXP(victim)=GET_EXP(victim)- (static_cast<int>(GET_EXP(victim))/10);
-					/*if ( GET_EXP(victim)>=200000000 )
-					{
-					       if (HowManyClasses(victim) == 1)
-					          par = 50000000;
-					       else if (HowManyClasses(victim) == 2)
-					          par = 37500000;
-					       else if (HowManyClasses(victim) == 3)
-					          par = 33333333;
-					   GET_EXP(victim)=GET_EXP(victim)- par;
-					}
-					else
-					{
-					   drop_level(victim, BestClassBIT(victim),FALSE);
-					   set_title(victim);
-					}*/
+		/* xp e HP prima di damage(): la vittima puo' morire */
+		DrainEnergyExperience(ch, victim, resistance);
+		send_to_char("$c0008La tua energia vitale viene risucchiata!\n\r", victim);
+	}
 
-				}
-				else {
-					/* ATTENZIONE Se victim e' morta ci potrebbero essere dei problemi */
-					tmp = GET_MAX_HIT(victim)/GetMaxLevel(victim);
-					victim->points.max_hit -=tmp;
-					victim->points.hit -=tmp;
-					tmp = GET_EXP(victim)/GetMaxLevel(victim);
-					/* al limite (int o gilda) il drain porta a ch solo quel che entra; la vittima perde tutto tmp */
-					static_cast<void>(add_exp_checked(ch, tmp));
-					GET_EXP(victim)-=tmp;
-					victim->points.hitroll+=1;
-				}
-			}/* Tiro salvezza riuscito  */
-			else {
-				if(!IS_SET(ch->M_immune, IMM_DRAIN)) {
-					send_to_char("Il tuo incantesimo ti si ritorce contro!\n\r",ch);
-					dam = 1;
-					damage(ch, victim, dam, SPELL_ENERGY_DRAIN, 5);
-				}
-				else {
-					send_to_char("Il tuo incantesimo fallisce miseramente.\n\r",ch);
-				}
-			}
-		}
-	}
-	else { /* Azzeccato primo tiro salvezza */
-		damage(ch, victim, 0, SPELL_ENERGY_DRAIN, 5); /* Miss */
-	}
+	const int dam = SpellDamageBeforeApply(ch, base_dam, SPELL_ENERGY_DRAIN, saved, false);
+	SpellpowerSuppressGuard no_double_sp;
+	damage(ch, victim, dam, SPELL_ENERGY_DRAIN, 5);
+	/* victim puo' essere morta: da qui in poi non viene piu' toccata */
 }
 
 
@@ -350,7 +426,7 @@ void spell_fireball(byte level, struct char_data* ch,
 	bool area_skipped = false; /* Blocco minimo: intoccabili saltati, il ciclo continua */
 	for(tmp_victim = character_list; tmp_victim; tmp_victim = temp) {
 		temp = tmp_victim->next;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
@@ -384,6 +460,28 @@ void spell_fireball(byte level, struct char_data* ch,
 
 namespace {
 
+[[nodiscard]] bool magic_viewer_has_pwp(const char_data* to, unsigned long flag) {
+	if(to == nullptr) {
+		return false;
+	}
+	const char_data* who = (to->desc && to->desc->original) ? to->desc->original : to;
+	return IS_SET(who->player.user_flags, flag);
+}
+
+[[nodiscard]] bool magic_same_group(char_data* to, char_data* attacker) {
+	if(to == nullptr || attacker == nullptr) {
+		return false;
+	}
+	char_data* a = attacker;
+	if(IS_NPC(a) && a->master != nullptr) {
+		a = a->master;
+	}
+	if(a == to) {
+		return true;
+	}
+	return in_group_strict(to, a) || in_group_strict(a, to);
+}
+
 // PWP: [N] a chi lancia, [-N] a chi subisce (niente "-" se 0).
 void quake_pwp_attacker(std::string& msg, int dam) {
 	msg += " $c0003[";
@@ -398,6 +496,28 @@ void quake_pwp_victim(std::string& msg, int dam) {
 	}
 	msg += std::to_string(std::max(dam, 0));
 	msg += "]$c0007";
+}
+
+void send_room_heal_line(const char* room_msg, struct char_data* ch,
+						 struct char_data* victim, int healpoints) {
+	if(ch == nullptr || room_msg == nullptr || *room_msg == '\0') {
+		return;
+	}
+	room_data* rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return;
+	}
+	std::string pwp_line = room_msg;
+	pwp_line += (healpoints < 0) ? " $c0001[" : " $c0014[";
+	pwp_line += std::to_string(healpoints);
+	pwp_line += "]$c0007";
+	for(char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+		if(to == ch || to == victim) {
+			continue;
+		}
+		act_to_one(magic_viewer_has_pwp(to, PWP_ALL_MODE) ? pwp_line.c_str() : room_msg,
+				   false, ch, nullptr, victim, to);
+	}
 }
 
 // Livello <= 4: la terra inghiotte la vittima invece di farla cadere.
@@ -434,16 +554,35 @@ void earthquake_messages(struct char_data* ch, struct char_data* victim, int dam
 		to_ch = "$N barcolla ma resta in piedi!";
 		to_vict = "Barcolli ma resti in piedi!";
 	}
-	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+	if(magic_viewer_has_pwp(ch, PWP_MODE)) {
 		quake_pwp_attacker(to_ch, dam);
 	}
 	act(to_ch.c_str(), false, ch, nullptr, victim, TO_CHAR);
-	if(IS_SET(victim->player.user_flags, PWP_MODE)) {
+	if(magic_viewer_has_pwp(victim, PWP_MODE)) {
 		quake_pwp_victim(to_vict, dam);
 	}
 	act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
 	if(to_room != nullptr) {
-		act(to_room, false, ch, nullptr, victim, TO_NOTVICT);
+		if(room_data* rp = real_roomp(ch->in_room); rp != nullptr) {
+			for(char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+				if(to == ch || to == victim) {
+					continue;
+				}
+				if(magic_viewer_has_pwp(to, PWP_ALL_MODE)) {
+					std::string line = to_room;
+					if(magic_same_group(to, ch)) {
+						quake_pwp_attacker(line, dam);
+					}
+					else {
+						quake_pwp_victim(line, dam);
+					}
+					act_to_one(line.c_str(), false, ch, nullptr, victim, to);
+				}
+				else {
+					act_to_one(to_room, false, ch, nullptr, victim, to);
+				}
+			}
+		}
 	}
 }
 
@@ -472,14 +611,14 @@ void spell_earthquake(byte level, struct char_data* ch,
 	/* Blocco minimo: intoccabili annunciati prima del ciclo, che ha return interni. */
 	bool area_skipped = false;
 	for(char_data* u = real_roomp(ch->in_room)->people; u != nullptr; u = u->next_in_room) {
-		if(area_target_untouchable(ch, u)) {
+		if(area_spell_untouchable(ch, u)) {
 			area_skipped = true;
 		}
 	}
 	area_skip_notice(ch, area_skipped);
 	for(char_data* tmp_victim = character_list; tmp_victim != nullptr; tmp_victim = next) {
 		next = tmp_victim->next;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			continue;
 		}
 
@@ -517,8 +656,9 @@ void spell_earthquake(byte level, struct char_data* ch,
 			// ch morto (es. fireshield): puo' essere gia' liberato.
 			return;
 		}
-		if(res == AllLiving && GET_HIT(tmp_victim) >= hp_before) {
-			// Nessun danno (immune, assorbito, annullato): scampato.
+		if(res == AllLiving && GET_HIT(tmp_victim) >= hp_before &&
+				!IsDamageImmune(tmp_victim, SPELL_EARTHQUAKE)) {
+			// Nessun danno (assorbito, annullato): scampato. Immune: l'ha detto DamageMessages.
 			earthquake_messages(ch, tmp_victim, 0);
 		}
 		// VictimDead: tmp_victim puo' essere liberato, non si tocca piu'.
@@ -553,7 +693,7 @@ void spell_dispel_evil(byte level, struct char_data* ch,
 			}
 		}
 		if(!saves_spell(victim, SAVING_SPELL)) {
-			act("$c0014$n scaccia $N $c0014da questo piano di esistenza.", TRUE, ch, 0, victim, TO_ROOM);
+			act("$c0014$n scaccia $N $c0014da questo piano di esistenza.", TRUE, ch, 0, victim, TO_NOTVICT);
 			act("$c0014Scacci $N $c0014da questo piano di esistenza.", TRUE, ch, 0, victim, TO_CHAR);
 			act("$c0014$n ti scaccia da questo piano di esistenza.", TRUE, ch, 0, victim,TO_VICT);
 			gain_exp(ch, MIN(GET_EXP(victim)/2, 150000));
@@ -598,35 +738,194 @@ void spell_call_lightning(byte level, struct char_data* ch,
 
 
 
+namespace {
+
+void append_heal_pwp(std::string& msg, struct char_data* who, int healpoints) {
+	if(!magic_viewer_has_pwp(who, PWP_MODE)) {
+		return;
+	}
+	msg += " $c0014[";
+	msg += std::to_string(healpoints);
+	msg += "]$c0007";
+}
+
+} // namespace
+
+int ApplyHealPoints(struct char_data* ch, struct char_data* victim, int healpoints,
+					std::string_view feel_msg, HealNarration narration) {
+	if(ch == nullptr || victim == nullptr || healpoints <= 0) {
+		return 0;
+	}
+
+	const int room = hit_limit(victim) - GET_HIT(victim);
+	healpoints = std::min(healpoints, std::max(0, room));
+	if(healpoints <= 0) {
+		return 0;
+	}
+
+	GET_HIT(victim) += healpoints;
+	alter_hit(victim, 0);
+	update_pos(victim);
+
+	const bool necrotic = (narration == HealNarration::Necrotic);
+	const char* room_other = necrotic
+		? "$c0015$n$c0015 nutre $N$c0015 con energia oscura."
+		: "$c0015$n$c0015 cura $N$c0015.";
+	const char* room_self = necrotic
+		? "$c0015$n$c0015 si nutre di energia oscura."
+		: "$c0015$n$c0015 si cura.";
+
+	if(ch != victim) {
+		std::string to_char = necrotic ? "$c0015Rafforzi $N$c0015 con energia oscura."
+									   : "$c0015Curi $N$c0015.";
+		append_heal_pwp(to_char, ch, healpoints);
+		act(to_char.c_str(), false, ch, nullptr, victim, TO_CHAR);
+		send_room_heal_line(room_other, ch, victim, healpoints);
+		std::string to_vict = necrotic ? "$c0015$n$c0015 ti nutre con energia oscura."
+									   : "$c0015$n$c0015 ti cura.";
+		append_heal_pwp(to_vict, victim, healpoints);
+		act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
+	}
+	else {
+		send_room_heal_line(room_self, ch, victim, healpoints);
+		std::string to_self = necrotic ? "$c0015Ti nutri di energia oscura."
+									   : "$c0015Ti curi.";
+		append_heal_pwp(to_self, victim, healpoints);
+		act(to_self.c_str(), false, ch, nullptr, victim, TO_VICT);
+	}
+
+	if(!feel_msg.empty()) {
+		send_to_char(std::string(feel_msg).c_str(), victim);
+	}
+	return healpoints;
+}
+
+void NegativeEnergyTouch(struct char_data* ch, struct char_data* victim, int amount,
+						 int spell_num, bool require_hit) {
+	if(ch == nullptr || victim == nullptr || amount <= 0) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		ApplyHealPoints(ch, victim, amount, "L'energia oscura ti rafforza!\n\r",
+						HealNarration::Necrotic);
+		return;
+	}
+	if(GET_RACE(ch) == RACE_GOD) {
+		amount = 0;
+	}
+	if(require_hit && !HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
+		amount = 0;
+	}
+	damage(ch, victim, amount, spell_num, 5);
+}
+
+void PositiveEnergyTouch(struct char_data* ch, struct char_data* victim, int amount,
+						 int spell_num, bool require_hit) {
+	if(ch == nullptr || victim == nullptr || amount <= 0) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		if(GET_RACE(ch) == RACE_GOD) {
+			amount = 0;
+		}
+		if(require_hit && !HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
+			amount = 0;
+		}
+		/* amount gia' include SP cura; niente dadi d'attacco extra. */
+		SpellpowerSuppressGuard no_double_sp;
+		damage(ch, victim, amount, spell_num, 5);
+		return;
+	}
+	ApplyHealPoints(ch, victim, amount);
+}
+
+namespace {
+
+void cast_positive_energy(byte level, struct char_data* ch, struct char_data* victim,
+						  ClericEnergyPower power) {
+	switch(power) {
+	case ClericEnergyPower::Light:
+		cast_cure_light(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Serious:
+		cast_cure_serious(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Critic:
+		cast_cure_critic(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Major:
+		cast_heal(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	}
+}
+
+void cast_negative_energy(byte level, struct char_data* ch, struct char_data* victim,
+						  ClericEnergyPower power) {
+	switch(power) {
+	case ClericEnergyPower::Light:
+		cast_cause_light(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Serious:
+		cast_cause_serious(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Critic:
+		cast_cause_critic(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	case ClericEnergyPower::Major:
+		cast_harm(level, ch, "", SPELL_TYPE_SPELL, victim, nullptr);
+		break;
+	}
+}
+
+} // namespace
+
+void CastClericHeal(byte level, struct char_data* ch, struct char_data* victim,
+					ClericEnergyPower power) {
+	if(ch == nullptr || victim == nullptr) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		cast_negative_energy(level, ch, victim, power);
+	}
+	else {
+		cast_positive_energy(level, ch, victim, power);
+	}
+}
+
+void CastClericHarm(byte level, struct char_data* ch, struct char_data* victim,
+					ClericEnergyPower power) {
+	if(ch == nullptr || victim == nullptr) {
+		return;
+	}
+	if(IsUndead(victim)) {
+		cast_positive_energy(level, ch, victim, power);
+	}
+	else {
+		cast_negative_energy(level, ch, victim, power);
+	}
+}
+
 void spell_harm(byte level, struct char_data* ch,
 				struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(victim && ch);
 	if(level <0 || level >ABS_MAX_LVL) {
 		return;
 	}
 
-	dam = GET_HIT(victim) - dice(1,4);
-
+	/* Base storica: lascia 1d4 PV (cap 100). SP come heal (cure maggiori),
+	 * non i dadi d'attacco. */
+	int dam = GET_HIT(victim) - dice(1, 4);
 	if(dam < 0) {
 		dam = 100;    /* Kill the suffering bastard */
 	}
-	else {
-		if(GET_RACE(ch) == RACE_GOD) {
-			dam = 0;
-		}
-		if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-			dam = 0;
-		}
-	}
-	dam = MIN(dam, 100);
+	dam = MIN(dam, 100) + SpellpowerMajorHealBonus(ch);
 
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch)) {
+	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !IsUndead(victim)) {
 		apply_alignment_delta(ch, -4);
 	}
 
-	damage(ch, victim, dam, SPELL_HARM, 5);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_HARM, true);
 }
 
 
@@ -680,7 +979,8 @@ void spell_astral_walk(byte level, struct char_data* ch,
 	}
 	for(tmp = rp->people; tmp; tmp = tmp2) {
 		tmp2 = tmp->next_in_room;
-		if(in_group_strict(ch, tmp) && !tmp->specials.fighting) {
+		if(in_group_strict(ch, tmp) && !tmp->specials.fighting &&
+				!anti_magic_shields(ch, tmp)) {
 			act("$c0008$n $c0008sbiadisce e scompare.", FALSE, tmp, 0, 0, TO_ROOM);
 			char_from_room(tmp);
 			char_to_room(tmp, ASTRAL_ENTRANCE);
@@ -962,24 +1262,45 @@ void spell_create_water(byte level, struct char_data* ch,
 
 
 void spell_cure_blind(byte level, struct char_data* ch,
-					  struct char_data* victim, struct obj_data* obj) {
+					  struct char_data* victim, struct obj_data* obj,
+					  bool notify_if_not_blind) {
 
-	if(!victim || level <0 || level > ABS_MAX_LVL) {
+	if(!victim || level < 0 || level > ABS_MAX_LVL) {
 		return;
 	}
 
+	bool cured = false;
 	if(IS_AFFECTED(victim, AFF_BLIND)) {
 		REMOVE_BIT(victim->specials.affected_by, AFF_BLIND);
-		send_to_char("Torni a $c0015vedere$c0007 di nuovo!\n\r", victim);
+		cured = true;
 	}
 
 	if(affected_by_spell(victim, SPELL_BLINDNESS)) {
 		affect_from_char(victim, SPELL_BLINDNESS);
+		cured = true;
+	}
+
+	if(cured) {
 		send_to_char("Torni a $c0015vedere$c0007 di nuovo!\n\r", victim);
+		if(ch && ch != victim) {
+			act("Restituisci la $c0015vista$c0007 a $N!", FALSE, ch, 0, victim, TO_CHAR);
+			act("$n restituisce la $c0015vista$c0007 a $N!", FALSE, ch, 0, victim, TO_NOTVICT);
+		}
+		else {
+			act("$n torna a $c0015vedere$c0007 di nuovo!", FALSE, victim, 0, 0, TO_ROOM);
+		}
+	}
+	else if(notify_if_not_blind && ch) {
+		if(ch == victim) {
+			act("Non sei ciec$b.", FALSE, ch, 0, 0, TO_CHAR);
+		}
+		else {
+			act("$N non sembra ciec$B.", FALSE, ch, 0, victim, TO_CHAR);
+		}
 	}
 
 	/* ACIDUS 2003 l'heal su se stessi non fa cambiare align */
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !(ch == victim)) {
+	if(ch && IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !(ch == victim)) {
 		apply_alignment_delta(ch, 1);
 	}
 
@@ -989,9 +1310,6 @@ void spell_cure_blind(byte level, struct char_data* ch,
 
 void spell_cure_critic(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-    char buf[MAX_STRING_LENGTH];
-
 	if(!victim) {
 		send_to_char("Chi vuoi curare?",ch);
 		mudlog(LOG_SYSERR,"Cure critic faile check");
@@ -1002,56 +1320,17 @@ void spell_cure_critic(byte level, struct char_data* ch,
 		return;
 	}
 
-	healpoints = dice(3,8)+3 + SpellpowerMinorCureBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-        healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim,0);
+	const int healpoints = dice(3,8)+3 + SpellpowerMinorCureBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_CURE_CRITIC, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim,0);
-	}
-
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0) {
-    	send_to_char("Ti senti decisamente meglio!\n\r", victim);
-    }
-
-	update_pos(victim);
-	/*
-	  if (IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL( ch ) )
-	    GET_ALIGNMENT(ch)+=3;
-	*/
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti decisamente meglio!\n\r");
 }
 
 
 void spell_cure_light(byte level, struct char_data* ch,
 					  struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-    char buf[MAX_STRING_LENGTH];
-
 	if(!victim) {
 		send_to_char("Chi vuoi curare?",ch);
 		mudlog(LOG_SYSERR,"Cure light failed check");
@@ -1062,47 +1341,12 @@ void spell_cure_light(byte level, struct char_data* ch,
 		return;
 	}
 
-	healpoints = dice(1,8) + SpellpowerMinorCureBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-        healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim,0);
+	const int healpoints = dice(1,8) + SpellpowerMinorCureBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_CURE_LIGHT, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim,0);
-	}
-
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-            std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0) {
-        send_to_char("Ti senti leggermente meglio!\n\r", victim);
-    }
-	update_pos(victim);
-	/*
-	  if (IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL( ch ) )
-	    GET_ALIGNMENT(ch)+=1;
-	*/
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti leggermente meglio!\n\r");
 }
 
 
@@ -1393,110 +1637,80 @@ void spell_enchant_weapon(byte level, struct char_data* ch,
 
 void spell_heal(byte level, struct char_data* ch,
 				struct char_data* victim, struct obj_data* obj) {
-    char buf[MAX_STRING_LENGTH];
-    int healpoints;
-
-	if(!victim) {
-		send_to_char("Chi vuoi curare?",ch);
-		mudlog(LOG_SYSERR,"Heal failde check");
+	if(victim == nullptr) {
+		send_to_char("Chi vuoi curare?", ch);
+		mudlog(LOG_SYSERR, "Heal failde check");
 		return;
 	}
 
-
-	spell_cure_blind(level, ch, victim, obj);
-
 	const int base_heal = 100 + SpellpowerMajorHealBonus(ch);
-    healpoints = base_heal;
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, base_heal, SPELL_HEAL, true);
+		return;
+	}
+
+	spell_cure_blind(level, ch, victim, obj, false);
+
+	/* Heal lascia sempre un piccolo margine sotto il massimo (dice 1d4). */
+	const int limit = hit_limit(victim);
+	int healpoints = base_heal;
 	GET_HIT(victim) += healpoints;
 
-	if(GET_HIT(victim) >= hit_limit(victim)) {
-        healpoints = base_heal - (GET_HIT(victim) - hit_limit(victim));
-
-        if(GET_HIT(victim) == hit_limit(victim))
-        {
-            GET_HIT(victim) = hit_limit(victim)-dice(1,4);
-            healpoints = GET_HIT(victim) - hit_limit(victim);
-        }
-        else
-        {
-            GET_HIT(victim) = hit_limit(victim)-dice(1,4);
-            healpoints = healpoints + (GET_HIT(victim) - hit_limit(victim));
-        }
+	if(GET_HIT(victim) >= limit) {
+		healpoints = base_heal - (GET_HIT(victim) - limit);
+		GET_HIT(victim) = limit - dice(1, 4);
+		healpoints += GET_HIT(victim) - limit;
 	}
-    alter_hit(victim,0);
+	alter_hit(victim, 0);
 	update_pos(victim);
 
-    if(ch != victim)
-    {
-        sprintf(buf, "$c0015Curi $N$c0015.");
-        if(IS_SET(ch->player.user_flags,PWP_MODE))
-        {
-            if(healpoints < 0)
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0001[%d]$c0007", healpoints);
-            else
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        }
-        act(buf, FALSE, ch, 0, victim, TO_CHAR);
-        act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015$n$c0015 ti cura.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-        {
-            if(healpoints < 0)
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0001[%d]$c0007", healpoints);
-            else
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        }
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
+	const auto append_heal_pwp_signed = [](std::string& msg, struct char_data* who, int amount) {
+		if(!magic_viewer_has_pwp(who, PWP_MODE)) {
+			return;
+		}
+		msg += (amount < 0) ? " $c0001[" : " $c0014[";
+		msg += std::to_string(amount);
+		msg += "]$c0007";
+	};
 
-        /* Full heal (non capped): base 100 + spellpower, non il vecchio == 100 fisso. */
-        if(healpoints == base_heal && IS_PC(victim) && HasClass(ch, CLASS_CLERIC) && IS_PC(ch))
-        {
-            if(IS_POLY(ch))
-            {
-                ch->desc->original->specials.achievements[CLASS_ACHIE][ACHIE_CLERIC_1] += 1;
-                if(!IS_SET(ch->desc->original->specials.act,PLR_ACHIE))
-                    SET_BIT(ch->desc->original->specials.act, PLR_ACHIE);
-            }
-            else
-            {
-                ch->specials.achievements[CLASS_ACHIE][ACHIE_CLERIC_1] += 1;
-                if(!IS_SET(ch->specials.act,PLR_ACHIE))
-                    SET_BIT(ch->specials.act, PLR_ACHIE);
-            }
+	if(ch != victim) {
+		std::string to_char = "$c0015Curi $N$c0015.";
+		append_heal_pwp_signed(to_char, ch, healpoints);
+		act(to_char.c_str(), false, ch, nullptr, victim, TO_CHAR);
+		send_room_heal_line("$c0015$n$c0015 cura $N$c0015.", ch, victim, healpoints);
+		std::string to_vict = "$c0015$n$c0015 ti cura.";
+		append_heal_pwp_signed(to_vict, victim, healpoints);
+		act(to_vict.c_str(), false, ch, nullptr, victim, TO_VICT);
 
-            CheckAchie(ch, ACHIE_CLERIC_1, CLASS_ACHIE);
-        }
-    }
-    if(ch == victim)
-    {
-        act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-        sprintf(buf, "$c0015Ti curi.");
-        if(IS_SET(victim->player.user_flags,PWP_MODE))
-        {
-            if(healpoints < 0)
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0001[%d]$c0007", healpoints);
-            else
-                std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf), " $c0014[%d]$c0007", healpoints);
-        }
-        act(buf, FALSE, ch, 0, victim, TO_VICT);
-    }
-
-    if(healpoints > 0)  {
-        send_to_char("$c0015Senti un caldo formicolio pervadere il tuo corpo.\n\r", victim);
-    }
-	/* ACIDUS 2003 l'heal su se stessi non fa cambiare align */
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !(ch == victim)) {
-		apply_alignment_delta(ch, 5);
+		/* Full heal (non capped): base 100 + spellpower, non il vecchio == 100 fisso. */
+		if(healpoints == base_heal && IS_PC(victim) && HasClass(ch, CLASS_CLERIC) && IS_PC(ch)) {
+			struct char_data* achie_ch = IS_POLY(ch) ? ch->desc->original : ch;
+			achie_ch->specials.achievements[CLASS_ACHIE][ACHIE_CLERIC_1] += 1;
+			if(!IS_SET(achie_ch->specials.act, PLR_ACHIE)) {
+				SET_BIT(achie_ch->specials.act, PLR_ACHIE);
+			}
+			CheckAchie(ch, ACHIE_CLERIC_1, CLASS_ACHIE);
+		}
+	}
+	else {
+		send_room_heal_line("$c0015$n$c0015 si cura.", ch, victim, healpoints);
+		std::string to_self = "$c0015Ti curi.";
+		append_heal_pwp_signed(to_self, victim, healpoints);
+		act(to_self.c_str(), false, ch, nullptr, victim, TO_VICT);
 	}
 
+	if(healpoints > 0) {
+		send_to_char("$c0015Senti un caldo formicolio pervadere il tuo corpo.\n\r", victim);
+	}
+	/* ACIDUS 2003 l'heal su se stessi non fa cambiare align */
+	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && ch != victim) {
+		apply_alignment_delta(ch, 5);
+	}
 }
 
 
 void spell_minor_heal(byte level, struct char_data* ch,
 					  struct char_data* victim, struct obj_data* obj) {
-	int healpoints;
-	char buf[MAX_STRING_LENGTH];
-
 	if(!victim) {
 		send_to_char("Chi vuoi curare?", ch);
 		mudlog(LOG_SYSERR, "Minor heal failed check");
@@ -1507,74 +1721,31 @@ void spell_minor_heal(byte level, struct char_data* ch,
 		return;
 	}
 
-	healpoints = 60 + SpellpowerMajorHealBonus(ch);
-
-	if((healpoints + GET_HIT(victim)) > hit_limit(victim)) {
-		healpoints = hit_limit(victim) - GET_HIT(victim);
-		GET_HIT(victim) = hit_limit(victim);
-		alter_hit(victim, 0);
+	const int healpoints = 60 + SpellpowerMajorHealBonus(ch);
+	if(IsUndead(victim)) {
+		PositiveEnergyTouch(ch, victim, healpoints, SPELL_MINOR_HEAL, true);
+		return;
 	}
-	else {
-		GET_HIT(victim) += healpoints;
-		alter_hit(victim, 0);
-	}
-
-	if(ch != victim) {
-		sprintf(buf, "$c0015Curi $N$c0015.");
-		if(IS_SET(ch->player.user_flags, PWP_MODE)) {
-			std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf),
-						  " $c0014[%d]$c0007", healpoints);
-		}
-		act(buf, FALSE, ch, 0, victim, TO_CHAR);
-		act("$c0015$n$c0015 cura $N$c0015.", FALSE, ch, 0, victim, TO_NOTVICT);
-		sprintf(buf, "$c0015$n$c0015 ti cura.");
-		if(IS_SET(victim->player.user_flags, PWP_MODE)) {
-			std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf),
-						  " $c0014[%d]$c0007", healpoints);
-		}
-		act(buf, FALSE, ch, 0, victim, TO_VICT);
-	}
-	if(ch == victim) {
-		act("$c0015$n$c0015 si cura.", FALSE, ch, 0, victim, TO_NOTVICT);
-		sprintf(buf, "$c0015Ti curi.");
-		if(IS_SET(victim->player.user_flags, PWP_MODE)) {
-			std::snprintf(buf + std::strlen(buf), sizeof(buf) - std::strlen(buf),
-						  " $c0014[%d]$c0007", healpoints);
-		}
-		act(buf, FALSE, ch, 0, victim, TO_VICT);
-	}
-
-	if(healpoints > 0) {
-		send_to_char("Ti senti meglio!\n\r", victim);
-	}
-
-	update_pos(victim);
+	ApplyHealPoints(ch, victim, healpoints, "Ti senti meglio!\n\r");
 }
 
 
 void spell_minor_harm(byte level, struct char_data* ch,
 					  struct char_data* victim, struct obj_data* obj) {
-	int dam;
-
 	assert(victim && ch);
 	if(level < 0 || level > ABS_MAX_LVL) {
 		return;
 	}
 
-	dam = 60 + SpellpowerMajorHealBonus(ch);
+	/* Stesso ammontare di minor heal: 60 + bonus cure maggiori. */
+	const int dam = 60 + SpellpowerMajorHealBonus(ch);
 
-	if(GET_RACE(ch) == RACE_GOD) {
-		dam = 0;
-	}
-	if(!HitOrMiss(ch, victim, CalcThaco(ch, victim))) {
-		dam = 0;
-	}
-
-	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch)) {
+	if(IS_PC(ch) && IS_PC(victim) && !IS_IMMORTAL(ch) && !IsUndead(victim)) {
 		apply_alignment_delta(ch, -4);
 	}
 
-	damage(ch, victim, dam, SPELL_MINOR_HARM, 5);
+	SpellpowerSuppressGuard no_double_sp;
+	NegativeEnergyTouch(ch, victim, dam, SPELL_MINOR_HARM, true);
 }
 
 
@@ -1713,7 +1884,8 @@ void spell_locate_object(byte level, struct char_data* ch,
 			strncat(buf, buf2, sizeof(buf) - strlen(buf) - 1);
 		}
 	}/* fine for */
-	page_string(ch->desc, buf, 0);
+	/* buf e' sullo stack: il paginatore deve averne una copia */
+	page_string(ch->desc, buf, true);
 
 	if(j==0) {
 		send_to_char("Hai molta confusione in testa.\n\r",ch);
@@ -1781,7 +1953,8 @@ void spell_locate_object(byte level, struct char_data* ch,
 			}
 		}
 
-	page_string(ch->desc,buf,0);
+	/* buf e' sullo stack: il paginatore deve averne una copia */
+	page_string(ch->desc, buf, true);
 
 	if(j==0) {
 		send_to_char("Hai molta confusione in testa.\n\r",ch);
@@ -1916,7 +2089,7 @@ void spell_protection_from_evil_group(byte level, struct char_data* ch,
 	struct char_data* dude;
 	bool applied = false;
 
-	for(dude=real_roomp(ch->in_room)->people; dude; dude=dude->next_in_room)
+	for(dude = skip_anti_magic(ch, real_roomp(ch->in_room)->people); dude; dude = skip_anti_magic(ch, dude->next_in_room))
 		if(IS_FOLLOWING(ch,dude)) {
 			if(HasActiveProtEvil(dude)) {
 				continue;
@@ -2330,6 +2503,7 @@ void spell_summon(byte level, struct char_data* ch,
 				;
 
 			if((tmp && GET_MAX_HIT(tmp) < GET_HIT(ch) &&
+					!anti_magic_shields(ch, tmp) &&
 					!saves_spell(tmp,SAVING_SPELL))) {
 				RawSummon(tmp, ch);
 			}
@@ -2715,6 +2889,198 @@ void spell_globe_major_inv(byte level, struct char_data* ch,
 
 }
 
+/* Globo anti-magia: quando si attiva toglie dal bersaglio solo i veri
+ * incantesimi. Restano pray, quest, innati, skill (anche psioniche),
+ * lingue, soffi, timer di riuso e il globo stesso. L'equipaggiamento e
+ * gli innati di razza/classe non stanno in ch->affected, quindi restano. */
+static bool is_shell_dispellable(int type) {
+	if(type <= 0 || type > MAX_EXIST_SPELL) {
+		return false;    /* soffi (FIRST_BREATH_WEAPON..) e TYPE_* compresi */
+	}
+	switch(type) {
+	/* non sono incantesimi */
+	case SPELL_PRAYER:
+	case STATUS_QUEST:
+	case SPELL_NO_MESSAGE:          /* flag pkiller, penalita' di skill */
+	case SPELL_RICORDO_HP:          /* pergamene di sistema */
+	case SPELL_DESTINO_HP:
+	case SPELL_MIND_OVER_MATTER:    /* potere psionico */
+	case SPELL_ANTI_MAGIC_SHELL:
+	/* timer di riuso messi su chi lancia, non effetti attivi */
+	case SPELL_CREEPING_DEATH:
+	case SPELL_CHANGE_FORM:
+	case SPELL_FAMILIAR:
+	case SPELL_ANIMAL_FRIENDSHIP:
+	case SPELL_ANIMAL_SUM_1:
+	case SPELL_ANIMAL_SUM_2:
+	case SPELL_ANIMAL_SUM_3:
+	case SPELL_DUST_DEVIL:
+	case SPELL_DRAGON_RIDE:
+	/* trasformazioni: la fine richiede do_return, gestita solo allo scadere */
+	case SPELL_POLY_SELF:
+	case SPELL_TREE:
+	/* innati */
+	case INNATE_RACE_FLY:
+	case INNATE_RACE_WATERBREATH:
+	case INNATE_RACE_INFRAVISION:
+	case INNATE_CLASS_DETECT_EVIL:
+	case INNATE_CLASS_PROT_EVIL:
+	/* lingue */
+	case LANG_COMMON:
+	case LANG_ELVISH:
+	case LANG_HALFLING:
+	case LANG_DWARVISH:
+	case LANG_ORCISH:
+	case LANG_GIANTISH:
+	case LANG_OGRE:
+	case LANG_GNOMISH:
+	/* skill, psioniche comprese */
+	case SKILL_SNEAK:
+	case SKILL_HIDE:
+	case SKILL_STEAL:
+	case SKILL_BACKSTAB:
+	case SKILL_PICK_LOCK:
+	case SKILL_KICK:
+	case SKILL_BASH:
+	case SKILL_RESCUE:
+	case SKILL_MANTRA:
+	case SKILL_FIRST_AID:
+	case SKILL_SIGN:
+	case SKILL_RIDE:
+	case SKILL_SWITCH_OPP:
+	case SKILL_DODGE:
+	case SKILL_REMOVE_TRAP:
+	case SKILL_RETREAT:
+	case SKILL_QUIV_PALM:
+	case SKILL_SAFE_FALL:
+	case SKILL_FEIGN_DEATH:
+	case SKILL_HUNT:
+	case SKILL_FIND_TRAP:
+	case SKILL_SPRING_LEAP:
+	case SKILL_DISARM:
+	case SKILL_READ_MAGIC:
+	case SKILL_EVALUATE:
+	case SKILL_SPY:
+	case SKILL_DOORBASH:
+	case SKILL_SWIM:
+	case SKILL_CONS_UNDEAD:
+	case SKILL_CONS_VEGGIE:
+	case SKILL_CONS_DEMON:
+	case SKILL_CONS_ANIMAL:
+	case SKILL_CONS_REPTILE:
+	case SKILL_CONS_PEOPLE:
+	case SKILL_CONS_GIANT:
+	case SKILL_CONS_OTHER:
+	case SKILL_DISGUISE:
+	case SKILL_CLIMB:
+	case SKILL_FINGER:
+	case SKILL_TSPY:
+	case SKILL_EAVESDROP:
+	case SKILL_PARRY:
+	case SKILL_MINER:
+	case SKILL_BERSERK:
+	case SKILL_TAN:
+	case SKILL_AVOID_BACK_ATTACK:
+	case SKILL_FIND_FOOD:
+	case SKILL_FIND_WATER:
+	case SKILL_MEMORIZE:
+	case SKILL_BELLOW:
+	case SKILL_DOORWAY:
+	case SKILL_PORTAL:
+	case SKILL_SUMMON:
+	case SKILL_INVIS:
+	case SKILL_CANIBALIZE:
+	case SKILL_FLAME_SHROUD:
+	case SKILL_AURA_SIGHT:
+	case SKILL_GREAT_SIGHT:
+	case SKILL_PSIONIC_BLAST:
+	case SKILL_HYPNOSIS:
+	case SKILL_MEDITATE:
+	case SKILL_SCRY:
+	case SKILL_ADRENALIZE:
+	case SKILL_BREW:
+	case SKILL_RATION:
+	case SKILL_HOLY_WARCRY:
+	case SKILL_BLESSING:
+	case SKILL_LAY_ON_HANDS:
+	case SKILL_HEROIC_RESCUE:
+	case SKILL_DUAL_WIELD:
+	case SKILL_PSI_SHIELD:
+	case SKILL_ESP:
+	case SKILL_MIND_BURN:
+	case SKILL_CLAIRVOYANCE:
+	case SKILL_DANGER_SENSE:
+	case SKILL_DISINTEGRATE:
+	case SKILL_TELEKINESIS:
+	case SKILL_LEVITATION:
+	case SKILL_CELL_ADJUSTMENT:
+	case SKILL_CHAMELEON:
+	case SKILL_PSI_STRENGTH:
+	case SKILL_MIND_OVER_BODY:
+	case SKILL_PROBABILITY_TRAVEL:
+	case SKILL_PSI_TELEPORT:
+	case SKILL_DOMINATION:
+	case SKILL_MIND_WIPE:
+	case SKILL_PSYCHIC_CRUSH:
+	case SKILL_TOWER_IRON_WILL:
+	case SKILL_MINDBLANK:
+	case SKILL_PSYCHIC_IMPERSONATION:
+	case SKILL_ULTRA_BLAST:
+	case SKILL_INTENSIFY:
+	case SKILL_SPOT:
+	case SKILL_IMMOLATION:
+	case SKILL_DAIMOKU:
+	case SKILL_FORGE:
+	case SKILL_DETERMINE:
+	case SKILL_EQUILIBRIUM:
+	case SKILL_HILT_SMASH:
+	case SKILL_FURY_HOWL:
+	case SKILL_PRESSURE_POINT:
+	case SKILL_CHEAP_SHOT:
+	case SKILL_TACTICAL_STRIKE:
+	case SKILL_MIND_SPIKE:
+		return false;
+	default:
+		return true;
+	}
+}
+
+/* Toglie da victim tutti gli incantesimi (is_shell_dispellable), un tipo
+ * alla volta, con il messaggio di fine come allo scadere naturale.
+ * Torna false se victim non e' piu' valido. */
+static bool anti_magic_strip(struct char_data* victim) {
+	bool removed = true;
+	while(removed) {
+		removed = false;
+		for(struct affected_type* af = victim->affected; af != nullptr; af = af->next) {
+			if(!is_shell_dispellable(af->type)) {
+				continue;
+			}
+			const short type = af->type;
+			/* SpellWearOff tace se restano piu' affect dello stesso tipo */
+			int same = 0;
+			for(struct affected_type* a = victim->affected; a != nullptr; a = a->next) {
+				if(a->type == type) {
+					++same;
+				}
+			}
+			for(; same > 1; --same) {
+				one_affect_from_char(victim, type);
+			}
+			SpellWearOff(type, victim);
+			if(!char_is_live(victim)) {
+				return false;
+			}
+			if(affected_by_spell(victim, type)) {
+				affect_from_char(victim, type);
+			}
+			removed = true;
+			break;    /* la lista e' cambiata: si riparte dall'inizio */
+		}
+	}
+	return true;
+}
+
 void spell_anti_magic_shell(byte level, struct char_data* ch,
 							struct char_data* victim, struct obj_data* obj) {
 	struct affected_type af;
@@ -2734,7 +3100,10 @@ void spell_anti_magic_shell(byte level, struct char_data* ch,
             act("$c0012Crei uno scudo anti-magia attorno a te.", FALSE, ch, 0, victim, TO_CHAR);
         }
 
-		spell_dispel_magic(CREATORE,ch,ch,0);
+		/* prima chiamava spell_dispel_magic su ch (chi lancia), non sul bersaglio */
+		if(!anti_magic_strip(victim)) {
+			return;
+		}
 
 		af.type      = SPELL_ANTI_MAGIC_SHELL;
 		af.duration  = (level<IMMORTALE) ? 1 : level;                                  /* one tic only! */
@@ -2744,13 +3113,13 @@ void spell_anti_magic_shell(byte level, struct char_data* ch,
 		affect_to_char(victim, &af);
 	}
 	else {
-        if(ch != victim) {
-            act("Hai gia' addosso uno $c0012scudo anti-magia$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-        }
-        else {
-            act("Ha gia' addosso uno $c0012scudo anti-magia$c0007.", FALSE, ch, 0, victim, TO_CHAR);
-        }
-    }
+		if(ch != victim) {
+			act("$N ha gia' addosso uno $c0012scudo anti-magia$c0007.", FALSE, ch, 0, victim, TO_CHAR);
+		}
+		else {
+			act("Hai gia' addosso uno $c0012scudo anti-magia$c0007.", FALSE, ch, 0, victim, TO_CHAR);
+		}
+	}
 
 }
 
@@ -2758,7 +3127,6 @@ void spell_anti_magic_shell(byte level, struct char_data* ch,
 void spell_prismatic_spray(byte level, struct char_data* ch,
 						   struct char_data* victim, struct obj_data* obj) {
 	int dam;
-	struct char_data* tmp_victim;
 
 	assert(ch);
 	if(level <0 || level >ABS_MAX_LVL) {
@@ -2781,17 +3149,25 @@ void spell_prismatic_spray(byte level, struct char_data* ch,
 	/* Blocco minimo: intoccabili annunciati prima del ciclo, che ha return interni. */
 	bool area_skipped = false;
 	for(char_data* u = real_roomp(ch->in_room)->people; u != nullptr; u = u->next_in_room) {
-		if(area_target_untouchable(ch, u)) {
+		if(area_spell_untouchable(ch, u)) {
 			area_skipped = true;
 		}
 	}
 	area_skip_notice(ch, area_skipped);
-	for(tmp_victim=real_roomp(ch->in_room)->people;
-			tmp_victim ; tmp_victim=tmp_victim->next_in_room) {
-		if(area_target_untouchable(ch, tmp_victim)) {
+	/* Prima la lista: il raggio violetto teletrasporta (anche in una
+	 * deathtrap), quindi next_in_room dopo l'effetto non e' affidabile. */
+	const int room = ch->in_room;
+	for(auto* const tmp_victim : room_people_snapshot(room)) {
+		if(!char_in_room_people(ch, room)) {
+			break;
+		}
+		if(!char_in_room_people(tmp_victim, room)) {
+			continue; /* gia' portato via o estratto */
+		}
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			continue;
 		}
-		if(ch->in_room == tmp_victim->in_room && ch != tmp_victim) {
+		if(ch != tmp_victim) {
 			if(!in_group(ch,tmp_victim) && !IS_IMMORTAL(tmp_victim)) {
 				switch(number(1, 7)) {
 				case 1:
@@ -2856,6 +3232,9 @@ void spell_prismatic_spray(byte level, struct char_data* ch,
 					}
 					break;
 				} /* end switch */
+				if(!char_in_room_people(tmp_victim, room)) {
+					continue; /* teletrasportato: niente combattimento a distanza */
+				}
 				if(!tmp_victim->specials.fighting &&      /* make them hate the caster */
 						ch->specials.fighting != tmp_victim) {
 					set_fighting(ch,tmp_victim);
@@ -2884,7 +3263,7 @@ void spell_incendiary_cloud(byte level, struct char_data* ch,struct char_data* v
 	bool area_skipped = false; /* Blocco minimo: intoccabili saltati, il ciclo continua */
 	for(tmp_victim = character_list; tmp_victim; tmp_victim = temp) {
 		temp = tmp_victim->next;
-		if(area_target_untouchable(ch, tmp_victim)) {
+		if(area_spell_untouchable(ch, tmp_victim)) {
 			area_skipped = true;
 			continue;
 		}
@@ -2988,7 +3367,8 @@ void spell_identify(byte level, struct char_data* ch,
 		}
 
 		std::string header = col1 + "Oggetto: '" + col2 + (obj->name != nullptr ? obj->name : "") + col1 +
-							 "', Tipo di Oggetto " + col2 + format_type_name(GET_ITEM_TYPE(obj), item_types);
+							 "', Tipo di Oggetto " + col2 +
+							 format_type_name(GET_ITEM_TYPE(obj), item_types_for(ch));
 		if(IS_DIO(ch)) {
 			header += " " + col1 + "V-Number Originario: " + col2 + num(obj->char_vnum);
 		}
@@ -3003,12 +3383,17 @@ void spell_identify(byte level, struct char_data* ch,
 
 		if(obj->obj_flags.bitvector) {
 			send(col1 + "L'oggetto dona le seguenti abilita':  ");
-			send(col2 + format_bit_names(static_cast<unsigned>(obj->obj_flags.bitvector), affected_bits) + "\n\r");
+			send(col2 + format_bit_names(static_cast<unsigned>(obj->obj_flags.bitvector),
+										 affected_bits_for(ch)) +
+				 "\n\r");
 		}
 
 		send(col1 + "L'oggetto e': ");
-		send(col2 + format_bit_names2(static_cast<unsigned>(obj->obj_flags.extra_flags), extra_bits,
-									  static_cast<unsigned>(obj->obj_flags.extra_flags2), extra_bits2) + "\n\r");
+		send(col2 + format_bit_names2(static_cast<unsigned>(obj->obj_flags.extra_flags),
+									  extra_bits_for(ch),
+									  static_cast<unsigned>(obj->obj_flags.extra_flags2),
+									  extra_bits2_for(ch)) +
+			 "\n\r");
 
 		send(col1 + "Peso: " + col2 + num(obj->obj_flags.weight) +
 			 col1 + ", Valore: " + col2 + format_thousands(obj->obj_flags.cost) +
@@ -3016,9 +3401,11 @@ void spell_identify(byte level, struct char_data* ch,
 			 col3 + (obj->obj_flags.cost >= LIM_ITEM_COST_MIN ? "[RARO]" : " ") + "\n\r");
 
 		/* value[n] contiene il numero dell'incantesimo + 1 (0 = nessuno) */
-		const auto send_spell = [&send, &col2](int spell_plus_one) {
+		const auto send_spell = [&send, &col2, ch](int spell_plus_one) {
 			if(spell_plus_one >= 1) {
-				send(col2 + spell_display_name(spell_plus_one) + "\n\r");
+				send(col2 + spell_display_name(spell_plus_one,
+											   wants_italian_labels(ch)) +
+					 "\n\r");
 			}
 		};
 		const int* const value = obj->obj_flags.value;
@@ -3063,15 +3450,17 @@ void spell_identify(byte level, struct char_data* ch,
 				send(col1 + "Caratteristiche: \n\r");
 				found = true;
 			}
-			send("    " + col1 + "Ti puo' dare : " + col2 + format_type_name(aff.location, apply_types) +
-				 col1 + " by ");
+			send("    " + col1 + "Ti puo' dare : " + col2 +
+				 format_type_name(aff.location, apply_types_for(ch)) + col1 +
+				 (wants_italian_labels(ch) ? " di " : " by "));
 
 			std::string amount;
 			switch(aff.location) {
 			case APPLY_M_IMMUNE:
 			case APPLY_IMMUNE:
 			case APPLY_SUSC:
-				amount = format_bit_names(static_cast<unsigned long>(aff.modifier), immunity_names);
+				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
+										 immunity_names_for(ch));
 				break;
 			case APPLY_ATTACKS:
 				/* il modificatore e' in decimi di attacco */
@@ -3079,13 +3468,15 @@ void spell_identify(byte level, struct char_data* ch,
 				break;
 			case APPLY_WEAPON_SPELL:
 			case APPLY_EAT_SPELL:
-				amount = format_type_name(aff.modifier - 1, spells);
+				amount = format_type_name(aff.modifier - 1, spells_for(ch));
 				break;
 			case APPLY_SPELL:
-				amount = format_bit_names(static_cast<unsigned long>(aff.modifier), affected_bits);
+				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
+										  affected_bits_for(ch));
 				break;
 			case APPLY_AFF2:
-				amount = format_bit_names(static_cast<unsigned long>(aff.modifier), affected_bits2);
+				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
+										  affected_bits2_for(ch));
 				break;
 			case APPLY_RACE_SLAYER:
 				amount = RaceName[aff.modifier];
@@ -3271,9 +3662,11 @@ void spell_fire_breath(byte level, struct char_data* ch,
 	const int hit_dam =
 		SpellDamageBeforeApply(ch, base_dam, SPELL_FIRE_BREATH, saved, false);
 	SpellpowerSuppressGuard no_double_sp;
-	MissileDamage(ch, victim, hit_dam, SPELL_FIRE_BREATH, 5);
+	if(MissileDamage(ch, victim, hit_dam, SPELL_FIRE_BREATH, 5) == VictimDead) {
+		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
+	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_FIRE_BREATH, hit_dam, 5);
 }
 
@@ -3297,9 +3690,11 @@ void spell_frost_breath(byte level, struct char_data* ch,
 	const int hit_dam =
 		SpellDamageBeforeApply(ch, base_dam, SPELL_FROST_BREATH, saved, false);
 	SpellpowerSuppressGuard no_double_sp;
-	MissileDamage(ch, victim, hit_dam, SPELL_FROST_BREATH, 5);
+	if(MissileDamage(ch, victim, hit_dam, SPELL_FROST_BREATH, 5) == VictimDead) {
+		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
+	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_FROST_BREATH, hit_dam, 5);
 }
 
@@ -3325,9 +3720,11 @@ void spell_acid_breath(byte level, struct char_data* ch,
 	const int hit_dam =
 		SpellDamageBeforeApply(ch, base_dam, SPELL_ACID_BREATH, saved, false);
 	SpellpowerSuppressGuard no_double_sp;
-	MissileDamage(ch, victim, hit_dam, SPELL_ACID_BREATH, 5);
+	if(MissileDamage(ch, victim, hit_dam, SPELL_ACID_BREATH, 5) == VictimDead) {
+		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
+	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_ACID_BREATH, hit_dam, 5);
 }
 
@@ -3351,9 +3748,11 @@ void spell_gas_breath(byte level, struct char_data* ch,
 	const int hit_dam =
 		SpellDamageBeforeApply(ch, base_dam, SPELL_GAS_BREATH, saved, false);
 	SpellpowerSuppressGuard no_double_sp;
-	MissileDamage(ch, victim, hit_dam, SPELL_GAS_BREATH, 5);
+	if(MissileDamage(ch, victim, hit_dam, SPELL_GAS_BREATH, 5) == VictimDead) {
+		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
+	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_GAS_BREATH, hit_dam, 5);
 }
 
@@ -3377,9 +3776,11 @@ void spell_lightning_breath(byte level, struct char_data* ch,
 	const int hit_dam =
 		SpellDamageBeforeApply(ch, base_dam, SPELL_LIGHTNING_BREATH, saved, false);
 	SpellpowerSuppressGuard no_double_sp;
-	MissileDamage(ch, victim, hit_dam, SPELL_LIGHTNING_BREATH, 5);
+	if(MissileDamage(ch, victim, hit_dam, SPELL_LIGHTNING_BREATH, 5) == VictimDead) {
+		return; /* victim estratto (NPC liberato): niente secondo DamageStuff */
+	}
 
-    /* la possibilità di danneggiare l'equipaggiamento è raddoppiata per i soffi */
+    /* la possibilita' di danneggiare l'equipaggiamento e' raddoppiata per i soffi */
     DamageStuff(victim, SPELL_LIGHTNING_BREATH, hit_dam, 5);
 
 }
@@ -3413,6 +3814,11 @@ void spell_wizard_eye(byte level, struct char_data* ch,
 
 
 void spell_disintegrate(byte level, struct char_data* ch,  struct char_data* victim, struct obj_data* obj) {
+	disintegrate_core(level, ch, victim, obj, SPELL_DISINTEGRATE);
+}
+
+/* dam_type: SPELL_DISINTEGRATE per l'incantesimo, SKILL_DISINTEGRATE per lo psionico */
+void disintegrate_core(byte level, struct char_data* ch,  struct char_data* victim, struct obj_data* obj, int dam_type) {
 	int i,damage;
 	struct obj_data* x;
 
@@ -3442,6 +3848,34 @@ void spell_disintegrate(byte level, struct char_data* ch,  struct char_data* vic
 						act("$p di $N diviene $c0001incandescente$c0007 e "
 							"sparisce in una $c0008nuvola$c0007 di $c0008fumo$c0007!", TRUE, ch, obj, victim,
 							TO_ROOM);
+					/* Traccia la distruzione come MakeScrap (snapshot SCRAP in
+					 * character_inventory e audit character_item_loss), ma senza
+					 * lasciare frammenti a terra: l'oggetto svanisce nella nuvola
+					 * di fumo. Va fatto prima di unequip, finche' eq_pos e i
+					 * collegamenti al proprietario sono validi. */
+					if(IS_PC(victim)) {
+						mudlog(LOG_PLAYERS,
+							   "disintegrate: %s (vnum %d) of %s destroyed by %s",
+							   obj->short_description ? obj->short_description : "?",
+							   ObjVnum(obj), GET_NAME(victim), GET_NAME(ch));
+#if USE_MYSQL
+						if(toon_is_migrated_by_name(GET_NAME(victim))) {
+							character_item_loss_log(victim, obj, kItemLossDisintegrate,
+													std::string("disintegrate by ") + GET_NAME(ch));
+							if(!mark_scrapped_item_mysql(GET_NAME(victim), obj)) {
+								mudlog(LOG_SYSERR,
+									   "disintegrate: mark_scrapped_item_mysql failed for %s",
+									   GET_NAME(victim));
+							}
+						}
+#endif
+					}
+					else {
+						mudlog(LOG_CHECK,
+							   "disintegrate: %s (vnum %d) of %s destroyed by %s",
+							   obj->short_description ? obj->short_description : "?",
+							   ObjVnum(obj), GET_NAME(victim), GET_NAME(ch));
+					}
 					if(obj->carried_by) {
 						/* remove the obj */
 						obj_from_char(obj);
@@ -3470,7 +3904,7 @@ void spell_disintegrate(byte level, struct char_data* ch,  struct char_data* vic
 						act("$c0010Gli atomi di $p $c0010rimangono saldamente uniti.",
 							TRUE, ch, obj, victim, TO_VICT);
 						act("$c0010Gli atomi di $p $c0010di $c0015$N$c0010 rimangono saldamente uniti.",
-							FALSE, ch, obj, victim, TO_ROOM);
+							FALSE, ch, obj, victim, TO_NOTVICT);
 					}
 				} /* end saved obj */
 			}
@@ -3487,7 +3921,7 @@ void spell_disintegrate(byte level, struct char_data* ch,  struct char_data* vic
 		apply_alignment_delta(ch, -2);
 	}
 
-	MissileDamage(ch, victim, damage, SPELL_DISINTEGRATE, 5);
+	MissileDamage(ch, victim, damage, dam_type, 5);
 
     if((HasClass(ch, CLASS_MAGIC_USER) || HasClass(ch, CLASS_SORCERER)) && IS_PC(ch))
     {

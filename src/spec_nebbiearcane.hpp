@@ -15,6 +15,6 @@ MOBSPECIAL_FUNC(Vampire_Summoner);
 MOBSPECIAL_FUNC(bambola);
 MOBSPECIAL_FUNC(Nightmare);
 MOBSPECIAL_FUNC(BossKill);
-MOBSPECIAL_FUNC(LibroEroi);
+OBJSPECIAL_FUNC(LibroEroi);
 } // namespace Alarmud
 #endif // __SPEC_NEBBIEARCANE_HPP

@@ -6,6 +6,9 @@
  *ALARMUD* See COPYING for licence information
  *ALARMUD*/
 #include "config.hpp"
+#include <cstddef>
+#include <string>
+#include <string_view>
 #include "boost/algorithm/string.hpp"
 #include "autoenums.hpp"
 namespace Alarmud {
@@ -51,4 +54,54 @@ std::ostream & operator<<(std::ostream &out,const <TMPL_VAR KEY ESCAPE="LOWERCAS
 }
 </TMPL_LOOP>
 } // namespace G
+/* Etichette en/it generate da enums.json (sezione "labels"): non modificare a mano */
+<TMPL_LOOP LOOP_LABELS>
+/* <TMPL_VAR COMMENT> */
+extern const char* <TMPL_VAR EN>[];
+extern const char* <TMPL_VAR IT>[];
+const char* <TMPL_VAR EN>[] = {
+<TMPL_VAR ENTRIES_EN>
+
+	"\n"
+};
+const char* <TMPL_VAR IT>[] = {
+<TMPL_VAR ENTRIES_IT>
+
+	"\n"
+};
+</TMPL_LOOP>
+namespace {
+/* Tabelle etichette (array terminati da "\n"). Il generatore accetta solo ASCII stampabile,
+ * quindi l'output e' sempre UTF-8 valido; qui si fa solo l'escape JSON di " e \. */
+void append_label_array(std::string& out, const char* const* table) {
+	out += '[';
+	for(std::size_t i = 0; std::string_view(table[i]) != "\n"; ++i) {
+		if(i != 0) {
+			out += ',';
+		}
+		out += '"';
+		for(const char ch : std::string_view(table[i])) {
+			if(ch == '"' || ch == '\\') {
+				out += '\\';
+			}
+			out += ch;
+		}
+		out += '"';
+	}
+	out += ']';
+}
+} // namespace
+
+std::string label_tables_json() {
+	std::string out = "{";
+<TMPL_LOOP LOOP_LABELS>
+	out += "<TMPL_VAR SEP>\"<TMPL_VAR KEY>\":{\"kind\":\"<TMPL_VAR KIND>\",\"en\":";
+	append_label_array(out, <TMPL_VAR EN>);
+	out += ",\"it\":";
+	append_label_array(out, <TMPL_VAR IT>);
+	out += "}";
+</TMPL_LOOP>
+	out += "}";
+	return out;
+}
 }//namespace gates
