@@ -33,7 +33,7 @@ struct ProcTreasureClassChancePct {
 	int ranger;
 };
 
-/** Corridoio: none 2–5% (più alto in basso); TH/PSI da banda 2. */
+/** Corridoio: none 2–5% (piu' alto in basso); TH/PSI da banda 2. */
 static constexpr ProcCorridorClassChancePct kProcCorridorClassByBand[PROCAREA_TEMPLATE_BANDS] = {
 	{28, 18, 8, 0, 0, 9, 5, 12, 6, 9, 5},  /* band 0 */
 	{27, 18, 9, 0, 0, 9, 5, 12, 7, 9, 4},  /* band 1 */
@@ -47,7 +47,7 @@ static constexpr ProcCorridorClassChancePct kProcCorridorClassByBand[PROCAREA_TE
 	{12, 13, 13, 6, 4, 12, 8, 8, 10, 12, 2}, /* band 9 */
 };
 
-/** Tesoro: sempre una classe; TH leggermente più frequente del corridoio. */
+/** Tesoro: sempre una classe; TH leggermente piu' frequente del corridoio. */
 static constexpr ProcTreasureClassChancePct kProcTreasureClassByBand[PROCAREA_TEMPLATE_BANDS] = {
 	{26, 19, 9, 0, 0, 10, 6, 13, 7, 10}, /* band 0 */
 	{28, 18, 9, 0, 0, 10, 6, 12, 7, 10}, /* band 1 */
@@ -71,7 +71,7 @@ static constexpr ProcTreasureClassChancePct kProcTreasureClassByBand[PROCAREA_TE
 		   row.monk + row.barbarian + row.paladin + row.ranger;
 }
 
-/** Boss: prevalentemente CL/MU; MuCleric è un bucket a sé. */
+/** Boss: prevalentemente CL/MU; MuCleric e' un bucket a se'. */
 enum class ProcBossRollClass : int {
 	MuCleric = 0,
 	Cleric,

@@ -857,7 +857,7 @@ int AssistFriend(struct char_data* ch) {
 			if(targ == nullptr || targ->in_room != ch->in_room) {
 				continue;
 			}
-			/* Mai assist Olimpo-vs-Olimpo; sì assist contro PG / esterni. */
+			/* Mai assist Olimpo-vs-Olimpo; si' assist contro PG / esterni. */
 			if(is_olympus_npc(ch) && is_olympus_npc(targ)) {
 				continue;
 			}

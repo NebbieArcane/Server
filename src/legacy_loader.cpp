@@ -170,7 +170,7 @@ void legacy_old_rent_to_new(const old_obj_file_u& old_st, obj_file_u& st) {
 	}
 }
 
-} /* anonymous — re-open after helpers that must stay file-local */
+} /* anonymous - re-open after helpers that must stay file-local */
 
 void legacy_convert_old_rent_to_new(const old_obj_file_u& old_st, obj_file_u& st) {
 	legacy_old_rent_to_new(old_st, st);
@@ -215,13 +215,6 @@ void legacy_apply_resistance_mod(unsigned& target, int mod, bool add) {
 		target &= ~static_cast<unsigned>(mod);
 	}
 }
-
-static const unsigned kImmunityBits[] = {
-	IMM_FIRE,	 IMM_COLD,	  IMM_ELEC,	   IMM_ENERGY,	IMM_BLUNT,
-	IMM_PIERCE,	 IMM_SLASH,	  IMM_ACID,	   IMM_POISON,	IMM_DRAIN,
-	IMM_SLEEP,	 IMM_CHARM,	  IMM_HOLD,	   IMM_NONMAG,	IMM_PLUS1,
-	IMM_PLUS2,	 IMM_PLUS3,	  IMM_PLUS4,
-};
 
 } /* namespace */
 
@@ -491,25 +484,6 @@ void legacy_derive_resistance_from_file(const char_file_u& st, unsigned& immune,
 		else if(loc == APPLY_M_IMMUNE) {
 			legacy_apply_resistance_mod(m_immune, mod, true);
 		}
-	}
-}
-
-void legacy_resistance_rows_from_bitvectors(unsigned immune, unsigned m_immune,
-											unsigned susc,
-											std::vector<LegacyResistanceRow>& out) {
-	out.clear();
-	for(unsigned bit : kImmunityBits) {
-		short value = 0;
-		if((immune & bit) || (m_immune & bit)) {
-			value = 100;
-		}
-		else if(susc & bit) {
-			value = -100;
-		}
-		LegacyResistanceRow row {};
-		row.damage_type = bit;
-		row.value = value;
-		out.push_back(row);
 	}
 }
 

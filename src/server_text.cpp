@@ -956,7 +956,7 @@ void st_rebuild_news_buffer(const std::vector<ServerTextRow>& rows, char* dest,
   if(total > 0) {
     const int pages = st_page_count(total);
     const int cur = page < 1 ? 1 : page;
-    oss << "$c0007(pagina " << cur << '/' << pages << " — ultime " << kNewsPageSize;
+    oss << "$c0007(pagina " << cur << '/' << pages << " - ultime " << kNewsPageSize;
     if(cur < pages) {
       oss << "; '" << cmd << ' ' << (cur + 1) << "' per le successive";
     }
@@ -1124,14 +1124,14 @@ void st_show_read(struct char_data* ch, ServerTextKind kind, int global_index) {
   if(row.has_date) {
     char dbuf[16];
     std::snprintf(dbuf, sizeof(dbuf), "%02d/%02d/%04d", row.day, row.month, row.year);
-    oss << dbuf << " — ";
+    oss << dbuf << " - ";
   }
   if(row.component != ServerTextComponent::general) {
     oss << st_component_label(row.component);
     if(!row.version_str.empty()) {
       oss << ' ' << row.version_str;
     }
-    oss << " — ";
+    oss << " - ";
   }
   oss << row.headline << "\n\r";
   if(!row.author.empty()) {

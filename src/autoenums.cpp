@@ -1,10 +1,13 @@
 /* GENERATED FILE DO NOT TOUCH
- * Generated from /Users/corrado/Github/Server/shutils/enums.json by code_generator.php */
+ * Generated from /app/shutils/enums.json by code_generator.php */
 /*ALARMUD* (Do not remove *ALARMUD*, used to automagically manage these lines
  *ALARMUD* AlarMUD 2.0
  *ALARMUD* See COPYING for licence information
  *ALARMUD*/
 #include "config.hpp"
+#include <cstddef>
+#include <string>
+#include <string_view>
 #include "boost/algorithm/string.hpp"
 #include "autoenums.hpp"
 namespace Alarmud {
@@ -79,6 +82,7 @@ e_apply encode_e_apply(std::string s,e_apply fallback) {
 	if (s == "APPLY_SPELLPOWER") return APPLY_SPELLPOWER;
 	if (s == "APPLY_HITNSP") return APPLY_HITNSP;
 	if (s == "APPLY_SKIP") return APPLY_SKIP;
+	if (s == "APPLY_RESISTANCE") return APPLY_RESISTANCE;
 	return fallback;
 }
 
@@ -220,6 +224,8 @@ std::string translate(const e_apply e) {
 		return "APPLY_HITNSP";
 	case APPLY_SKIP:
 		return "APPLY_SKIP";
+	case APPLY_RESISTANCE:
+		return "APPLY_RESISTANCE";
 	default:
 		return "UNKNOWN";
 	}
@@ -294,6 +300,7 @@ bool enum_validate(const e_apply value) {
 		case APPLY_SPELLPOWER:
 		case APPLY_HITNSP:
 		case APPLY_SKIP:
+		case APPLY_RESISTANCE:
 		return true;
 		default:
 		return false;
@@ -2388,5 +2395,1253 @@ std::ostream & operator<<(std::ostream &out,const e_wear value) {
 	return out;
 }
 } // namespace G
+/* Etichette en/it generate da enums.json (sezione "labels"): non modificare a mano */
+/* Tipo di oggetto: indice = valore ITEM_* (e_item_type) */
+extern const char* item_types[];
+extern const char* item_types_ita[];
+const char* item_types[] = {
+	"UNDEFINED",
+	"LIGHT",
+	"SCROLL",
+	"WAND",
+	"STAFF",
+	"WEAPON",
+	"FIRE WEAPON",
+	"MISSILE",
+	"TREASURE",
+	"ARMOR",
+	"POTION",
+	"WORN",
+	"OTHER",
+	"TRASH",
+	"TRAP",
+	"CONTAINER",
+	"NOTE",
+	"LIQUID CONTAINER",
+	"KEY",
+	"FOOD",
+	"MONEY",
+	"PEN",
+	"BOAT",
+	"AUDIO",
+	"BOARD",
+	"TREE",
+	"ROCK",
+	"MINED GEM",
+	"MINED MINERAL",
+	"BAR",
+	"JEWEL",
+	"CLAN_SYMBOL",
+	"\n"
+};
+const char* item_types_ita[] = {
+	"NESSUNO",
+	"LUCE",
+	"PERGAMENA",
+	"BACCHETTA",
+	"BASTONE",
+	"ARMA",
+	"ARMA DA TIRO",
+	"PROIETTILE",
+	"TESORO",
+	"ARMATURA",
+	"POZIONE",
+	"ABITO LOGORO",
+	"ALTRO",
+	"SPAZZATURA",
+	"TRAPPOLA",
+	"CONTENITORE",
+	"APPUNTO",
+	"CONTENITORE PER BEVANDE",
+	"CHIAVE",
+	"CIBO",
+	"MONETE",
+	"PENNA",
+	"NAVE",
+	"SUONO",
+	"BACHECA",
+	"ALBERO",
+	"ROCCIA",
+	"GEMMA",
+	"MINERALE",
+	"LINGOTTO",
+	"GIOIELLO",
+	"SIMBOLO CLAN",
+	"\n"
+};
+/* Dove si indossa: indice = posizione del bit in wear_flags (e_item_wear) */
+extern const char* wear_bits[];
+extern const char* wear_bits_ita[];
+const char* wear_bits[] = {
+	"TAKE",
+	"FINGER",
+	"NECK",
+	"BODY",
+	"HEAD",
+	"LEGS",
+	"FEET",
+	"HANDS",
+	"ARMS",
+	"SHIELD",
+	"ABOUT",
+	"WAIST",
+	"WRIST",
+	"WIELD",
+	"HOLD",
+	"THROW",
+	"LIGHT-SOURCE",
+	"BACK",
+	"EARS",
+	"EYES",
+	"CLAN_SYMBOL",
+	"\n"
+};
+const char* wear_bits_ita[] = {
+	"PRENDI",
+	"DITO",
+	"COLLO",
+	"CORPO",
+	"TESTA",
+	"GAMBE",
+	"PIEDI",
+	"MANI",
+	"BRACCIA",
+	"SCUDO",
+	"MANTELLO",
+	"VITA",
+	"POLSO",
+	"ARMA",
+	"IN-MANO",
+	"DA-LANCIO",
+	"FONTE-LUCE",
+	"SCHIENA",
+	"ORECCHIE",
+	"OCCHI",
+	"SIMBOLO-CLAN",
+	"\n"
+};
+/* Flag extra oggetto: indice = posizione del bit in extra_flags (e_item_flag) */
+extern const char* extra_bits[];
+extern const char* extra_bits_ita[];
+const char* extra_bits[] = {
+	"GLOW",
+	"HUM",
+	"METAL",
+	"MINERAL",
+	"ORGANIC",
+	"INVISIBLE",
+	"MAGIC",
+	"NODROP",
+	"BLESS",
+	"ANTI-GOOD",
+	"ANTI-EVIL",
+	"ANTI-NEUTRAL",
+	"ANTI-CLERIC",
+	"ANTI-MAGE",
+	"ANTI-THIEF",
+	"ANTI-WARRIOR",
+	"BRITTLE",
+	"RESISTANT",
+	"ARTIFACT",
+	"ANTI-MEN",
+	"ANTI-WOMEN",
+	"ANTI-SUN",
+	"ANTI-BARBARIAN",
+	"ANTI-RANGER",
+	"ANTI-PALADIN",
+	"ANTI-PSIONIST",
+	"ANTI-MONK",
+	"ANTI-DRUID",
+	"ONLY-CLASS",
+	"DIG",
+	"SCYTHE",
+	"ANTI-SORCERER",
+	"\n"
+};
+const char* extra_bits_ita[] = {
+	"LUMINOSO",
+	"RONZANTE",
+	"METALLO",
+	"MINERALE",
+	"ORGANICO",
+	"INVISIBILE",
+	"MAGICO",
+	"MALEDETTO",
+	"BENEDETTO",
+	"ANTI-BUONO",
+	"ANTI-MALVAGIO",
+	"ANTI-NEUTRALE",
+	"ANTI-CHIERICO",
+	"ANTI-MAGO",
+	"ANTI-LADRO",
+	"ANTI-GUERRIERO",
+	"FRAGILE",
+	"RESISTENTE",
+	"ARTEFATTO",
+	"ANTI-UOMINI",
+	"ANTI-DONNE",
+	"ANTI-SOLE",
+	"ANTI-BARBARO",
+	"ANTI-RANGER",
+	"ANTI-PALADINO",
+	"ANTI-PSIONICO",
+	"ANTI-MONACO",
+	"ANTI-DRUIDO",
+	"SOLO-CLASSE",
+	"SCAVA",
+	"TAGLIA",
+	"ANTI-STREGONE",
+	"\n"
+};
+/* Flag extra2 oggetto: indice = posizione del bit in extra_flags2 (e_item2_flag) */
+extern const char* extra_bits2[];
+extern const char* extra_bits2_ita[];
+const char* extra_bits2[] = {
+	"QUEST-ITEM",
+	"EDIT",
+	"NO-LOCATE",
+	"PERSONAL",
+	"HAS-GEMS",
+	"NO-PRINCE",
+	"ONLY-PRINCE",
+	"PROCAREA-REWARD",
+	"DUSTED",
+	"PAID-MALUS",
+	"VAULT",
+	"\n"
+};
+const char* extra_bits2_ita[] = {
+	"OGGETTO-MISSIONE",
+	"EDITATO",
+	"NON-LOCALIZZABILE",
+	"PERSONALE",
+	"CON-GEMME",
+	"NON-PRINCIPE",
+	"SOLO-PRINCIPE",
+	"RICOMPENSA-PROCAREA",
+	"CON-POLVERE",
+	"MALUS-PAGATO",
+	"FORZIERE",
+	"\n"
+};
+/* Affect su personaggio: indice = posizione del bit in affected_by (e_affected_by) */
+extern const char* affected_bits[];
+extern const char* affected_bits_ita[];
+const char* affected_bits[] = {
+	"BLIND",
+	"INVISIBLE",
+	"DETECT-EVIL",
+	"DETECT-INVISIBLE",
+	"DETECT-MAGIC",
+	"SENCE-LIFE",
+	"LIFE-PROT",
+	"SANCTUARY",
+	"DRAGON RIDE",
+	"GROWTH",
+	"CURSE",
+	"FLYING",
+	"POISON",
+	"TREE TRAVEL",
+	"PARALYSIS",
+	"INFRAVISION",
+	"WATER-BREATH",
+	"SLEEP",
+	"TRAVELLING",
+	"SNEAK",
+	"HIDE",
+	"SILENCE",
+	"CHARM",
+	"FOLLOW",
+	"PROTECT-FROM-EVIL",
+	"TRUE SIGHT",
+	"SCRYING",
+	"FIRESHIELD",
+	"GROUP",
+	"TELEPATHY",
+	"DARKNESS",
+	"UNDEFINED",
+	"\n"
+};
+const char* affected_bits_ita[] = {
+	"ACCECATO",
+	"INVISIBILE",
+	"INDIVIDUAZIONE-MALE",
+	"VEDERE-INVISIBILITA",
+	"INDIVIDUAZIONE-MAGICO",
+	"PERCEZIONE-VITA",
+	"PROT-VITA",
+	"SANTUARIO",
+	"CAVALCA-DRAGHI",
+	"CRESCITA",
+	"MALEDIZIONE",
+	"VOLO",
+	"VELENO",
+	"TRASLAZIONE-ARBOREA",
+	"PARALISI",
+	"INFRAVISIONE",
+	"RESPIRA-SOTTACQUA",
+	"SONNO",
+	"VIAGGIO",
+	"FURTIVITA",
+	"NASCOSTO",
+	"SILENZIO",
+	"CHARME",
+	"AL-SEGUITO",
+	"PROT-DAL-MALE",
+	"VISIONE-DEL-VERO",
+	"SCRUTARE",
+	"SCUDO-FUOCO",
+	"GRUPPO",
+	"TELEPATIA",
+	"GLOBO-OSCURITA",
+	"INDEFINITO",
+	"\n"
+};
+/* Affect2 su personaggio: indice = posizione del bit in affected_by2 (e_affected_by2) */
+extern const char* affected_bits2[];
+extern const char* affected_bits2_ita[];
+const char* affected_bits2[] = {
+	"INVISIBLE-TO-ANIMALS",
+	"HEAT-STUFF",
+	"LOGGING",
+	"BERSERK",
+	"PARRY",
+	"GROUP-ORDER",
+	"AWAY-FROM-KEYBOARD",
+	"PKILLED-SOMEONE",
+	"DANGER-SENSE", // Montero 16-Sep-2018 - danger sense
+	"QUEST",
+	"\n"
+};
+const char* affected_bits2_ita[] = {
+	"INVISIBILE-ANIMALI",
+	"ARMATURA-ROVENTE",
+	"REGISTRAZIONE",
+	"IN-FURIA",
+	"PARATA",
+	"ORDINE-GRUPPO",
+	"AFK",
+	"PKILLER",
+	"PERCEZIONE-PERICOLO",
+	"MISSIONE",
+	"\n"
+};
+/* Immunita/resistenze: indice = posizione del bit IMM_* (e_immunity_type) */
+extern const char* immunity_names[];
+extern const char* immunity_names_ita[];
+const char* immunity_names[] = {
+	"FIRE",
+	"COLD",
+	"LIGHTNING",
+	"FORCE",
+	"BLUDGEONING",
+	"PIERCING",
+	"SLASHING",
+	"ACID",
+	"POISON",
+	"NECROTIC",
+	"SLEEP",
+	"CHARM",
+	"HOLD",
+	"NON-MAGIC",
+	"+1",
+	"+2",
+	"+3",
+	"+4",
+	"RADIANT",
+	"PSYCHIC",
+	"THUNDER",
+	"\n"
+};
+const char* immunity_names_ita[] = {
+	"FUOCO",
+	"FREDDO",
+	"FULMINE",
+	"FORZA",
+	"IMPATTO",
+	"PUNTA",
+	"TAGLIO",
+	"ACIDO",
+	"VELENO",
+	"NECROTICO",
+	"SONNO",
+	"CHARME",
+	"PARALISI",
+	"ARMI-NON-MAGICHE",
+	"ARMI+1",
+	"ARMI+2",
+	"ARMI+3",
+	"ARMI+4",
+	"RADIANTE",
+	"PSICHICO",
+	"TUONO",
+	"\n"
+};
+/* Apply degli oggetti: indice = valore APPLY_* (e_apply) */
+extern const char* apply_types[];
+extern const char* apply_types_ita[];
+const char* apply_types[] = {
+	"NONE",
+	"STR",
+	"DEX",
+	"INT",
+	"WIS",
+	"CON",
+	"CHR",
+	"SEX",
+	"LEVEL",
+	"AGE",
+	"CHAR_WEIGHT",
+	"CHAR_HEIGHT",
+	"MANA",
+	"HIT",
+	"MOVE",
+	"GOLD",
+	"EXP",
+	"ARMOR",
+	"HITROLL",
+	"DAMROLL",
+	"SAVING_PARA",
+	"SAVING_ROD",
+	"SAVING_PETRI",
+	"SAVING_BREATH",
+	"SAVING_SPELL",
+	"SAVING_ALL",
+	"RESISTANCE",
+	"SUSCEPTIBILITY",
+	"IMMUNITY",
+	"SPELL AFFECT",
+	"WEAPON SPELL",
+	"EAT SPELL",
+	"BACKSTAB",
+	"KICK",
+	"SNEAK",
+	"HIDE",
+	"BASH",
+	"PICK",
+	"STEAL",
+	"TRACK",
+	"HIT-N-DAM",
+	"SPELLFAIL",
+	"ATTACKS",
+	"HASTE",
+	"SLOW",
+	"SPELL AFFECT 2",
+	"FIND-TRAPS",
+	"RIDE",
+	"RACE-SLAYER",
+	"ALIGN-SLAYER",
+	"MANA-REGEN",
+	"HIT-REGEN",
+	"MOVE-REGEN",
+	"MOD-THIRST",
+	"MOD-HUNGER",
+	"MOD-DRUNK",
+	"T_STR",
+	"T_INT",
+	"T_DEX",
+	"T_WIS",
+	"T_CON",
+	"T_CHR",
+	"T_HPS",
+	"T_MOVE",
+	"T_MANA",
+	"SPELLPOWER",
+	"HIT-N-SP",
+	"SKIP",
+	"RESISTANCE",
+	"\n"
+};
+const char* apply_types_ita[] = {
+	"NESSUNO",
+	"FOR",
+	"DES",
+	"INT",
+	"SAG",
+	"COS",
+	"CAR",
+	"SESSO",
+	"LIVELLO",
+	"ETA",
+	"PESO",
+	"ALTEZZA",
+	"PUNTI-MAGIA",
+	"PUNTI-FERITA",
+	"PUNTI-MOVIMENTO",
+	"ORO",
+	"EXP",
+	"CA",
+	"TIRO-PER-COLPIRE",
+	"DANNO",
+	"TIRO-SALVEZZA-PARALISI",
+	"TIRO-SALVEZZA-BACCHETTE",
+	"TIRO-SALVEZZA-PIETRIFICAZIONE",
+	"TIRO-SALVEZZA-SOFFIO",
+	"TIRO-SALVEZZA-INCANTESIMI",
+	"TIRO-SALVEZZA-TUTTI",
+	"RESISTENZA",
+	"SUSCETTIBILITA",
+	"IMMUNITA",
+	"EFFETTO-INCANTESIMO",
+	"INCANTESIMO-ARMA",
+	"INCANTESIMO-CIBO",
+	"PUGNALATA-ALLE-SPALLE",
+	"CALCIO",
+	"FURTIVITA",
+	"NASCONDERSI",
+	"SPALLATA",
+	"SCASSINARE",
+	"RUBARE",
+	"TRACCIA",
+	"TIRO-PER-COLPIRE+DANNO",
+	"FALLIMENTO-MAGIA",
+	"ATTACCHI",
+	"ACCELERAZIONE",
+	"RALLENTAMENTO",
+	"EFFETTO-INCANTESIMO-2",
+	"TROVA-TRAPPOLA",
+	"CAVALCARE",
+	"FLAGELLO-RAZZA",
+	"FLAGELLO-ALLINEAMENTO",
+	"RIGENERA-PUNTI-MAGIA",
+	"RIGENERA-PUNTI-FERITA",
+	"RIGENERA-PUNTI-MOVIMENTO",
+	"MOD-SETE",
+	"MOD-FAME",
+	"MOD-UBRIACHEZZA",
+	"T-FOR",
+	"T-INT",
+	"T-DES",
+	"T-SAG",
+	"T-COS",
+	"T-CAR",
+	"T-PUNTI-FERITA",
+	"T-PUNTI-MOVIMENTO",
+	"T-PUNTI-MAGIA",
+	"POTENZA-MAGICA",
+	"TIRO-PER-COLPIRE+POTENZA-MAGICA",
+	"IGNORATO",
+	"RESISTENZA",
+	"\n"
+};
+/* Nomi spell/skill: indice 0-based = numero spell - 1 (i commenti N accanto alle voci sono il numero 1-based) */
+extern const char* spells[];
+extern const char* spells_ita[];
+const char* spells[] = {
+	"armor", /* 1 */
+	"teleport",
+	"bless",
+	"blindness",
+	"burning hands",
+	"call lightning",
+	"charm person",
+	"chill touch",
+	"clone",
+	"colour spray",
+	"control weather", /* 11 */
+	"create food",
+	"create water",
+	"cure blind",
+	"cure critic",
+	"cure light",
+	"curse",
+	"detect evil",
+	"detect invisibility",
+	"detect magic",
+	"detect poison", /* 21 */
+	"dispel evil",
+	"earthquake",
+	"enchant weapon",
+	"energy drain",
+	"fireball",
+	"harm",
+	"heal",
+	"invisibility",
+	"lightning bolt",
+	"locate object", /* 31 */
+	"magic missile",
+	"poison",
+	"protection from evil",
+	"remove curse",
+	"sanctuary",
+	"shocking grasp",
+	"sleep",
+	"strength",
+	"summon",
+	"ventriloquate", /* 41 */
+	"word of recall",
+	"remove poison",
+	"sense life", /* 44 */
+	/* RESERVED SKILLS */
+	"sneak", /* 45 */
+	"hide",
+	"steal",
+	"backstab",
+	"pick",
+	"kick", /* 50 */
+	"bash",
+	"rescue",
+	/* NON-CASTABLE SPELLS (Scrolls/potions/wands/staffs) */
+	"identify", /* 53 */
+	"infravision",
+	"cause light",
+	"cause critical",
+	"flamestrike",
+	"dispel good",
+	"weakness",
+	"dispel magic",
+	"knock",
+	"know alignment",
+	"animate dead",
+	"paralyze",
+	"remove paralysis",
+	"fear",
+	"acid blast", /* 67 */
+	"water breath",
+	"fly",
+	"cone of cold", /* 70 */
+	"meteor swarm",
+	"ice storm",
+	"shield",
+	"monsum one",
+	"monsum two",
+	"monsum three",
+	"monsum four",
+	"monsum five",
+	"monsum six",
+	"monsum seven", /* 80 */
+	"fireshield",
+	"charm monster",
+	"cure serious",
+	"cause serious",
+	"refresh",
+	"second wind",
+	"turn",
+	"succor",
+	"create light",
+	"continual light", /* 90 */
+	"calm",
+	"stone skin",
+	"conjure elemental",
+	"true sight",
+	"minor creation",
+	"faerie fire",
+	"faerie fog",
+	"cacaodemon",
+	"polymorph self",
+	"mana", /* 100 */
+	"astral walk",
+	"resurrection",
+	"heroes feast", /* 103 */
+	"group fly",
+	"breath",
+	"web",
+	"minor track",
+	"major track",
+	"golem",
+	"find familiar", /* 110 */
+	"changestaff",
+	"holy word",
+	"unholy word",
+	"power word kill",
+	"power word blind",
+	"chain lightning",
+	"scare",
+	"aid",
+	"command",
+	"change form", /* 120 */
+	"feeblemind",
+	"shillelagh",
+	"goodberry",
+	"elemental blade",
+	"animal growth",
+	"insect growth",
+	"creeping death",
+	"commune",
+	"animal summon one",
+	"animal summon two", /* 130 */
+	"animal summon three",
+	"fire servant",
+	"earth servant",
+	"water servant",
+	"wind servant",
+	"reincarnate",
+	"charm vegetable",
+	"vegetable growth",
+	"tree",
+	"animate rock", /* 140 */
+	"tree travel",
+	"travelling",
+	"animal friendship",
+	"invis to animals",
+	"slow poison",
+	"entangle",
+	"snare",
+	"gust of wind",
+	"barkskin",
+	"sunray", /* 150 */
+	"warp weapon",
+	"heat stuff",
+	"find traps",
+	"firestorm",
+	"haste",
+	"slowness",
+	"dust devil",
+	"know monster",
+	"transport via plant",
+	"speak with plants", /* 160 */
+	"silence",
+	"sending",
+	"teleport without error",
+	"portal",
+	"dragon ride",
+	"mount",
+	"", /* SPELL_NO_MESSAGE*/
+	"minor heal",
+	"mantra", /*SKILL_MANTRA*/
+	"first aid", /* 170 */
+	"sign language",
+	"riding",
+	"switch opponents",
+	"dodge",
+	"remove trap",
+	"retreat",
+	"quivering palm",
+	"safe fall",
+	"feign death",
+	"hunt", /* 180 */
+	"find trap",
+	"spring leap",
+	"disarm",
+	"read magic",
+	"evaluate",
+	"spy",
+	"doorbash",
+	"swim",
+	"necromancy",
+	"vegetable lore", /* 190 */
+	"demonology",
+	"animal lore",
+	"reptile lore",
+	"people lore",
+	"giant lore",
+	"other lore", /* 196 */
+	"disguise",
+	"climb",
+	"finger",
+	"geyser", /* 200 SALVO descr */
+	"mirror images",
+	"tspy",
+	"eavesdrop",
+	"Parry",
+	"miner", // ACIDUS 2003
+	"green slime", /* SALVO descr */
+	"berserk",
+	"tan",
+	"avoid back attack",
+	"find food", /* 210 */
+	"find water", /* 211 */
+	"pray", /* spell Prayer, 212 */
+	"memorizing",
+	"bellow",
+	"darkness",
+	"minor invulnerability",
+	"major invulnerability",
+	"protection from drain",
+	"protection from breath",
+	"anti magic shell", /* anti magic shell */
+	"doorway",
+	"psi portal",
+	"psi summon",
+	"psi invisibility",
+	"canibalize",
+	"flame shroud",
+	"aura sight",
+	"great sight",
+	"psionic blast",
+	"hypnosis",
+	"meditate",
+	"scry",
+	"adrenalize",
+	"brew",
+	"ration",
+	"warcry",
+	"blessing",
+	"lay on hands",
+	"heroic rescue",
+	"dual wield",
+	"psi shield",
+	"protection from evil group",
+	"prismatic spray",
+	"incendiary cloud",
+	"disintegrate",
+	"language common",
+	"language elvish",
+	"language halfling",
+	"language dwarvish",
+	"language orcish",
+	"language giantish",
+	"language ogre",
+	"language gnomish",
+	"esp",
+	"comprehend languages",
+	"protection from fire",
+	"protection from cold",
+	"protection from energy",
+	"protection from electricity",
+	"enchant armor",
+	"messenger",
+	"protection fire breath",
+	"protection frost breath",
+	"protection electric breath",
+	"protection acid breath",
+	"protection gas breath",
+	"wizardeye",
+	"mind burn",
+	"clairvoyance",
+	"psionic danger sense",
+	"psionic disintegrate",
+	"telekinesis",
+	"levitation",
+	"cell adjustment",
+	"chameleon",
+	"psionic strength",
+	"mind over body",
+	"probability travel",
+	"psionic teleport",
+	"domination",
+	"mind wipe",
+	"psychic crush",
+	"tower of iron will",
+	"mindblank",
+	"psychic impersonation",
+	"ultra blast",
+	"intensify",
+	"spot",
+	"immolation",
+	"quest",
+	"daimoku",
+	"forge",
+	"determine",
+	"equilibrium",
+	"!innate fly!", /* 295 INNATE_RACE_FLY */
+	"!innate waterbreath!", /* 296 INNATE_RACE_WATERBREATH */
+	"!innate infravision!", /* 297 INNATE_RACE_INFRAVISION */
+	"!innate detect evil!", /* 298 INNATE_CLASS_DETECT_EVIL */
+	"!innate prot evil!", /* 299 INNATE_CLASS_PROT_EVIL */
+	"minor harm", /* 300 SPELL_MINOR_HARM */
+	"manashield", /* 301 SPELL_MANASHIELD */
+	"mind over matter", /* 302 SPELL_MIND_OVER_MATTER */
+	"!ricordo hp!", /* 303 SPELL_RICORDO_HP (solo oggetti) */
+	"!destino hp!", /* 304 SPELL_DESTINO_HP (solo oggetti) */
+	"hilt smash", /* 305 SKILL_HILT_SMASH */
+	"fury howl", /* 306 SKILL_FURY_HOWL */
+	"pressure point", /* 307 SKILL_PRESSURE_POINT */
+	"cheap shot", /* 308 SKILL_CHEAP_SHOT */
+	"holy rebuke", /* 309 SPELL_HOLY_REBUKE */
+	"tactical strike", /* 310 SKILL_TACTICAL_STRIKE */
+	"spellshatter", /* 311 SPELL_SPELLSHATTER */
+	"divine rebuke", /* 312 SPELL_DIVINE_REBUKE */
+	"thornbind", /* 313 SPELL_THORNBIND */
+	"mind spike", /* 314 SKILL_MIND_SPIKE */
+	"protection from fire group", /* 315 SPELL_PROT_FIRE_GROUP */
+	"protection from cold group", /* 316 SPELL_PROT_COLD_GROUP */
+	"protection from energy group", /* 317 SPELL_PROT_ENERGY_GROUP */
+	"protection from electricity group", /* 318 SPELL_PROT_ELEC_GROUP */
+	"\n"
+};
+const char* spells_ita[] = {
+	"armatura magica",
+	"teletrasporto",
+	"benedizione",
+	"cecita",
+	"mani brucianti",
+	"invocare il fulmine",
+	"charme su persone",
+	"tocco gelido",
+	"clone",
+	"spruzzo colorato",
+	"controllare tempo atmosferico",
+	"creare cibo",
+	"creare acqua",
+	"rimuovi cecita",
+	"cura ferite critiche",
+	"cura ferite leggere",
+	"scagliare maledizione",
+	"individuazione del male",
+	"vedere invisibilita",
+	"individuazione del magico",
+	"individuazione del veleno",
+	"dissolvi il male",
+	"terremoto",
+	"arma magica",
+	"risucchio di energia",
+	"palla di fuoco",
+	"ferire",
+	"guarigione",
+	"invisibilita",
+	"fulmine",
+	"localizza oggetto",
+	"dardo incantato",
+	"veleno",
+	"protezione dal male",
+	"rimuovi maledizione",
+	"santuario",
+	"stretta folgorante",
+	"sonno",
+	"forza del toro",
+	"evocazione",
+	"ventriloquio",
+	"parola del ritorno",
+	"neutralizza veleno",
+	"percezione della vita",
+	"furtivita",
+	"nascondersi",
+	"rubare",
+	"attacco furtivo",
+	"scassinare serrature",
+	"calcio",
+	"spinta",
+	"soccorrere",
+	"identificare",
+	"infravisione",
+	"infliggi ferite leggere",
+	"infliggi ferite critiche",
+	"colpo infuocato",
+	"dissolvi il bene",
+	"debolezza",
+	"dissolvi magie",
+	"apertura",
+	"rilevare allineamento",
+	"animare morti",
+	"paralisi",
+	"rimuovi paralisi",
+	"paura",
+	"getto acido",
+	"respirare sottacqua",
+	"volare",
+	"cono di freddo",
+	"sciame di meteore",
+	"tempesta di ghiaccio",
+	"scudo",
+	"evoca mostro I",
+	"evoca mostro II",
+	"evoca mostro III",
+	"evoca mostro IV",
+	"evoca mostro V",
+	"evoca mostro VI",
+	"evoca mostro VII",
+	"scudo di fuoco",
+	"charme sui mostri",
+	"cura ferite gravi",
+	"infliggi ferite gravi",
+	"ristoro",
+	"secondo fiato",
+	"scacciare non morti",
+	"rifugio",
+	"luce",
+	"fiamma perenne",
+	"calmare emozioni",
+	"pelle di pietra",
+	"evoca elementale",
+	"visione del vero",
+	"creazione minore",
+	"luminescenza",
+	"nebbia fatata",
+	"evocare demone",
+	"autometamorfosi",
+	"mana",
+	"proiezione astrale",
+	"resurrezione",
+	"banchetto degli eroi",
+	"volo di gruppo",
+	"soffio",
+	"ragnatela",
+	"seguire tracce minore",
+	"seguire tracce maggiore",
+	"golem",
+	"trova famiglio",
+	"trasforma bastone",
+	"parola sacra",
+	"blasfemia",
+	"parola del potere uccidere",
+	"parola del potere accecare",
+	"catena di fulmini",
+	"spaventare",
+	"aiuto",
+	"comando",
+	"cambiare forma",
+	"demenza",
+	"randello incantato",
+	"bacche benefiche",
+	"lama elementale",
+	"crescita animale",
+	"crescita degli insetti",
+	"sciame mortale",
+	"comunione",
+	"richiamare animali I",
+	"richiamare animali II",
+	"richiamare animali III",
+	"servo di fuoco",
+	"servo di terra",
+	"servo acquatico",
+	"servo del vento",
+	"reincarnazione",
+	"charme su vegetale",
+	"crescita vegetale",
+	"forma arborea",
+	"animare rocce",
+	"traslazione arborea",
+	"passo veloce",
+	"amicizia con gli animali",
+	"nascondersi agli animali",
+	"ritarda veleno",
+	"intralciare",
+	"calappio",
+	"folata di vento",
+	"pelle di corteccia",
+	"bagliore solare",
+	"deformare arma",
+	"riscaldare il metallo",
+	"scopri trappole",
+	"tempesta di fuoco",
+	"velocita",
+	"lentezza",
+	"demoni di sabbia",
+	"conosci mostro",
+	"trasporto vegetale",
+	"parlare con le piante",
+	"silenzio",
+	"inviare",
+	"teletrasporto senza errore",
+	"portale",
+	"cavalca draghi",
+	"cavalcatura",
+	"",
+	"guarigione minore",
+	"mantra",
+	"primo soccorso",
+	"linguaggio dei segni",
+	"cavalcare",
+	"cambiare avversario",
+	"schivare",
+	"disinnescare trappole",
+	"ritirata",
+	"palmo tremante",
+	"caduta morbida",
+	"finta morte",
+	"braccare",
+	"trovare trappole",
+	"balzo improvviso",
+	"disarmare",
+	"lettura del magico",
+	"valutare",
+	"spiare",
+	"sfondare porte",
+	"nuotare",
+	"necromanzia",
+	"conoscenza dei vegetali",
+	"demonologia",
+	"conoscenza degli animali",
+	"conoscenza dei rettili",
+	"conoscenza dei popoli",
+	"conoscenza dei giganti",
+	"altre conoscenze",
+	"camuffare",
+	"scalare",
+	"colpo agli occhi",
+	"getto bollente",
+	"immagine speculare",
+	"sentire rumori",
+	"origliare",
+	"parata",
+	"minare",
+	"melma verde",
+	"furia berserker",
+	"conciare pelli",
+	"schivare prodigioso",
+	"trova cibo",
+	"trova acqua",
+	"pregare",
+	"memorizzare",
+	"urlo",
+	"oscurita",
+	"globo minore di invulnerabilita",
+	"globo maggiore di invulnerabilita",
+	"protezione dalla necrosi",
+	"protezione dal soffio",
+	"campo anti-magia",
+	"porta dimensionale",
+	"portale psionico",
+	"evocazione psionica",
+	"invisibilita psionica",
+	"cannibalizzare",
+	"manto di fiamme",
+	"visione delle aure",
+	"visione potenziata",
+	"deflagrazione psionica",
+	"ipnosi",
+	"meditare",
+	"scrutare",
+	"adrenalina",
+	"preparare pozioni",
+	"ricavare razioni",
+	"grido di guerra",
+	"benedire",
+	"imposizione delle mani",
+	"salvataggio eroico",
+	"combattere con due armi",
+	"scudo psionico",
+	"protezione dal male di gruppo",
+	"spruzzo prismatico",
+	"nube incendiaria",
+	"raggio disintegrante",
+	"lingua comune",
+	"lingua elfica",
+	"lingua halfling",
+	"lingua nanica",
+	"lingua orchesca",
+	"lingua dei giganti",
+	"lingua degli ogre",
+	"lingua gnomesca",
+	"percezione extrasensoriale",
+	"comprensione dei linguaggi",
+	"protezione dal fuoco",
+	"protezione dal freddo",
+	"protezione dalla forza",
+	"protezione dai fulmini",
+	"incanta armatura",
+	"inviare messaggio",
+	"protezione dal soffio di fuoco",
+	"protezione dal soffio gelido",
+	"protezione dal soffio elettrico",
+	"protezione dal soffio acido",
+	"protezione dal soffio gassoso",
+	"occhio arcano",
+	"fiamme mentali",
+	"chiaroveggenza",
+	"sesto senso psionico",
+	"disintegrazione psionica",
+	"telecinesi",
+	"levitazione",
+	"alterazione cellulare",
+	"camaleonte",
+	"forza psionica",
+	"dominio del corpo",
+	"salto planare",
+	"teletrasporto psionico",
+	"dominare persone",
+	"cancellazione mentale",
+	"stritolamento psichico",
+	"volonta di ferro",
+	"vuoto mentale",
+	"impersonificazione psichica",
+	"deflagrazione suprema",
+	"intensificare",
+	"osservare",
+	"immolazione",
+	"missione",
+	"daimoku",
+	"forgiare",
+	"determinare",
+	"equilibrio",
+	"!innato volo!",
+	"!innato respira acqua!",
+	"!innato infravisione!",
+	"!innato rileva male!",
+	"!innato prot male!",
+	"ferita lacerante",
+	"scudo di mana",
+	"mente sulla materia",
+	"!ricordo hp!",
+	"!destino hp!",
+	"colpo di elsa",
+	"urlo selvaggio",
+	"punto di pressione",
+	"colpo sleale",
+	"rimprovero sacro",
+	"colpo tattico",
+	"spezza incantesimi",
+	"rimprovero divino",
+	"laccio di spine",
+	"spina mentale",
+	"protezione dal fuoco di gruppo",
+	"protezione dal freddo di gruppo",
+	"protezione dalla forza di gruppo",
+	"protezione dai fulmini di gruppo",
+	"\n"
+};
+namespace {
+/* Tabelle etichette (array terminati da "\n"). Il generatore accetta solo ASCII stampabile,
+ * quindi l'output e' sempre UTF-8 valido; qui si fa solo l'escape JSON di " e \. */
+void append_label_array(std::string& out, const char* const* table) {
+	out += '[';
+	for(std::size_t i = 0; std::string_view(table[i]) != "\n"; ++i) {
+		if(i != 0) {
+			out += ',';
+		}
+		out += '"';
+		for(const char ch : std::string_view(table[i])) {
+			if(ch == '"' || ch == '\\') {
+				out += '\\';
+			}
+			out += ch;
+		}
+		out += '"';
+	}
+	out += ']';
+}
+} // namespace
+
+std::string label_tables_json() {
+	std::string out = "{";
+	out += "\"item_types\":{\"kind\":\"index\",\"en\":";
+	append_label_array(out, item_types);
+	out += ",\"it\":";
+	append_label_array(out, item_types_ita);
+	out += "}";
+	out += ",\"wear_bits\":{\"kind\":\"bit\",\"en\":";
+	append_label_array(out, wear_bits);
+	out += ",\"it\":";
+	append_label_array(out, wear_bits_ita);
+	out += "}";
+	out += ",\"extra_bits\":{\"kind\":\"bit\",\"en\":";
+	append_label_array(out, extra_bits);
+	out += ",\"it\":";
+	append_label_array(out, extra_bits_ita);
+	out += "}";
+	out += ",\"extra_bits2\":{\"kind\":\"bit\",\"en\":";
+	append_label_array(out, extra_bits2);
+	out += ",\"it\":";
+	append_label_array(out, extra_bits2_ita);
+	out += "}";
+	out += ",\"affected_bits\":{\"kind\":\"bit\",\"en\":";
+	append_label_array(out, affected_bits);
+	out += ",\"it\":";
+	append_label_array(out, affected_bits_ita);
+	out += "}";
+	out += ",\"affected_bits2\":{\"kind\":\"bit\",\"en\":";
+	append_label_array(out, affected_bits2);
+	out += ",\"it\":";
+	append_label_array(out, affected_bits2_ita);
+	out += "}";
+	out += ",\"immunity_names\":{\"kind\":\"bit\",\"en\":";
+	append_label_array(out, immunity_names);
+	out += ",\"it\":";
+	append_label_array(out, immunity_names_ita);
+	out += "}";
+	out += ",\"apply_types\":{\"kind\":\"index\",\"en\":";
+	append_label_array(out, apply_types);
+	out += ",\"it\":";
+	append_label_array(out, apply_types_ita);
+	out += "}";
+	out += ",\"spells\":{\"kind\":\"index\",\"en\":";
+	append_label_array(out, spells);
+	out += ",\"it\":";
+	append_label_array(out, spells_ita);
+	out += "}";
+	out += "}";
+	return out;
+}
 }//namespace gates
 

@@ -72,6 +72,10 @@ void spell_prot_fire(byte level, struct char_data* ch, struct char_data* victim,
 void spell_prot_cold(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_prot_energy(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_prot_elec(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
+void spell_prot_fire_group(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
+void spell_prot_cold_group(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
+void spell_prot_energy_group(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
+void spell_prot_elec_group(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_prot_dragon_breath_fire(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_prot_dragon_breath_frost(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);
 void spell_prot_dragon_breath_elec(byte level, struct char_data* ch, struct char_data* victim, struct obj_data* obj);

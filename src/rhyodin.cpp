@@ -846,7 +846,9 @@ MOBSPECIAL_FUNC(trapper) {
 			mudlog(LOG_PLAYERS, "%s has suffocated to death.",
 				   GET_NAME(ch->specials.fighting));
 			die(ch->specials.fighting, 0, NULL);
-			ch->specials.fighting = 0x0;
+			if(ch->specials.fighting) {
+				stop_fighting(ch);
+			}
 			return(TRUE);
 		}
 	}

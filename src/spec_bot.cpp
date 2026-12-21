@@ -18,9 +18,11 @@
 #include "act.comm.hpp"
 #include "comm.hpp"
 #include "db.hpp"
+#include "fight.hpp"
 #include "handler.hpp"
 #include "interpreter.hpp"
 #include "regen.hpp"
+#include "magic.hpp"
 #include "spell_parser.hpp"
 #include "spells2.hpp"
 #include "utility.hpp"
@@ -121,7 +123,8 @@ bool try_recruit(char_data* ch, char_data* mob, const char* accept_msg) {
 		&& mob->master != nullptr
 		&& mob->in_room == mob->master->in_room
 		&& !check_nomagic(mob, 0, 0)
-		&& !check_soundproof(mob);
+		&& !check_soundproof(mob)
+		&& !npc_own_anti_magic(mob);
 }
 
 /** Alleato in stanza col maggior deficit HP (master / group / se'). */
@@ -225,7 +228,7 @@ bool try_smart_heal(char_data* mob) {
 
 	act("$n pronuncia le parole, '$c0015Woah! Adesso si' che va bene!$c0007'.",
 		FALSE, mob, 0, 0, TO_ROOM);
-	cast_heal(level, mob, "", SPELL_TYPE_SPELL, target, 0);
+	CastClericHeal(level, mob, target, ClericEnergyPower::Major);
 	GET_MANA(mob) -= 50;
 	alter_mana(mob, 0);
 	return true;

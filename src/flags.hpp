@@ -16,7 +16,7 @@
  namespace Alarmud {
  
  
- // Ok, questo è cevellotico, ma comodo per avere la certezza che i flag definiti qui vengono anche visualizzati al boot
+ // Ok, questo e' cevellotico, ma comodo per avere la certezza che i flag definiti qui vengono anche visualizzati al boot
  // Quando viene incluso la prima volta, tutte le macro sono non definite e quindi le definisce, ignorando logDefineStatus.
  // Alla seconda inclusione forzata da flag.cpp co#undef __FLAGS_HPP_ viene invece eseguira la parte con logDefineStatus
  // e ridefiniso logDefineStatus in modo da fargli loggare il valore:

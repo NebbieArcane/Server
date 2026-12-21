@@ -17,6 +17,23 @@ void FailSnare(struct char_data* victim, struct char_data* ch) ;
 void SwitchStuff(struct char_data* giver, struct char_data* taker) ;
 void RelateMobToCaster(struct char_data* ch, struct char_data* mob) ;
 
+/**
+ * Classificazione danno per scudi di assorbimento e regole monk/barb
+ * in PreProcDam (bypass / tetto resistenze solo sul fisico).
+ */
+enum class CombatDamageKind {
+	SpellOrBreath, /* spell, breath, magia generica */
+	Physical,      /* TYPE_HIT..RANGE, skill non magiche (kick/bash/…) */
+	Other
+};
+
+[[nodiscard]] CombatDamageKind ClassifyCombatDamage(int attack_type) noexcept;
+
+/** true = melee/skill fisica: vale bypass monk / tetto barb. */
+[[nodiscard]] inline bool IsPhysicalCombatDamage(int attack_type) noexcept {
+	return ClassifyCombatDamage(attack_type) == CombatDamageKind::Physical;
+}
+
 /** Absorption shields (SPELL_MANASHIELD / SPELL_MIND_OVER_MATTER). */
 [[nodiscard]] bool IsAbsorptionShieldSpell(int spell_type);
 int ComputeAbsorptionShieldPool(struct char_data* ch, int mana);

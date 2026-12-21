@@ -5,6 +5,7 @@
 /* Spec proc mob editoriali:
  * - Incastonatore: listino pietre + incastona
  * - EditAffectBroker: trasferisci affect tra edit / distruggi edit PERSONAL
+ * - AffectSlotRemover: cancella uno slot affect (no EDIT / HAS-GEMS / PERSONAL)
  *
  * Incastonatore: il PG tiene oggetto e pietre con se'; il mob lavora sul banco.
  * Comando: incastona <oggetto> <pietra> [pietra ...]
@@ -21,8 +22,9 @@
  * Persist transfer: TX unica A+B + broker_xfer_applied; XP/done via reconcile
  * (stesso path boot + login). Pending wizard: sweep tick + cleanup su extract.
  *
- * Delta combat: differenza sui canali effective (non slot-per-slot).
- * Es. proto HIT-N-DAM+2, edit HR+2 DAM+4 → trasferibile solo DAM+2.
+ * Delta combat: canali effective vs proto (ComputeObjCombatChannelDeltas, come
+ * stat/listino). Residui anche dopo merge portale HR→HITNDAM (solo +DAM).
+ * Es. proto HITROLL+2, pezzo HITNDAM+2 → trasferibile DAMROLL+2.
  * Tetti pezzo destinazione (edit e broker separati, sommati una sola volta ciascuno):
  * - HR effective (HITROLL+HITNDAM+HITNSP): edit <= +2, broker <= +2
  * - DAM effective (DAMROLL+HITNDAM):       edit <= +2, broker <= +2
@@ -42,10 +44,17 @@
  * conferma (create-baseline + transfer). Annulla/timeout/fail → nessun DB, pezzo
  * invariato.
  *
- * Fee transfer/distruggi = 25% del listino (scale × class_mult × artifact),
+ * Fee transfer/distruggi = broker_fee_percent del listino (num/den in
+ * edit_listino_rules, default 25/1 = 25%; scale × class_mult × artifact),
  * poi /HowManyClasses su GET_EXP (come editpool / Esattore): biclasse paga meta'.
+ *
+ * AffectSlotRemover: ask <mob> cancella - give un oggetto (no EDIT/HAS-GEMS/
+ * PERSONAL), elenco slot affect, scelta, conferma si/nod. Costo: 1 runa
+ * (base rinomina) + 300000 coins. Give rifiutato = fine procedura.
+ * Give = gesto. Nessun aggancio myst.spe ancora.
  */
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <algorithm>
@@ -72,8 +81,10 @@
 #include "logging.hpp"
 #include "constants.hpp"
 #include "utils.hpp"
+#include "edit_pool.hpp"
 
 #include "mob.editor.hpp"
+#include "service_balance.hpp"
 #include "act.obj_wear.hpp"
 #include "act.other.hpp"
 #include "clan_symbol.hpp"
@@ -85,6 +96,7 @@
 #include "magic.hpp"
 #include "multiclass.hpp"
 #include "obj_value.hpp"
+#include "edit_listino.hpp"
 #include "object_instance.hpp"
 #include "procarea.hpp"
 #include "spells.hpp"
@@ -350,7 +362,7 @@ constexpr int kRenameRuneCost = 1;
 constexpr std::size_t kRenameMaxKeywords = 80;
 constexpr std::size_t kRenameMaxShort = 120;
 constexpr std::size_t kRenameMaxDesc = 240;
-constexpr const char* kRenameGroundSuffix = " e' qui per terra.";
+/* Suffisso description: kObjEditGroundSuffix (object_instance.hpp), helper unico. */
 /* Colori rinomina: il PG li scrive nel say ($cMBFG); qui solo prezzi e limiti. */
 constexpr long kRenameColorBaseCoins = 100000L;
 /* Ogni colore distinto costa di piu': 1o=base, 2o=base+10%, 3o=base+20%, ...
@@ -577,91 +589,6 @@ constexpr std::size_t kBlasphemyMaxDistance = 3;
 	return rename_blasphemy_hit(words, allowed);
 }
 
-/** Parole della description in minuscolo (lettere e apostrofi, es. "li'"). */
-[[nodiscard]] std::vector<std::string> rename_desc_words(std::string_view plain) {
-	std::vector<std::string> words;
-	std::string cur;
-	for(const char c : plain) {
-		const unsigned char uc = static_cast<unsigned char>(c);
-		if(std::isalpha(uc) || c == '\'') {
-			cur.push_back(static_cast<char>(std::tolower(uc)));
-		}
-		else if(!cur.empty()) {
-			words.push_back(cur);
-			cur.clear();
-		}
-	}
-	if(!cur.empty()) {
-		words.push_back(cur);
-	}
-	return words;
-}
-
-/**
- * true se la frase dice gia' dove sta l'oggetto (qui, per terra, giace,
- * smarrito...): parole intere, maiuscole/minuscole indifferenti.
- */
-[[nodiscard]] bool rename_desc_states_place(std::string_view plain) {
-	static constexpr std::string_view kSingle[] = {
-		"qui", "qua", "li'", "la'", "giace", "giacciono", "riposa", "riposano",
-	};
-	static constexpr std::string_view kPrefix[] = {
-		"abbandonat", "smarrit", "dimenticat",
-	};
-	static constexpr std::string_view kPairs[][2] = {
-		{"per", "terra"}, {"a", "terra"}, {"sul", "pavimento"},
-		{"sul", "terreno"}, {"al", "suolo"},
-	};
-	const auto words = rename_desc_words(plain);
-	for(std::size_t i = 0; i < words.size(); ++i) {
-		const std::string_view w = words[i];
-		for(const auto cue : kSingle) {
-			if(w == cue) {
-				return true;
-			}
-		}
-		for(const auto pre : kPrefix) {
-			if(w.size() > pre.size() && w.compare(0, pre.size(), pre) == 0) {
-				return true;
-			}
-		}
-		if(i + 1 < words.size()) {
-			for(const auto& pair : kPairs) {
-				if(w == pair[0] && words[i + 1] == pair[1]) {
-					return true;
-				}
-			}
-		}
-	}
-	return false;
-}
-
-/** Maiuscola sulla prima lettera visibile (salta i codici $c / $$c). */
-void capitalize_first_visible(std::string& text) {
-	std::size_t i = 0;
-	while(i < text.size()) {
-		if(text[i] == '$') {
-			std::size_t j = i + 1;
-			if(j < text.size() && text[j] == '$') {
-				++j;
-			}
-			if(j < text.size() && (text[j] == 'c' || text[j] == 'C') && j + 5 <= text.size()) {
-				i = j + 5;
-				continue;
-			}
-		}
-		const unsigned char uc = static_cast<unsigned char>(text[i]);
-		if(std::isalpha(uc)) {
-			text[i] = static_cast<char>(std::toupper(uc));
-			return;
-		}
-		if(!std::isspace(uc)) {
-			return;
-		}
-		++i;
-	}
-}
-
 /** Testo detto nel say con i colori gia' dentro (short/description). */
 struct SaidColorText {
 	std::string colored;   /* testo normalizzato con i codici $c */
@@ -810,28 +737,6 @@ struct SaidColorText {
 	return true;
 }
 
-/**
- * Description finale: maiuscola iniziale, poi
- * - finisce gia' con . ! ? -> com'e';
- * - dice gia' dove sta (qui, per terra, smarrito...) -> aggiungo solo ".";
- * - altrimenti -> aggiungo " e' qui per terra.".
- */
-[[nodiscard]] std::string said_desc_final(const std::string& body, std::string_view plain) {
-	std::string out = body;
-	capitalize_first_visible(out);
-	std::string_view p = plain;
-	while(!p.empty() && std::isspace(static_cast<unsigned char>(p.back()))) {
-		p.remove_suffix(1);
-	}
-	if(!p.empty() && (p.back() == '.' || p.back() == '!' || p.back() == '?')) {
-		return out;
-	}
-	if(rename_desc_states_place(p)) {
-		return out + ".";
-	}
-	return out + kRenameGroundSuffix;
-}
-
 /** Limiti description colorata dal say: una parola, un colore, niente blink. */
 [[nodiscard]] bool said_desc_ok(const SaidColorText& said, std::string& err) {
 	if(said.blink) {
@@ -846,7 +751,7 @@ struct SaidColorText {
 		err = "Nella description puoi usare un solo colore.";
 		return false;
 	}
-	const std::string fin = said_desc_final(said.colored, said.plain);
+	const std::string fin = object_edit_finalize_description(said.colored, said.plain);
 	if(fin.size() > kObjInstMaxDesc) {
 		std::ostringstream os;
 		os << "Con i colori la description e' troppo lunga (" << fin.size() << " / max "
@@ -1678,7 +1583,7 @@ void rename_mounted_item(obj_data* obj, int aff, int val_orig, const ColorPalett
 	}
 
 	set_obj_cstr(obj->short_description, short_desc);
-	set_obj_cstr(obj->description, short_desc + " e' qui per terra.");
+	set_obj_cstr(obj->description, object_edit_finalize_description(short_desc));
 }
 
 void consolidate_weapon_hnd(struct obj_data* obj) {
@@ -2473,7 +2378,6 @@ MOBSPECIAL_FUNC(Incastonatore) {
 namespace {
 
 constexpr long kEditBrokerPrinceFloor = PRINCEEXP;
-constexpr int kEditBrokerPercentKeep = 25; /* fee = 25% listino; su GET_EXP poi /classi */
 
 struct AffectPick {
 	int location{APPLY_NONE};
@@ -2733,30 +2637,158 @@ struct CombatEffective {
 	return d;
 }
 
-/** Quanto si puo' trasferire da quella location, limitato al delta effective. */
+/**
+ * Quanto si puo' trasferire da quella location (stesso cervello di stat/listino:
+ * canali vs proto, residui anche dopo merge HR→HITNDAM).
+ */
 [[nodiscard]] int combat_transferable_amount(const struct obj_data* obj,
 											 const struct obj_data* proto, int loc) {
 	if(!obj || !proto || !is_combat_channel_location(loc)) {
 		return 0;
 	}
-	const CombatEffective d = combat_effective_delta(obj, proto);
-	const long raw_loc = std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, loc)));
+	const CombatChannelDeltas c = ComputeObjCombatChannelDeltas(obj, proto, false);
 	if(loc == APPLY_HITNDAM) {
-		return static_cast<int>(std::min({d.hr, d.dam, raw_loc}));
+		return static_cast<int>(std::max(0L, c.hitndam));
 	}
 	if(loc == APPLY_HITNSP) {
-		return static_cast<int>(std::min({d.hr, d.sp, raw_loc}));
+		return static_cast<int>(std::max(0L, c.hitnsp));
 	}
 	if(loc == APPLY_HITROLL) {
-		return static_cast<int>(std::min(d.hr, raw_loc));
+		return static_cast<int>(std::max(0L, c.hitroll));
 	}
 	if(loc == APPLY_DAMROLL) {
-		return static_cast<int>(std::min(d.dam, raw_loc));
+		return static_cast<int>(std::max(0L, c.damroll));
 	}
 	if(loc == APPLY_SPELLPOWER) {
-		return static_cast<int>(std::min(d.sp, raw_loc));
+		return static_cast<int>(std::max(0L, c.spellpower));
 	}
 	return 0;
+}
+
+[[nodiscard]] int find_free_affect_slot(const struct obj_data* obj);
+
+/**
+ * Riscrive totali combat effettivi preservando gli altri affect.
+ * Accorpa in HITNDAM/HITNSP solo se i canali positivi coincidono.
+ */
+[[nodiscard]] bool rewrite_broker_combat_totals(struct obj_data* obj, int hitroll,
+												int damroll, int spellpower) {
+	if(!obj) {
+		return false;
+	}
+	hitroll = std::max(0, hitroll);
+	damroll = std::max(0, damroll);
+	spellpower = std::max(0, spellpower);
+
+	struct SavedAffect {
+		int location;
+		int modifier;
+	};
+	SavedAffect saved[MAX_OBJ_AFFECT];
+	int saved_count = 0;
+
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		const int loc = obj->affected[i].location;
+		const int mod = obj->affected[i].modifier;
+		obj->affected[i].location = APPLY_NONE;
+		obj->affected[i].modifier = 0;
+		switch(loc) {
+		case APPLY_HITROLL:
+		case APPLY_DAMROLL:
+		case APPLY_HITNDAM:
+		case APPLY_SPELLPOWER:
+		case APPLY_HITNSP:
+		case APPLY_NONE:
+		case APPLY_SKIP:
+			break;
+		default:
+			if(mod != 0 && saved_count < MAX_OBJ_AFFECT) {
+				saved[saved_count].location = loc;
+				saved[saved_count].modifier = mod;
+				++saved_count;
+			}
+			break;
+		}
+	}
+
+	auto place = [&](int location, int modifier) -> bool {
+		if(modifier == 0) {
+			return true;
+		}
+		const int slot = find_free_affect_slot(obj);
+		if(slot < 0) {
+			return false;
+		}
+		obj->affected[slot].location = static_cast<short>(location);
+		obj->affected[slot].modifier = modifier;
+		return true;
+	};
+
+	int hr = hitroll;
+	int dr = damroll;
+	int sp = spellpower;
+	if(hr > 0 && hr == dr) {
+		if(!place(APPLY_HITNDAM, hr)) {
+			return false;
+		}
+		hr = 0;
+		dr = 0;
+	}
+	if(hr > 0 && hr == sp && dr == 0) {
+		if(!place(APPLY_HITNSP, hr)) {
+			return false;
+		}
+		hr = 0;
+		sp = 0;
+	}
+	if(!place(APPLY_HITROLL, hr) || !place(APPLY_DAMROLL, dr) ||
+	   !place(APPLY_SPELLPOWER, sp)) {
+		return false;
+	}
+	for(int i = 0; i < saved_count; ++i) {
+		if(!place(saved[i].location, saved[i].modifier)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/** +/- su un canale combat (o compound); riscrive gli slot. */
+[[nodiscard]] bool apply_broker_combat_channel_delta(struct obj_data* obj, int loc,
+													 int signed_delta) {
+	if(!obj || signed_delta == 0 || !is_combat_channel_location(loc)) {
+		return signed_delta == 0;
+	}
+	const CombatEffective cur = combat_effective_sums(obj);
+	long hr = cur.hr;
+	long dam = cur.dam;
+	long sp = cur.sp;
+	switch(loc) {
+	case APPLY_HITROLL:
+		hr += signed_delta;
+		break;
+	case APPLY_DAMROLL:
+		dam += signed_delta;
+		break;
+	case APPLY_SPELLPOWER:
+		sp += signed_delta;
+		break;
+	case APPLY_HITNDAM:
+		hr += signed_delta;
+		dam += signed_delta;
+		break;
+	case APPLY_HITNSP:
+		hr += signed_delta;
+		sp += signed_delta;
+		break;
+	default:
+		return false;
+	}
+	if(hr < 0 || dam < 0 || sp < 0) {
+		return false;
+	}
+	return rewrite_broker_combat_totals(obj, static_cast<int>(hr), static_cast<int>(dam),
+										static_cast<int>(sp));
 }
 
 [[nodiscard]] int broker_delta_clamped(unsigned long long iid, int loc, int total_delta) {
@@ -3084,6 +3116,11 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 				"Questo effetto (arma / slayer / eat-spell) non si puo' trasferire qui: "
 				"rivolgiti a un membro dello staff.");
 		}
+		if(edit_pool_resist_blocked_on_eq(matched_loc)) {
+			return finish_fail(
+				"Le resistenze non si trasferiscono piu' tra oggetti: ora si editano "
+				"sul personaggio (editpool).");
+		}
 		if(!is_broker_transferable_location(matched_loc)) {
 			return finish_fail(
 				"Questo effetto non e' nella tabella del listino edit: non posso "
@@ -3357,21 +3394,94 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 	return true;
 }
 
+[[nodiscard]] std::pair<int, int> broker_fee_frac() noexcept {
+	auto frac = edit_listino_broker_fee_frac();
+	if(frac.second <= 0) {
+		return {25, 1};
+	}
+	return frac;
+}
+
+/** Testo percentuale per i messaggi al PG (es. "25%", "12,5%"). */
+[[nodiscard]] std::string broker_fee_percent_text() {
+	const auto frac = broker_fee_frac();
+	const int num = frac.first;
+	const int den = frac.second;
+	std::ostringstream os;
+	if(num % den == 0) {
+		os << (num / den) << '%';
+		return os.str();
+	}
+	const long long hundredths =
+		(static_cast<long long>(num) * 100 + den / 2) / den;
+	const long long ip = hundredths / 100;
+	long long frac_part = hundredths % 100;
+	if(frac_part < 0) {
+		frac_part = -frac_part;
+	}
+	os << ip << ',';
+	if(frac_part % 10 == 0) {
+		os << (frac_part / 10);
+	} else {
+		if(frac_part < 10) {
+			os << '0';
+		}
+		os << frac_part;
+	}
+	os << '%';
+	return os.str();
+}
+
+/*
+ * Fee = listino × broker_fee_percent (num/den, default 25/1) / 100,
+ * calcolato in long long con clamp (niente (x*25)/100 su long:
+ * -Werror=strict-overflow). Poi su GET_EXP si addebita/rimborsa
+ * fee/HowManyClasses (mono=/1, bi=/2, tri=/3), come editpool e Esattore.
+ * Esempio default, biclasse, listino 450M → fee 112.5M → payment 56.25M.
+ */
 [[nodiscard]] long percent_of_listino(long listino_cost) {
 	if(listino_cost <= 0) {
 		return 0;
 	}
-	/* 25% listino: evita (x*25)/100 che con -Werror=strict-overflow fallisce. */
-	static_assert(kEditBrokerPercentKeep == 25, "percent_of_listino assume 25%");
-	return listino_cost / 4;
+	const auto frac = broker_fee_frac();
+	const long long num = frac.first;
+	const long long den = frac.second > 0 ? frac.second : 1;
+	if(num <= 0) {
+		return 0;
+	}
+	const long long cost = listino_cost;
+	const long long lo_max = std::numeric_limits<long>::max();
+	const long long ll_max = std::numeric_limits<long long>::max();
+	if(den > ll_max / 100) {
+		return 0;
+	}
+	const long long denom = den * 100;
+	/* (cost * num) / denom senza overflow intermedio: cost/denom * num + resto. */
+	const long long q = cost / denom;
+	const long long r = cost % denom;
+	long long fee = 0;
+	if(q > 0) {
+		if(num > ll_max / q) {
+			return static_cast<long>(lo_max);
+		}
+		fee = q * num;
+	}
+	if(r > 0) {
+		if(num > ll_max / r) {
+			return static_cast<long>(lo_max);
+		}
+		const long long add = (r * num) / denom;
+		if(fee > ll_max - add) {
+			return static_cast<long>(lo_max);
+		}
+		fee += add;
+	}
+	if(fee > lo_max) {
+		fee = lo_max;
+	}
+	return static_cast<long>(fee);
 }
 
-/*
- * Listino = scale × class_mult × +50% artifact (EditAffectDeltaListinoCost).
- * Fee = 25% del listino; su GET_EXP si addebita/rimborsa fee/HowManyClasses
- * (mono=/1, bi=/2, tri=/3), come editpool e Esattore. Esempio biclasse
- * listino 450M → fee 112.5M → payment 56.25M sull'unico pool exp.
- */
 [[nodiscard]] long toon_xp_share(struct char_data* ch, long fee) {
 	if(fee <= 0 || ch == nullptr) {
 		return 0;
@@ -3695,45 +3805,22 @@ struct BrokerTransferSnap {
 	}
 
 	/*
-	 * Combat: differenza sui canali effective, poi etichette in base agli slot
-	 * davvero presenti (HIT-N-DAM se c'e' overlap HR+DAM, altrimenti singoli).
-	 * Con PAID-MALUS i raw rispettano obj_delta_vs_proto (no recupero malus).
+	 * Combat: stesso modello di stat/listino (ComputeObjCombatChannelDeltas).
+	 * Residui di canale anche senza location grezza (merge HR→HITNDAM = +DAM).
 	 */
 	{
-		CombatEffective d = combat_effective_delta(obj, proto);
-		const long hd_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_HITNDAM)));
-		const long hs_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_HITNSP)));
-		const long hr_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_HITROLL)));
-		const long dam_raw =
-			std::max(0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_DAMROLL)));
-		const long sp_raw = std::max(
-			0L, static_cast<long>(obj_delta_vs_proto(obj, proto, APPLY_SPELLPOWER)));
-
+		const CombatChannelDeltas c = ComputeObjCombatChannelDeltas(obj, proto, false);
 		auto push_by = [&](int loc, long amt) {
 			if(amt > 0) {
 				push_pick(loc, static_cast<int>(amt),
 						  apply_display_name(loc) + " by " + std::to_string(amt));
 			}
 		};
-
-		const long hd = std::min({d.hr, d.dam, hd_raw});
-		if(hd > 0) {
-			push_by(APPLY_HITNDAM, hd);
-			d.hr -= hd;
-			d.dam -= hd;
-		}
-		const long hs = std::min({d.hr, d.sp, hs_raw});
-		if(hs > 0) {
-			push_by(APPLY_HITNSP, hs);
-			d.hr -= hs;
-			d.sp -= hs;
-		}
-		push_by(APPLY_HITROLL, std::min(d.hr, hr_raw));
-		push_by(APPLY_DAMROLL, std::min(d.dam, dam_raw));
-		push_by(APPLY_SPELLPOWER, std::min(d.sp, sp_raw));
+		push_by(APPLY_HITNDAM, c.hitndam);
+		push_by(APPLY_HITNSP, c.hitnsp);
+		push_by(APPLY_HITROLL, c.hitroll);
+		push_by(APPLY_DAMROLL, c.damroll);
+		push_by(APPLY_SPELLPOWER, c.spellpower);
 	}
 
 	extract_obj(proto);
@@ -3811,8 +3898,10 @@ void show_edit_broker_details_transfer(struct char_data* ch, struct char_data* m
 	}
 	broker_ambient_talk(ch, mob);
 	tell_from_jeweler(ch, mob, "Dettagli sul $c0011trasferimento$c0007:");
-	send_to_char(
-		"Costa il $c001125%$c0007 del listino di quell'effetto (classi e "
+	{
+		std::string msg = "Costa il $c0011";
+		msg += broker_fee_percent_text();
+		msg += "$c0007 del listino di quell'effetto (classi e "
 		"$c0011artifact$c0007 sono gia' nel listino), poi diviso per il "
 		"numero di classi sul tuo score.\n\r"
 		"Puoi spostare un solo effetto alla volta: viene spostato "
@@ -3869,8 +3958,9 @@ void show_edit_broker_details_transfer(struct char_data* ch, struct char_data* m
 		"\n\r"
 		"$c0015Premi PROCAREA-REWARD:$c0007 i bonus rolled contano come base del "
 		"pezzo (non come edit). Solo a conferma riuscita il pezzo viene legato "
-		"alle scritture; se annulli, resta com'era.\n\r",
-		ch);
+		"alle scritture; se annulli, resta com'era.\n\r";
+		send_to_char(msg.c_str(), ch);
+	}
 	(void)mob;
 }
 
@@ -3880,12 +3970,15 @@ void show_edit_broker_details_destroy(struct char_data* ch, struct char_data* mo
 	}
 	broker_ambient_talk(ch, mob);
 	tell_from_jeweler(ch, mob, "Dettagli su $c0011distruggi$c0007:");
-	send_to_char(
-		"Elimini l'edit e ricevi subito il $c001125%$c0007 di quanto l'hai pagato, "
-		"poi diviso per il numero di classi (sempre in esperienza).\n\r"
-		"Serve un pezzo $c0011EDIT$c0007, $c0011PERSONAL$c0007 e di tua "
-		"proprieta'.\n\r",
-		ch);
+	{
+		std::string msg = "Elimini l'edit e ricevi subito il $c0011";
+		msg += broker_fee_percent_text();
+		msg += "$c0007 di quanto l'hai pagato, "
+			   "poi diviso per il numero di classi (sempre in esperienza).\n\r"
+			   "Serve un pezzo $c0011EDIT$c0007, $c0011PERSONAL$c0007 e di tua "
+			   "proprieta'.\n\r";
+		send_to_char(msg.c_str(), ch);
+	}
 	(void)mob;
 }
 
@@ -4716,7 +4809,7 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 
 	const long listino = EditAffectDeltaListinoCost(obj_a, pick.location, pick.delta);
 	const long fee = percent_of_listino(listino);
-	const long payment = toon_xp_share(ch, fee); /* 25% listino / classi */
+	const long payment = toon_xp_share(ch, fee); /* fee listino / classi */
 	const int nclass = HowManyClasses(ch);
 	const int classes = nclass > 0 ? nclass : 1;
 	if(!can_afford_prince_floor(ch, payment)) {
@@ -4865,7 +4958,7 @@ void preview_transfer(struct char_data* ch, struct char_data* mob, const Transfe
 	const int nclass = HowManyClasses(ch);
 	const int classes = nclass > 0 ? nclass : 1;
 	const long fee = percent_of_listino(edit.diff.valore);
-	const long refund = toon_xp_share(ch, fee); /* 25% listino / classi */
+	const long refund = toon_xp_share(ch, fee); /* fee listino / classi */
 
 	out.obj = obj;
 	out.inst = obj->db_instance_id;
@@ -4885,7 +4978,8 @@ void preview_destroy(struct char_data* ch, struct char_data* mob, const DestroyP
 	os << "$c0015Anteprima distruzione$c0007\n\r"
 	   << "  Oggetto: " << plan.shortn << "\n\r"
 	   << "  Rimborso: " << format_thousands(plan.refund)
-	   << " esperienza (25% del listino di edit / " << plan.classes
+	   << " esperienza (" << broker_fee_percent_text()
+	   << " del listino di edit / " << plan.classes
 	   << " classi).\n\r"
 	   << "  L'edit verra' eliminato: non si puo' annullare da qui.";
 	tell_from_jeweler(ch, mob, os.str());
@@ -4938,6 +5032,25 @@ void execute_transfer(struct char_data* ch, struct char_data* mob, const Transfe
 				"Operazione fallita. Sul pezzo di destinazione non c'e' piu' uno slot "
 				"libero.",
 				"race no slot B bit");
+			return;
+		}
+	}
+	else if(is_combat_channel_location(plan.pick.location)) {
+		/* Canali vs slot grezzi: pezza HITNDAM dopo merge portale, ecc. */
+		if(!apply_broker_combat_channel_delta(plan.obj_a, plan.pick.location,
+											  -plan.pick.delta)) {
+			abort_transfer(
+				"Operazione fallita. Sul pezzo di partenza non riesco a staccare "
+				"quell'effetto combat.",
+				"combat remove A fail");
+			return;
+		}
+		if(!apply_broker_combat_channel_delta(plan.obj_b, plan.pick.location,
+											  plan.pick.delta)) {
+			abort_transfer(
+				"Operazione fallita. Sul pezzo di destinazione non c'e' spazio per "
+				"quell'effetto combat (slot affect pieni).",
+				"combat add B fail");
 			return;
 		}
 	}
@@ -5492,10 +5605,10 @@ void apply_rename_desc_text(char_data* ch, char_data* mob, EditBrokerPending& pe
 		out_short = pending.rename_short_raw;
 	}
 	if(pending.rename_desc_raw.empty()) {
-		out_desc = said_desc_final(ds, ds);
+		out_desc = object_edit_finalize_description(ds, ds);
 	}
 	else {
-		out_desc = said_desc_final(pending.rename_desc_raw, ds);
+		out_desc = object_edit_finalize_description(pending.rename_desc_raw, ds);
 	}
 	return true;
 }
@@ -5519,7 +5632,8 @@ void show_rename_partial_preview(char_data* ch, char_data* mob,
 		os << "  Short: " << pending.rename_short_raw << "$c0007\n\r";
 	}
 	if(!pending.rename_desc_raw.empty()) {
-		os << "  Description: " << said_desc_final(pending.rename_desc_raw, pending.rename_desc)
+		os << "  Description: "
+		   << object_edit_finalize_description(pending.rename_desc_raw, pending.rename_desc)
 		   << "$c0007\n\r";
 	}
 	send_to_char(os.str().c_str(), ch);
@@ -6533,11 +6647,749 @@ void sweep_edit_broker_pending() {
 
 } // namespace
 
+/* =========================================================================
+ * AffectSlotRemover - cancella uno slot affect da oggetto "pulito"
+ * (no EDIT / HAS-GEMS / PERSONAL). Costo da configure disincanta (rune/exp/coins).
+ * ========================================================================= */
+namespace {
+
+constexpr time_t kAffectSlotPendingTimeoutSec = kEditBrokerPendingTimeoutSec;
+
+[[nodiscard]] std::string disincanta_fee_cost_text(const DisincantaBalanceConfig& fee) {
+	std::ostringstream os;
+	os << "Costo: $c0011" << fee.rune << "$c0007 runa degli Dei e $c0011"
+	   << format_thousands(fee.coins) << "$c0007 coins";
+	if(fee.exp > 0) {
+		os << " e $c0011" << format_thousands(fee.exp)
+		   << "$c0007 punti esperienza";
+	}
+	os << ".";
+	return os.str();
+}
+
+enum class AffectSlotStep { WaitGive, WaitAffectPick, ConfirmRemove };
+
+struct AffectSlotPick {
+	int slot{-1}; /* indice reale in obj->affected[] */
+	int location{APPLY_NONE};
+	int modifier{0};
+	std::string label;
+};
+
+struct AffectSlotPending {
+	char_data* jeweler{};
+	AffectSlotStep step{AffectSlotStep::WaitGive};
+	time_t expires_at{};
+	std::string obj_name;
+	unsigned long long obj_id{};
+	std::vector<AffectSlotPick> picks;
+	int chosen_slot{-1};
+	std::string chosen_label;
+	int chosen_location{APPLY_NONE};
+	int chosen_modifier{0};
+};
+
+std::map<char_data*, AffectSlotPending> g_affect_slot_pending;
+
+void touch_affect_slot_pending(AffectSlotPending& p) {
+	p.expires_at = time(nullptr) + kAffectSlotPendingTimeoutSec;
+}
+
+[[nodiscard]] bool affect_slot_pending_room_ok(char_data* ch, const AffectSlotPending& p) {
+	return ch && p.jeweler && ch->in_room == p.jeweler->in_room;
+}
+
+[[nodiscard]] bool obj_slot_empty(const obj_affected_type& af) noexcept {
+	return af.location == APPLY_NONE && af.modifier == 0;
+}
+
+/** Messaggio specifico per flag vietati. true = rifiutato (tell gia' inviato). */
+[[nodiscard]] bool tell_affect_slot_flag_refuse(char_data* ch, char_data* mob,
+												const obj_data* obj) {
+	if(!ch || !mob || !obj) {
+		return true;
+	}
+	if(IS_OBJ_STAT2(obj, ITEM2_INSERT)) {
+		tell_from_jeweler(ch, mob,
+						  "Non posso lavorare su oggetti con delle gemme incastonate.");
+		return true;
+	}
+	if(IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL)) {
+		tell_from_jeweler(ch, mob,
+						  "Non posso lavorare su questo oggetto, ha un'aura di potere "
+						  "troppo intensa per me.");
+		return true;
+	}
+	return false;
+}
+
+[[nodiscard]] std::string format_affect_slot_label(int loc, int mod) {
+	if(is_bitfield_location(loc)) {
+		std::string names = bit_display_name(loc, static_cast<unsigned>(mod));
+		while(!names.empty() && (names.back() == ' ' || names.back() == '\r' ||
+								 names.back() == '\n')) {
+			names.pop_back();
+		}
+		return apply_display_name(loc) + " " + names;
+	}
+	return apply_display_name(loc) + " by " + std::to_string(mod);
+}
+
+[[nodiscard]] std::vector<AffectSlotPick> collect_removable_slot_picks(const obj_data* obj) {
+	std::vector<AffectSlotPick> out;
+	if(!obj) {
+		return out;
+	}
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		const auto& af = obj->affected[i];
+		if(obj_slot_empty(af)) {
+			continue;
+		}
+		AffectSlotPick p;
+		p.slot = i;
+		p.location = af.location;
+		p.modifier = af.modifier;
+		p.label = format_affect_slot_label(af.location, af.modifier);
+		out.push_back(std::move(p));
+	}
+	return out;
+}
+
+void cancel_affect_slot_pending(char_data* ch, char_data* jeweler, bool notify) {
+	if(!ch) {
+		return;
+	}
+	auto it = g_affect_slot_pending.find(ch);
+	if(it == g_affect_slot_pending.end()) {
+		return;
+	}
+	char_data* j = jeweler ? jeweler : it->second.jeweler;
+	g_affect_slot_pending.erase(it);
+	if(notify && j) {
+		broker_ambient_stop(ch, j);
+		tell_from_jeweler(ch, j, "Ok, non faccio niente.");
+	}
+}
+
+void supersede_affect_slot_pending(char_data* ch, char_data* mob) {
+	if(!ch) {
+		return;
+	}
+	auto it = g_affect_slot_pending.find(ch);
+	if(it == g_affect_slot_pending.end()) {
+		return;
+	}
+	char_data* j = it->second.jeweler;
+	g_affect_slot_pending.erase(it);
+	if(j && j != mob) {
+		broker_ambient_stop(ch, j);
+	}
+	(void)mob;
+}
+
+void ask_affect_slot_confirm(char_data* ch, char_data* mob) {
+	ask_edit_broker_confirm(ch, mob);
+}
+
+void show_numbered_removable_list(char_data* ch, char_data* mob, const obj_data* obj,
+								  const std::vector<AffectSlotPick>& picks,
+								  bool choose_prompt);
+
+void show_affect_slot_help(char_data* ch, char_data* mob) {
+	if(!ch || !mob) {
+		return;
+	}
+	broker_ambient_talk(ch, mob);
+	tell_from_jeweler(ch, mob,
+					  "Posso disincantare un oggetto per rimuovere delle caratteristiche "
+					  "che non desideri piu'. Ma tutto ha un costo...");
+	send_to_char(
+		"$c0015Comandi:\n\r"
+		"\n\r"
+		"  Chiedimi $c0011cancella$c0007\n\r"
+		"      1) usa $c0011give$c0007 - oggetto da cui togliere l'effetto\n\r"
+		"      2) digita il numero dell'effetto dalla lista\n\r"
+		"      3) conferma con $c0011si$c0007 / $c0011nod$c0007\n\r"
+		"\n\r"
+		"  Chiedimi $c0011info$c0007 <oggetto>   - identify + effetti cancellabili\n\r"
+		"  Chiedimi $c0011aiuto$c0007            - questo elenco\n\r"
+		"\n\r"
+		"Durante cancella: $c0011shake$c0007 annulla in qualsiasi momento; "
+		"$c0011no$c0007 annulla.\n\r"
+		"Costo: $c00111 runa$c0007 degli Dei e $c0011"
+		"300000$c0007 coins.\n\r",
+		ch);
+}
+
+void list_removable_affects(char_data* ch, char_data* mob, obj_data* obj) {
+	if(!ch || !mob || !obj) {
+		return;
+	}
+	const auto picks = collect_removable_slot_picks(obj);
+	if(picks.empty()) {
+		std::ostringstream os;
+		os << "Su " << obj_shortn(obj) << " non ci sono effetti da cancellare.";
+		tell_from_jeweler(ch, mob, os.str());
+		return;
+	}
+	show_numbered_removable_list(ch, mob, obj, picks, false);
+}
+
+/** ask <mob> info <oggetto>: identify + elenco effetti cancellabili. */
+void show_affect_slot_object_info(char_data* ch, char_data* mob, obj_data* obj) {
+	if(!ch || !mob || !obj) {
+		return;
+	}
+	if(tell_affect_slot_flag_refuse(ch, mob, obj)) {
+		return;
+	}
+	broker_ambient_examine(ch, mob, obj);
+	send_to_char("\n\r", ch);
+	spell_identify(GET_LEVEL(mob, WARRIOR_LEVEL_IND), ch, mob, obj);
+	send_to_char("\n\r", ch);
+	list_removable_affects(ch, mob, obj);
+}
+
+void show_affect_slot_info_object(char_data* ch, char_data* mob,
+								  std::string_view maybe_obj) {
+	if(!ch || !mob) {
+		return;
+	}
+	auto [tok, rest] = next_arg(maybe_obj);
+	(void)rest;
+	if(tok.empty()) {
+		tell_from_jeweler(ch, mob,
+						  "Di quale pezzo? Esempio: $c0011info$c0007 <oggetto>.");
+		return;
+	}
+	struct obj_data* obj = get_obj_in_list_vis(ch, tok.c_str(), ch->carrying);
+	if(!obj) {
+		tell_from_jeweler(ch, mob, "Non vedo quell'oggetto nel tuo inventario.");
+		return;
+	}
+	show_affect_slot_object_info(ch, mob, obj);
+}
+
+void begin_affect_slot_wizard(char_data* ch, char_data* mob) {
+	if(!ch || !mob) {
+		return;
+	}
+	supersede_affect_slot_pending(ch, mob);
+	AffectSlotPending pending {};
+	pending.jeweler = mob;
+	pending.step = AffectSlotStep::WaitGive;
+	touch_affect_slot_pending(pending);
+	g_affect_slot_pending[ch] = std::move(pending);
+	broker_ambient_talk(ch, mob);
+	tell_from_jeweler(ch, mob, "Dammi l'oggetto da cui togliere un effetto.");
+	tell_from_jeweler(ch, mob, "Usa $c0011give$c0007 come comando.");
+	tell_from_jeweler(ch, mob, disincanta_fee_cost_text(disincanta_balance_config()));
+}
+
+void show_numbered_removable_list(char_data* ch, char_data* mob, const obj_data* obj,
+								  const std::vector<AffectSlotPick>& picks,
+								  bool choose_prompt) {
+	if(!ch || !mob || !obj) {
+		return;
+	}
+	{
+		std::ostringstream hdr;
+		hdr << "Effetti su " << obj_shortn(obj) << ":";
+		tell_from_jeweler(ch, mob, hdr.str());
+	}
+	for(std::size_t i = 0; i < picks.size(); ++i) {
+		std::ostringstream line;
+		line << "  $c0015" << (i + 1) << ")$c0007  $c0011" << picks[i].label << "$c0007\n\r";
+		send_to_char(line.str().c_str(), ch);
+	}
+	if(choose_prompt) {
+		tell_from_jeweler(ch, mob,
+						  "Scegli il $c0015numero$c0007 dell'effetto da cancellare "
+						  "(oppure scrivi il nome).");
+		tell_from_jeweler(ch, mob,
+						  "Di' $c0011no$c0007 (say/ask) o $c0011shake$c0007 per "
+						  "annullare.");
+	}
+}
+
+void preview_affect_slot_remove(char_data* ch, char_data* mob, const obj_data* obj,
+								const AffectSlotPending& pending) {
+	if(!ch || !mob || !obj) {
+		return;
+	}
+	{
+		std::ostringstream os;
+		os << "Tolgo $c0011" << pending.chosen_label << "$c0007 da " << obj_shortn(obj)
+		   << ".";
+		tell_from_jeweler(ch, mob, os.str());
+	}
+	tell_from_jeweler(ch, mob, disincanta_fee_cost_text(disincanta_balance_config()));
+	ask_affect_slot_confirm(ch, mob);
+}
+
+[[nodiscard]] bool refuse_stray_give_to_slot_remover(char_data* ch, char_data* mob,
+													const char* arg) {
+	if(!ch || !mob || !arg) {
+		return false;
+	}
+	std::string_view av = arg;
+	auto [obj_tok, rest1] = next_arg(av);
+	auto [vict_tok, rest2] = next_arg(rest1);
+	(void)rest2;
+	if(obj_tok.empty() || vict_tok.empty()) {
+		return false;
+	}
+	bool obj_is_num = true;
+	for(unsigned char c : obj_tok) {
+		if(!std::isdigit(c)) {
+			obj_is_num = false;
+			break;
+		}
+	}
+	if(obj_is_num) {
+		return false;
+	}
+	struct char_data* vict = get_char_room_vis(ch, vict_tok.c_str());
+	if(!vict || vict != mob) {
+		return false;
+	}
+	struct obj_data* obj = get_obj_in_list_vis(ch, obj_tok.c_str(), ch->carrying);
+	if(!obj) {
+		send_to_char("Non hai quell'oggetto.\n\r", ch);
+		return true;
+	}
+	act("Mostri $p a $N.", FALSE, ch, obj, mob, TO_CHAR);
+	act("$n mostra $p a $N.", FALSE, ch, obj, mob, TO_ROOM);
+	act("$N ti respinge $p contro il petto, senza prenderlo.", FALSE, ch, obj, mob,
+		TO_CHAR);
+	act("$N respinge $p a $n senza prenderlo.", FALSE, ch, obj, mob, TO_ROOM);
+	switch(number(0, 3)) {
+	case 0:
+		tell_from_jeweler(ch, mob,
+						  "E tu cosa pensi che me ne faccia, se non mi dici cosa vuoi?");
+		tell_from_jeweler(ch, mob,
+						  "Non sono un ripostiglio. Prima chiedimi $c0011cancella$c0007 - "
+						  "poi, magari, ti ascolto.");
+		break;
+	case 1:
+		tell_from_jeweler(ch, mob,
+						  "Mi ficchi roba in mano senza una parola? Che ci faccio, "
+						  "un museo?");
+		tell_from_jeweler(ch, mob,
+						  "Dimmi $c0011cancella$c0007 - oppure riprenditelo e non farmi "
+						  "perdere tempo.");
+		break;
+	case 2:
+		tell_from_jeweler(ch, mob,
+						  "Bello pezzo. Peccato che non mi interessi, se non mi "
+						  "spieghi il lavoro.");
+		tell_from_jeweler(ch, mob,
+						  "Chiedimi $c0011cancella$c0007 prima di usarmi come magazzino.");
+		break;
+	default:
+		tell_from_jeweler(ch, mob, "Oh, un dono? No. Io non colleziono.");
+		tell_from_jeweler(ch, mob,
+						  "Se vuoi il mio mestiere, chiedi $c0011cancella$c0007. "
+						  "Altrimenti tieni pure quello che e' tuo.");
+		break;
+	}
+	return true;
+}
+
+bool handle_affect_slot_give(char_data* ch, char_data* mob, const char* arg) {
+	if(!ch || !mob || !arg) {
+		return false;
+	}
+	auto it = g_affect_slot_pending.find(ch);
+	if(it == g_affect_slot_pending.end() || it->second.jeweler != mob) {
+		return refuse_stray_give_to_slot_remover(ch, mob, arg);
+	}
+	AffectSlotPending& pending = it->second;
+	if(pending.step != AffectSlotStep::WaitGive) {
+		return refuse_stray_give_to_slot_remover(ch, mob, arg);
+	}
+	if(time(nullptr) > pending.expires_at || !affect_slot_pending_room_ok(ch, pending)) {
+		g_affect_slot_pending.erase(it);
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "La richiesta e' scaduta o non e' piu' valida.");
+		return true;
+	}
+
+	std::string_view av = arg;
+	auto [obj_tok, rest1] = next_arg(av);
+	auto [vict_tok, rest2] = next_arg(rest1);
+	(void)rest2;
+	if(obj_tok.empty()) {
+		return false;
+	}
+	bool obj_is_num = !obj_tok.empty();
+	for(unsigned char c : obj_tok) {
+		if(!std::isdigit(c)) {
+			obj_is_num = false;
+			break;
+		}
+	}
+	if(obj_is_num) {
+		tell_from_jeweler(ch, mob, "Mi serve un oggetto, non monete.");
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		return true;
+	}
+	if(vict_tok.empty()) {
+		return false;
+	}
+	struct char_data* vict = get_char_room_vis(ch, vict_tok.c_str());
+	if(!vict || vict != mob) {
+		return false;
+	}
+
+	struct obj_data* obj = get_obj_in_list_vis(ch, obj_tok.c_str(), ch->carrying);
+	if(!obj) {
+		send_to_char("Non hai quell'oggetto.\n\r", ch);
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		return true;
+	}
+
+	act("Mostri $p a $N.", FALSE, ch, obj, mob, TO_CHAR);
+	act("$n mostra $p a $N.", FALSE, ch, obj, mob, TO_ROOM);
+
+	if(tell_affect_slot_flag_refuse(ch, mob, obj)) {
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		return true;
+	}
+
+	const auto picks = collect_removable_slot_picks(obj);
+	if(picks.empty()) {
+		tell_from_jeweler(ch, mob, "Su questo pezzo non ci sono effetti da cancellare.");
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		return true;
+	}
+
+	pending.obj_name = obj_vis_key(ch, obj);
+	pending.obj_id = obj->db_instance_id;
+	pending.picks = picks;
+	pending.step = AffectSlotStep::WaitAffectPick;
+	touch_affect_slot_pending(pending);
+	broker_ambient_examine(ch, mob, obj);
+	{
+		std::ostringstream os;
+		os << "Ok, lavoro su " << obj_shortn(obj) << ".";
+		tell_from_jeweler(ch, mob, os.str());
+	}
+	tell_from_jeweler(ch, mob, "Ecco gli effetti:");
+	show_numbered_removable_list(ch, mob, obj, pending.picks, true);
+	return true;
+}
+
+void execute_affect_slot_remove(char_data* ch, char_data* mob, AffectSlotPending& pending) {
+	if(!ch || !mob) {
+		return;
+	}
+	obj_data* obj = find_broker_obj(ch, pending.obj_name, pending.obj_id);
+	if(!obj) {
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "Non trovo piu' l'oggetto nel tuo inventario.");
+		return;
+	}
+	if(tell_affect_slot_flag_refuse(ch, mob, obj)) {
+		broker_ambient_stop(ch, mob);
+		return;
+	}
+	if(pending.chosen_slot < 0 || pending.chosen_slot >= MAX_OBJ_AFFECT) {
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "Non posso piu' completare la cancellazione.");
+		return;
+	}
+	const auto& af = obj->affected[pending.chosen_slot];
+	if(af.location != pending.chosen_location || af.modifier != pending.chosen_modifier ||
+	   obj_slot_empty(af)) {
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "Non posso piu' completare la cancellazione.");
+		tell_from_jeweler(ch, mob, "Le condizioni sono cambiate.");
+		return;
+	}
+	const DisincantaBalanceConfig& fee = disincanta_balance_config();
+	if(GET_RUNEDEI(ch) < fee.rune) {
+		broker_ambient_stop(ch, mob);
+		{
+			std::ostringstream os;
+			os << "Ti servono almeno $c0011" << fee.rune
+			   << "$c0007 rune degli Dei.";
+			tell_from_jeweler(ch, mob, os.str());
+		}
+		return;
+	}
+	if(GET_GOLD(ch) < fee.coins) {
+		broker_ambient_stop(ch, mob);
+		{
+			std::ostringstream os;
+			os << "Ti servono $c0011" << format_thousands(fee.coins)
+			   << "$c0007 coins.";
+			tell_from_jeweler(ch, mob, os.str());
+		}
+		return;
+	}
+	if(fee.exp > 0 &&
+	   static_cast<long long>(GET_EXP(ch)) < static_cast<long long>(fee.exp)) {
+		broker_ambient_stop(ch, mob);
+		{
+			std::ostringstream os;
+			os << "Ti servono $c0011" << format_thousands(fee.exp)
+			   << "$c0007 punti esperienza.";
+			tell_from_jeweler(ch, mob, os.str());
+		}
+		return;
+	}
+
+	act("$N concentra un bagliore tenue su $p.", FALSE, ch, obj, mob, TO_CHAR);
+	act("$N concentra un bagliore tenue su $p davanti a $n.", FALSE, ch, obj, mob,
+		TO_NOTVICT);
+
+	obj->affected[pending.chosen_slot].location = APPLY_NONE;
+	obj->affected[pending.chosen_slot].modifier = 0;
+
+	GET_RUNEDEI(ch) = static_cast<ush_int>(GET_RUNEDEI(ch) - fee.rune);
+	GET_GOLD(ch) -= static_cast<int>(fee.coins);
+	if(fee.exp > 0) {
+		const long long next =
+			static_cast<long long>(GET_EXP(ch)) - static_cast<long long>(fee.exp);
+		GET_EXP(ch) = static_cast<int>(std::max(0LL, next));
+	}
+	schedule_inventory_save(ch);
+	save_char(ch, AUTO_RENT, 0);
+	broker_ambient_done(ch, mob);
+	{
+		std::ostringstream ok;
+		ok << "$c0015Fatto:$c0007 tolto $c0011" << pending.chosen_label << "$c0007 da "
+		   << obj_shortn(obj) << ".";
+		tell_from_jeweler(ch, mob, ok.str());
+	}
+	{
+		std::ostringstream bill;
+		bill << "Ti ho addebitato $c0011" << fee.rune
+			 << "$c0007 runa degli Dei e $c0011" << format_thousands(fee.coins)
+			 << "$c0007 coins";
+		if(fee.exp > 0) {
+			bill << " e $c0011" << format_thousands(fee.exp)
+				 << "$c0007 punti esperienza";
+		}
+		bill << ".";
+		tell_from_jeweler(ch, mob, bill.str());
+	}
+	{
+		std::ostringstream log;
+		log << "AffectSlotRemover OK " << (GET_NAME(ch) ? GET_NAME(ch) : "?")
+			<< " obj=" << obj_shortn(obj) << " slot=" << pending.chosen_slot
+			<< " affect=" << pending.chosen_label
+			<< " rune=" << fee.rune << " exp=" << fee.exp << " coins=" << fee.coins;
+		editor_mudlog(LOG_PLAYERS, log.str());
+	}
+}
+
+[[nodiscard]] bool try_pick_affect_slot_from_text(char_data* ch, char_data* mob,
+												  AffectSlotPending& pending,
+												  std::string_view text) {
+	auto [word, rest] = next_arg(text);
+	(void)rest;
+	if(word.empty()) {
+		return false;
+	}
+
+	const AffectSlotPick* chosen = nullptr;
+	bool all_digits = !word.empty();
+	for(unsigned char c : word) {
+		if(!std::isdigit(c)) {
+			all_digits = false;
+			break;
+		}
+	}
+	if(all_digits) {
+		const int idx = parse_int(word).value_or(-1);
+		if(idx < 1 || static_cast<std::size_t>(idx) > pending.picks.size()) {
+			tell_from_jeweler(ch, mob, "Numero non valido. Riprova, oppure di' no.");
+			return true;
+		}
+		chosen = &pending.picks[static_cast<std::size_t>(idx - 1)];
+	}
+	else {
+		std::string full = std::string(text);
+		while(!full.empty() && std::isspace(static_cast<unsigned char>(full.front()))) {
+			full.erase(full.begin());
+		}
+		while(!full.empty() && std::isspace(static_cast<unsigned char>(full.back()))) {
+			full.pop_back();
+		}
+		const std::string key = normalize_affect_key(word);
+		const std::string full_key = normalize_affect_key(full);
+		for(const auto& p : pending.picks) {
+			const std::string lab_key = normalize_affect_key(p.label);
+			if(lab_key == full_key || lab_key == key) {
+				chosen = &p;
+				break;
+			}
+		}
+		if(chosen == nullptr) {
+			tell_from_jeweler(ch, mob, "Non riconosco quell'effetto.");
+			tell_from_jeweler(ch, mob, "Usa il numero della lista, oppure di' no.");
+			return true;
+		}
+	}
+
+	obj_data* obj = find_broker_obj(ch, pending.obj_name, pending.obj_id);
+	if(!obj) {
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "Non trovo piu' l'oggetto nel tuo inventario.");
+		return true;
+	}
+	if(tell_affect_slot_flag_refuse(ch, mob, obj)) {
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		return true;
+	}
+
+	pending.chosen_slot = chosen->slot;
+	pending.chosen_label = chosen->label;
+	pending.chosen_location = chosen->location;
+	pending.chosen_modifier = chosen->modifier;
+	pending.step = AffectSlotStep::ConfirmRemove;
+	touch_affect_slot_pending(pending);
+	g_affect_slot_pending[ch] = pending;
+	preview_affect_slot_remove(ch, mob, obj, pending);
+	return true;
+}
+
+bool apply_affect_slot_answer(char_data* ch, char_data* mob, BrokerConfirmAnswer ans) {
+	if(!ch || !mob) {
+		return false;
+	}
+	auto it = g_affect_slot_pending.find(ch);
+	if(it == g_affect_slot_pending.end()) {
+		return false;
+	}
+	AffectSlotPending pending = it->second;
+	if(pending.jeweler != mob) {
+		return false;
+	}
+	if(pending.step != AffectSlotStep::ConfirmRemove) {
+		return false;
+	}
+	if(time(nullptr) > pending.expires_at || !affect_slot_pending_room_ok(ch, pending)) {
+		g_affect_slot_pending.erase(it);
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "La richiesta e' scaduta o non e' piu' valida.");
+		return true;
+	}
+
+	switch(ans) {
+	case BrokerConfirmAnswer::Yes: {
+		g_affect_slot_pending.erase(it);
+		execute_affect_slot_remove(ch, mob, pending);
+		return true;
+	}
+	case BrokerConfirmAnswer::No:
+		cancel_affect_slot_pending(ch, mob, true);
+		return true;
+	case BrokerConfirmAnswer::Other:
+		ask_affect_slot_confirm(ch, mob);
+		return true;
+	}
+	return true;
+}
+
+[[nodiscard]] bool is_affect_slot_command_topic(std::string_view text) {
+	const std::string word = next_arg(text).first;
+	return word == "cancella" || word == "aiuto" || word == "help" || word == "info";
+}
+
+bool try_handle_affect_slot_confirm(char_data* ch, char_data* mob, std::string_view text,
+									bool allow_passthrough_cmds) {
+	if(!ch || !mob) {
+		return false;
+	}
+	auto it = g_affect_slot_pending.find(ch);
+	if(it == g_affect_slot_pending.end() || it->second.jeweler != mob) {
+		return false;
+	}
+	if(time(nullptr) > it->second.expires_at ||
+	   !affect_slot_pending_room_ok(ch, it->second)) {
+		g_affect_slot_pending.erase(it);
+		broker_ambient_stop(ch, mob);
+		tell_from_jeweler(ch, mob, "La richiesta e' scaduta o non e' piu' valida.");
+		return true;
+	}
+
+	const AffectSlotStep step = it->second.step;
+	const BrokerConfirmAnswer ans = parse_broker_confirm(text);
+
+	if(is_broker_shake_cancel(text)) {
+		cancel_affect_slot_pending(ch, mob, true);
+		return true;
+	}
+	if(ans == BrokerConfirmAnswer::No) {
+		cancel_affect_slot_pending(ch, mob, true);
+		return true;
+	}
+	if(ans == BrokerConfirmAnswer::Other && allow_passthrough_cmds &&
+	   is_affect_slot_command_topic(text)) {
+		return false;
+	}
+	if(step == AffectSlotStep::ConfirmRemove) {
+		return apply_affect_slot_answer(ch, mob, ans);
+	}
+	if(step == AffectSlotStep::WaitAffectPick) {
+		if(ans == BrokerConfirmAnswer::Yes) {
+			tell_from_jeweler(ch, mob, "Prima scegli l'effetto dalla lista.");
+			return true;
+		}
+		AffectSlotPending pending_copy = it->second;
+		return try_pick_affect_slot_from_text(ch, mob, pending_copy, text);
+	}
+	if(step == AffectSlotStep::WaitGive) {
+		/* Fuori dal give: chiudo senza "Ok, non faccio niente" (solo no/shake). */
+		cancel_affect_slot_pending(ch, mob, false);
+		broker_ambient_stop(ch, mob);
+		return true;
+	}
+	return true;
+}
+
+void sweep_affect_slot_pending() {
+	const time_t now = time(nullptr);
+	std::vector<char_data*> clients;
+	clients.reserve(g_affect_slot_pending.size());
+	for(const auto& entry : g_affect_slot_pending) {
+		clients.push_back(entry.first);
+	}
+	for(char_data* client : clients) {
+		auto it = g_affect_slot_pending.find(client);
+		if(it == g_affect_slot_pending.end()) {
+			continue;
+		}
+		const AffectSlotPending& pending = it->second;
+		if(now <= pending.expires_at && affect_slot_pending_room_ok(client, pending)) {
+			continue;
+		}
+		char_data* j = pending.jeweler;
+		g_affect_slot_pending.erase(it);
+		if(client && j && client->in_room == j->in_room) {
+			broker_ambient_stop(client, j);
+			tell_from_jeweler(client, j, "La richiesta e' scaduta o non e' piu' valida.");
+		}
+	}
+}
+
+} // namespace
+
 void edit_broker_on_char_extract(struct char_data* ch) {
 	if(!ch) {
 		return;
 	}
 	cancel_edit_broker_pending(ch, nullptr, false);
+	cancel_affect_slot_pending(ch, nullptr, false);
 	/* Anche le offerte dell'incastonatore (incastona / incisione nome): la chiave
 	 * e' il puntatore al PG, che sta per essere liberato. notify=false: nessun
 	 * messaggio al PG in estrazione. */
@@ -6652,7 +7504,9 @@ void edit_broker_on_mob_extract(struct char_data* mob) {
 					"L'artigiano non c'e' piu': l'intarsio salta, pietre e pezzo restano tuoi.\n\r")
 				  + erase_entries_for_mob(g_name_incise_offers, mob, nullptr)
 				  + erase_entries_for_mob(g_edit_broker_pending, mob,
-					"Il mediatore non c'e' piu': la richiesta e' annullata, non e' stato toccato nulla.\n\r");
+					"Il mediatore non c'e' piu': la richiesta e' annullata, non e' stato toccato nulla.\n\r")
+				  + erase_entries_for_mob(g_affect_slot_pending, mob,
+					"L'artigiano non c'e' piu': la richiesta e' annullata, non e' stato toccato nulla.\n\r");
 	if(n > 0) {
 		mudlog(LOG_CHECK, "edit_broker_on_mob_extract: %s, %d voci annullate",
 			   GET_NAME_DESC(mob), n);
@@ -6796,6 +7650,114 @@ MOBSPECIAL_FUNC(EditAffectBroker) {
 	}
 	if(topic == "rinomina") {
 		do_rinomina(ch, mob, after);
+		return TRUE;
+	}
+
+	tell_from_jeweler(ch, mob,
+					  "Non ho capito. Chiedimi $c0011aiuto$c0007 per vedere cosa posso "
+					  "fare.");
+	return TRUE;
+}
+
+MOBSPECIAL_FUNC(AffectSlotRemover) {
+	if(!ch || !mob) {
+		return FALSE;
+	}
+	if(type == EVENT_TICK) {
+		sweep_affect_slot_pending();
+		return FALSE;
+	}
+	if(type != EVENT_COMMAND) {
+		return FALSE;
+	}
+
+	if((cmd >= CMD_NORTH && cmd <= CMD_DOWN) || cmd == CMD_FLEE) {
+		auto it = g_affect_slot_pending.find(ch);
+		if(it != g_affect_slot_pending.end() && it->second.jeweler == mob) {
+			cancel_affect_slot_pending(ch, mob, false);
+			broker_ambient_stop(ch, mob);
+		}
+		return FALSE;
+	}
+
+	const bool pc_ok = !(IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF));
+
+	if(pc_ok && IS_PC(ch) && !IS_POLY(ch)) {
+		if(cmd == CMD_GIVE) {
+			if(handle_affect_slot_give(ch, mob, arg ? arg : "")) {
+				return TRUE;
+			}
+			return FALSE;
+		}
+		if(cmd == CMD_NOD) {
+			auto it = g_affect_slot_pending.find(ch);
+			if(it != g_affect_slot_pending.end() && it->second.jeweler == mob &&
+			   it->second.step == AffectSlotStep::ConfirmRemove) {
+				if(apply_affect_slot_answer(ch, mob, BrokerConfirmAnswer::Yes)) {
+					return TRUE;
+				}
+			}
+			return FALSE;
+		}
+		if(cmd == CMD_SHAKE) {
+			auto it = g_affect_slot_pending.find(ch);
+			if(it != g_affect_slot_pending.end() && it->second.jeweler == mob) {
+				cancel_affect_slot_pending(ch, mob, true);
+				return TRUE;
+			}
+			return FALSE;
+		}
+		if(cmd == CMD_SAY || cmd == CMD_SAY_APICE) {
+			std::string_view speech = arg ? arg : "";
+			while(!speech.empty() && std::isspace(static_cast<unsigned char>(speech.front()))) {
+				speech.remove_prefix(1);
+			}
+			auto it = g_affect_slot_pending.find(ch);
+			if(it != g_affect_slot_pending.end() && it->second.jeweler == mob) {
+				if(try_handle_affect_slot_confirm(ch, mob, speech, false)) {
+					return TRUE;
+				}
+			}
+			return FALSE;
+		}
+	}
+
+	if(cmd != CMD_ASK) {
+		return FALSE;
+	}
+
+	std::string rest;
+	if(!ask_is_for_mob(ch, arg, mob, rest)) {
+		return FALSE;
+	}
+
+	if(IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF)) {
+		return FALSE;
+	}
+	if(IS_POLY(ch)) {
+		tell_from_jeweler(ch, mob, "Mi dispiace, non puoi farlo in questa forma.");
+		return TRUE;
+	}
+	if(!IS_PC(ch)) {
+		tell_from_jeweler(ch, mob, "Mi dispiace, non posso aiutarti.");
+		return TRUE;
+	}
+
+	if(try_handle_affect_slot_confirm(ch, mob, rest, true)) {
+		return TRUE;
+	}
+
+	const auto [topic, after] = next_arg(rest);
+	if(topic.empty() || topic == "aiuto" || topic == "help") {
+		show_affect_slot_help(ch, mob);
+		return TRUE;
+	}
+	if(topic == "info") {
+		show_affect_slot_info_object(ch, mob, after);
+		return TRUE;
+	}
+	if(topic == "cancella") {
+		begin_affect_slot_wizard(ch, mob);
 		return TRUE;
 	}
 

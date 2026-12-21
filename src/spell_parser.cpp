@@ -61,328 +61,7 @@ struct spell_info_type spell_info[MAX_SPL_LIST];
 #define SPELLFAIL_MOD( cn, sn ) (int)((cn - sn) / 3 * 2)
 #define ABSNEUTRAL 350
 
-const char* spells[]= {
-	"armor",               /* 1 */
-	"teleport",
-	"bless",
-	"blindness",
-	"burning hands",
-	"call lightning",
-	"charm person",
-	"chill touch",
-	"clone",
-	"colour spray",
-	"control weather",     /* 11 */
-	"create food",
-	"create water",
-	"cure blind",
-	"cure critic",
-	"cure light",
-	"curse",
-	"detect evil",
-	"detect invisibility",
-	"detect magic",
-	"detect poison",       /* 21 */
-	"dispel evil",
-	"earthquake",
-	"enchant weapon",
-	"energy drain",
-	"fireball",
-	"harm",
-	"heal",
-	"invisibility",
-	"lightning bolt",
-	"locate object",      /* 31 */
-	"magic missile",
-	"poison",
-	"protection from evil",
-	"remove curse",
-	"sanctuary",
-	"shocking grasp",
-	"sleep",
-	"strength",
-	"summon",
-	"ventriloquate",      /* 41 */
-	"word of recall",
-	"remove poison",
-	"sense life",         /* 44 */
-
-	/* RESERVED SKILLS */
-	"sneak",        /* 45 */
-	"hide",
-	"steal",
-	"backstab",
-	"pick",
-	"kick",         /* 50 */
-	"bash",
-	"rescue",
-	/* NON-CASTABLE SPELLS (Scrolls/potions/wands/staffs) */
-
-	"identify",           /* 53 */
-	"infravision",
-	"cause light",
-	"cause critical",
-	"flamestrike",
-	"dispel good",
-	"weakness",
-	"dispel magic",
-	"knock",
-	"know alignment",
-	"animate dead",
-	"paralyze",
-	"remove paralysis",
-	"fear",
-	"acid blast",  /* 67 */
-	"water breath",
-	"fly",
-	"cone of cold",   /* 70 */
-	"meteor swarm",
-	"ice storm",
-	"shield",
-	"monsum one",
-	"monsum two",
-	"monsum three",
-	"monsum four",
-	"monsum five",
-	"monsum six",
-	"monsum seven",  /* 80 */
-	"fireshield",
-	"charm monster",
-	"cure serious",
-	"cause serious",
-	"refresh",
-	"second wind",
-	"turn",
-	"succor",
-	"create light",
-	"continual light",        /* 90 */
-	"calm",
-	"stone skin",
-	"conjure elemental",
-	"true sight",
-	"minor creation",
-	"faerie fire",
-	"faerie fog",
-	"cacaodemon",
-	"polymorph self",
-	"mana",        /* 100 */
-	"astral walk",
-	"resurrection",
-	"heroes feast",  /* 103 */
-	"group fly",
-	"breath",
-	"web",
-	"minor track",
-	"major track",
-	"golem",
-	"find familiar",        /* 110 */
-	"changestaff",
-	"holy word",
-	"unholy word",
-	"power word kill",
-	"power word blind",
-	"chain lightning",
-	"scare",
-	"aid",
-	"command",
-	"change form",        /* 120 */
-	"feeblemind",
-	"shillelagh",
-	"goodberry",
-	"elemental blade",
-	"animal growth",
-	"insect growth",
-	"creeping death",
-	"commune",
-	"animal summon one",
-	"animal summon two",        /* 130 */
-	"animal summon three",
-	"fire servant",
-	"earth servant",
-	"water servant",
-	"wind servant",
-	"reincarnate",
-	"charm vegetable",
-	"vegetable growth",
-	"tree",
-	"animate rock",        /* 140 */
-	"tree travel",
-	"travelling",
-	"animal friendship",
-	"invis to animals",
-	"slow poison",
-	"entangle",
-	"snare",
-	"gust of wind",
-	"barkskin",
-	"sunray",        /* 150 */
-	"warp weapon",
-	"heat stuff",
-	"find traps",
-	"firestorm",
-	"haste",
-	"slowness",
-	"dust devil",
-	"know monster",
-	"transport via plant",
-	"speak with plants",        /* 160 */
-	"silence",
-	"sending",
-	"teleport without error",
-	"portal",
-	"dragon ride",
-	"mount",
-	"" /* SPELL_NO_MESSAGE*/,
-	"minor heal",
-	"mantra", /*SKILL_MANTRA*/
-	"first aid",        /* 170 */
-	"sign language",
-	"riding",
-	"switch opponents",
-	"dodge",
-	"remove trap",
-	"retreat",
-	"quivering palm",
-	"safe fall",
-	"feign death",
-	"hunt",        /* 180 */
-	"find trap",
-	"spring leap",
-	"disarm",
-	"read magic",
-	"evaluate",
-	"spy",
-	"doorbash",
-	"swim",
-	"necromancy",
-	"vegetable lore",        /* 190 */
-	"demonology",
-	"animal lore",
-	"reptile lore",
-	"people lore",
-	"giant lore",
-	"other lore",        /* 196 */
-	"disguise",
-	"climb",
-	"finger",
-	"geyser",        /* 200 SALVO descr */
-	"mirror images",
-	"tspy",
-	"eavesdrop",
-	"Parry",
-	"miner", // ACIDUS 2003
-	"green slime",	/* SALVO descr */
-	"berserk",
-	"tan",
-	"avoid back attack",
-	"find food",    /* 210 */
-	"find water",   /* 211 */
-	"pray",               /* spell Prayer, 212 */
-	"memorizing",
-	"bellow",
-	"darkness",
-	"minor invulnerability",
-	"major invulnerability",
-	"protection from drain",
-	"protection from breath",
-	"anti magic shell",         /* anti magic shell */
-	"doorway",
-	"psi portal",
-	"psi summon",
-	"psi invisibility",
-	"canibalize",
-	"flame shroud",
-	"aura sight",
-	"great sight",
-	"psionic blast",
-	"hypnosis",
-	"meditate",
-	"scry",
-	"adrenalize",
-	"brew",
-	"ration",
-	"warcry",
-	"blessing",
-	"lay on hands",
-	"heroic rescue",
-	"dual wield",
-	"psi shield",
-	"protection from evil group",
-	"prismatic spray",
-	"incendiary cloud",
-	"disintegrate",
-	"language common",
-	"language elvish",
-	"language halfling",
-	"language dwarvish",
-	"language orcish",
-	"language giantish",
-	"language ogre",
-	"language gnomish",
-	"esp",
-	"comprehend languages",
-	"protection from fire",
-	"protection from cold",
-	"protection from energy",
-	"protection from electricity",
-	"enchant armor",
-	"messenger",
-	"protection fire breath",
-	"protection frost breath",
-	"protection electric breath",
-	"protection acid breath",
-	"protection gas breath",
-	"wizardeye",
-	"mind burn",
-	"clairvoyance",
-	"psionic danger sense",
-	"psionic disintegrate",
-	"telekinesis",
-	"levitation",
-	"cell adjustment",
-	"chameleon",
-	"psionic strength",
-	"mind over body",
-	"probability travel",
-	"psionic teleport",
-	"domination",
-	"mind wipe",
-	"psychic crush",
-	"tower of iron will",
-	"mindblank",
-	"psychic impersonation",
-	"ultra blast",
-	"intensify",
-	"spot",
-    "immolation",
-    "quest",
-    "daimoku",
-    "forge",
-    "determine",
-    "equilibrium",
-	"!innate fly!",             /* 295 INNATE_RACE_FLY */
-	"!innate waterbreath!",     /* 296 INNATE_RACE_WATERBREATH */
-	"!innate infravision!",     /* 297 INNATE_RACE_INFRAVISION */
-	"!innate detect evil!",     /* 298 INNATE_CLASS_DETECT_EVIL */
-	"!innate prot evil!",       /* 299 INNATE_CLASS_PROT_EVIL */
-	"minor harm",               /* 300 SPELL_MINOR_HARM */
-	"manashield",               /* 301 SPELL_MANASHIELD */
-	"mind over matter",         /* 302 SPELL_MIND_OVER_MATTER */
-	"!ricordo hp!",             /* 303 SPELL_RICORDO_HP (solo oggetti) */
-	"!destino hp!",             /* 304 SPELL_DESTINO_HP (solo oggetti) */
-	"hilt smash",               /* 305 SKILL_HILT_SMASH */
-	"fury howl",                /* 306 SKILL_FURY_HOWL */
-	"pressure point",           /* 307 SKILL_PRESSURE_POINT */
-	"cheap shot",               /* 308 SKILL_CHEAP_SHOT */
-	"holy rebuke",              /* 309 SPELL_HOLY_REBUKE */
-	"tactical strike",          /* 310 SKILL_TACTICAL_STRIKE */
-	"spellshatter",             /* 311 SPELL_SPELLSHATTER */
-	"divine rebuke",            /* 312 SPELL_DIVINE_REBUKE */
-	"thornbind",                /* 313 SPELL_THORNBIND */
-	"mind spike",               /* 314 SKILL_MIND_SPIKE */
-	"\n"
-};
-
+/* spells e spells_ita: generate da shutils/enums.json (sezione "labels") in autoenums.cpp */
 
 const byte saving_throws[MAX_CLASS][5][ABS_MAX_LVL] = {
 	{
@@ -864,7 +543,7 @@ void SpellWearOff(int s, struct char_data* ch) {
 		return;
 	}
 
-    /* se l'affect che sparisce è paralisi cambio momentaneamente la position */
+    /* se l'affect che sparisce e' paralisi cambio momentaneamente la position */
     if(s == SPELL_PARALYSIS || s == SPELL_ENTANGLE || s == SKILL_DAIMOKU)
     {
         GET_POS(ch) = POSITION_RESTING;
@@ -1599,13 +1278,17 @@ void say_spell(struct char_data* ch, int si) {
 
 
 	std::snprintf(buf2, sizeof(buf2), "$n pronuncia le parole, '$c0015%.20000s$c0007'.", buf);
-	std::snprintf(buf, sizeof(buf), "$n pronuncia le parole, '$c0015%s$c0007'.", spells[si-1]);
 
 	for(temp_char = real_roomp(ch->in_room)->people;
 			temp_char;
 			temp_char = temp_char->next_in_room) {
 		if(temp_char != ch) {
 			if(GET_RACE(ch) == GET_RACE(temp_char)) {
+				const std::string clear =
+					spell_display_name(si, wants_italian_labels(temp_char));
+				std::snprintf(buf, sizeof(buf),
+							  "$n pronuncia le parole, '$c0015%s$c0007'.",
+							  clear.c_str());
 				act(buf, FALSE, ch, 0, temp_char, TO_VICT);
 			}
 			else {
@@ -1618,24 +1301,47 @@ void say_spell(struct char_data* ch, int si) {
 
 
 
-bool saves_spell(struct char_data* ch, sh_int save_type) {
-	int save;
+int effective_save_spell(struct char_data* ch, sh_int save_type, bool* auto_save) {
+	if(auto_save != nullptr) {
+		*auto_save = false;
+	}
+	if(ch == nullptr) {
+		if(auto_save != nullptr) {
+			*auto_save = true;
+		}
+		return 1;
+	}
 
 	/* Negative apply_saving_throw makes saving throw better! */
-	save = ch->specials.apply_saving_throw[save_type];
+	int save = ch->specials.apply_saving_throw[save_type];
 
 	if(!IS_NPC(ch)) {
-		save += saving_throws[BestMagicClass(ch)][save_type]
-				[(int)GET_LEVEL(ch, BestMagicClass(ch)) ];
+		const int best_cls = BestMagicClass(ch);
+		save += saving_throws[best_cls][save_type]
+				[static_cast<int>(GET_LEVEL(ch, best_cls))];
 		if(GetMaxLevel(ch) > MAX_MORT) {
-			return(TRUE);
+			if(auto_save != nullptr) {
+				*auto_save = true;
+			}
+			return save;
 		}
 	}
 
 	if(GET_RACE(ch) == RACE_GOD) {  /* gods always save */
-		return(1);
+		if(auto_save != nullptr) {
+			*auto_save = true;
+		}
 	}
 
+	return save;
+}
+
+bool saves_spell(struct char_data* ch, sh_int save_type) {
+	bool auto_save = false;
+	const int save = effective_save_spell(ch, save_type, &auto_save);
+	if(auto_save) {
+		return TRUE;
+	}
 	return(MAX(1,save) < number(1,20));
 }
 
@@ -2008,19 +1714,12 @@ void spend_cast_mana(char_data* mind, char_data* ch, int amount) {
 	alter_mana(ch, 0);
 }
 
-[[nodiscard]] bool anti_magic_blocks(char_data* mind, char_data* ch, char_data* tar_char, int cmd) {
-	if(cmd == CMD_MIND || IS_IMMORTAL(mind)) {
+/** Globo anti-magia (di chi lancia o del bersaglio). I poteri psionici (mind) non sono magia. */
+[[nodiscard]] bool anti_magic_blocks(char_data* ch, char_data* tar_char, int cmd, int spl) {
+	if(cmd == CMD_MIND) {
 		return false;
 	}
-	if(tar_char != nullptr && affected_by_spell(tar_char, SPELL_ANTI_MAGIC_SHELL)) {
-		act("Il tuo incantesimo svanisce contro lo scudo $c0012anti-magia$c0007 di $N!", false, ch, nullptr, tar_char, TO_CHAR);
-		act("$n prova inutilmente a lanciare un incantesimo contro lo scudo $c0012anti-magia$c0007 di $N", false, ch, nullptr, tar_char, TO_ROOM);
-		if(ch != tar_char) {
-			act("$n lancia un incantesimo ed impreca mentre svanisce contro lo scudo $c0012anti-magia$c0007!", false, ch, nullptr, tar_char, TO_VICT);
-		}
-		return true;
-	}
-	return false;
+	return blocked_by_anti_magic(ch, tar_char, spl);
 }
 
 [[nodiscard]] bool zone_blocks_magic(char_data* mind, char_data* ch, int cmd) {
@@ -2118,7 +1817,7 @@ ACTION_FUNC(do_cast) {
 		return;
 	}
 
-	const int spl = old_search_block(argument, 1, qend - 1, spells, 0);
+	const int spl = search_spell_name(argument, 1, qend - 1, 0);
 	if(!spl) {
 		send_to_char("Fantastico! Non e' successo nulla!\n\r", ch);
 		return;
@@ -2235,8 +1934,11 @@ ACTION_FUNC(do_cast) {
 	char_data* const tar_char = target.tar_char;
 	obj_data* const tar_obj = target.tar_obj;
 
-	/* Magie violente: pace, mob intoccabile o PK negato -> solo messaggio, niente mana. */
+	/* Magie violente: pace, mob intoccabile o PK negato -> solo messaggio, niente mana.
+	 * Il summon e' TAR_VIOLENT ma non attacca: niente controllo PK, le sue
+	 * protezioni (tiro salvezza fra pg in PK, no-summon, ...) sono in spell_summon. */
 	if(tar_char != nullptr && tar_char != ch && IS_SET(spell_info[spl].targets, TAR_VIOLENT) &&
+	   spl != SPELL_SUMMON &&
 	   (combat_denied_notify(ch, tar_char, spl) || immortal_pc_denied_notify(ch, tar_char))) {
 		return;
 	}
@@ -2263,6 +1965,11 @@ ACTION_FUNC(do_cast) {
 
 	/* Spell interrupt: CD/classe/livello prima di mana, lag e say_spell. */
 	if(is_class_interrupt_id(spl) && class_interrupt_refuse_cast(ch, spl)) {
+		return;
+	}
+
+	/* Mob IA col suo globo: non lancia proprio, niente parole ne' lag. */
+	if(cmd != CMD_MIND && npc_own_anti_magic(ch)) {
 		return;
 	}
 
@@ -2317,24 +2024,19 @@ ACTION_FUNC(do_cast) {
 		return;
 	}
 
-	if(anti_magic_blocks(mind, ch, tar_char, cmd)) {
+	if(anti_magic_blocks(ch, tar_char, cmd, spl)) {
 		return;
 	}
 	if(tar_char != nullptr && GET_POS(tar_char) == POSITION_DEAD) {
 		send_to_char("Il tuo incantesimo svanisce sul cadavere...\n\r", ch);
 		return;
 	}
-	/* psi shit ain't magic */
-	if(cmd != CMD_MIND && !IS_IMMORTAL(mind) && affected_by_spell(ch, SPELL_ANTI_MAGIC_SHELL)) {
-		act("Il tuo incantesimo svanisce contro il tuo scudo $c0012anti-magia$c0007!", false, ch, nullptr, nullptr, TO_CHAR);
-		act("$n prova inutilmente a lanciare un incantesimo oltre il suo scudo $c0012anti-magia$c0007, muhahaha!", false, ch, nullptr, nullptr, TO_ROOM);
-		return;
-	}
 	if(zone_blocks_magic(mind, ch, cmd)) {
 		return;
 	}
 
-	act((std::string("Pronunci le parole, '$c0015") + spells[spl - 1] + "$c0007'.").c_str(),
+	act((std::string("Pronunci le parole, '$c0015") +
+		 spell_display_name(spl, wants_italian_labels(ch)) + "$c0007'.").c_str(),
 		false, ch, nullptr, nullptr, TO_CHAR);
 
 	/* costi PRIMA della spell (il forget dopo il cast non dimenticava il recall 'poly') */
@@ -2505,11 +2207,15 @@ void check_falling_obj(struct obj_data* obj, int room) {
 }
 
 std::string spell_display_name(int spell_num) {
+	return spell_display_name(spell_num, false);
+}
+
+std::string spell_display_name(int spell_num, bool italian) {
 	if(spell_num == SPELL_RICORDO_HP) {
-		return "echoes of the past";
+		return italian ? "echi del passato" : "echoes of the past";
 	}
 	if(spell_num == SPELL_DESTINO_HP) {
-		return "threads of fate";
+		return italian ? "fili del destino" : "threads of fate";
 	}
 	int count = 0;
 	while(spells[count] != nullptr && *spells[count] != '\n') {
@@ -2518,7 +2224,51 @@ std::string spell_display_name(int spell_num) {
 	if(spell_num < 1 || spell_num > count) {
 		return "UNDEFINED(" + std::to_string(spell_num) + ")";
 	}
-	return spells[spell_num - 1];
+	const char* const* table = italian ? spells_ita : spells;
+	const char* name = table[spell_num - 1];
+	if(name == nullptr || *name == '\0') {
+		name = spells[spell_num - 1];
+	}
+	return name ? name : "";
+}
+
+const char* spell_list_name(int zero_based_index, bool italian) {
+	if(zero_based_index < 0) {
+		return "";
+	}
+	const char* const* table = italian ? spells_ita : spells;
+	if(table[zero_based_index] == nullptr || *table[zero_based_index] == '\n') {
+		return "";
+	}
+	if(italian && (table[zero_based_index][0] == '\0') && spells[zero_based_index]) {
+		return spells[zero_based_index];
+	}
+	return table[zero_based_index];
+}
+
+std::string spell_practice_label(int zero_based_index, bool italian) {
+	const char* primary = spell_list_name(zero_based_index, italian);
+	if(primary == nullptr || *primary == '\0') {
+		return "";
+	}
+	/* EN: solo nome comando. IT: "calcio (kick)" per sapere cosa digitare. */
+	if(!italian) {
+		return primary;
+	}
+	const char* en = spell_list_name(zero_based_index, false);
+	if(en == nullptr || *en == '\0' || *primary == '!' || *en == '!' ||
+	   strcasecmp(primary, en) == 0) {
+		return primary;
+	}
+	return std::string(primary) + " (" + en + ")";
+}
+
+int search_spell_name(const char* argument, int begin, int length, int mode) {
+	int n = old_search_block(argument, begin, length, spells, mode);
+	if(n > 0) {
+		return n;
+	}
+	return old_search_block(argument, begin, length, spells_ita, mode);
 }
 
 } // namespace Alarmud

@@ -202,7 +202,7 @@ void ListaOggetti(struct char_data* ch, int quest)
 		descBW.append(ParseAnsiColors(0, obj->short_description));
 		len = descBW.length();
 
-		sprinttype(GET_ITEM_TYPE(obj), item_types_ita, buf2);
+		sprinttype(GET_ITEM_TYPE(obj), item_types_for(ch), buf2);
 		len += strlen(buf2);
 
 		if(len > maxlen)
@@ -238,7 +238,7 @@ void ListaOggetti(struct char_data* ch, int quest)
 		descBW.append(ParseAnsiColors(0, obj->short_description)).append(" ").append(IS_RARE(obj) ? "[raro]" : quest == ACHIE_QUEST_XARAH && !IS_RARE(obj) ? get_last_word(obj->name) : "").append("");
 		len = desc.length() - descBW.length();
 
-		sprinttype(GET_ITEM_TYPE(obj), item_types_ita, buf2);
+		sprinttype(GET_ITEM_TYPE(obj), item_types_for(ch), buf2);
 		buf = "$c0013[$c0011%4d$c0013]$c0007 %-" + std::to_string(maxlen + 3 + len) + "s %s%-" + std::to_string(strlen(buf2)) + "s\n\r";
 
 		boost::format fmt(buf);

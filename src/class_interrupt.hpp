@@ -7,7 +7,7 @@
 
 namespace Alarmud {
 
-/** Melee / ranger / psi — comandi. */
+/** Melee / ranger / psi - comandi. */
 ACTION_FUNC(do_hilt_smash);
 ACTION_FUNC(do_fury_howl);
 ACTION_FUNC(do_pressure_point);
@@ -15,7 +15,7 @@ ACTION_FUNC(do_cheap_shot);
 ACTION_FUNC(do_tactical_strike);
 ACTION_FUNC(do_mind_spike);
 
-/** Caster / paladin — via cast '…'. */
+/** Caster / paladin - via cast '…'. */
 void cast_holy_rebuke(byte level, struct char_data* ch, const char* arg, int type,
 					  struct char_data* tar_ch, struct obj_data* tar_obj);
 void cast_spellshatter(byte level, struct char_data* ch, const char* arg, int type,

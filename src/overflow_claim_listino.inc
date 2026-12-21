@@ -32,28 +32,28 @@ struct AffectRate {
 };
 
 constexpr AffectRate kAffectRates[] = {
-	/* Stats — listino 15 mega / pt */
+	/* Stats - listino 15 mega / pt */
 	{ APPLY_STR, 150, 1 },
 	{ APPLY_DEX, 150, 1 },
 	{ APPLY_INT, 150, 1 },
 	{ APPLY_WIS, 150, 1 },
 	{ APPLY_CON, 150, 1 },
 	{ APPLY_CHR, 150, 1 },
-	/* Pool — listino */
+	/* Pool - listino */
 	{ APPLY_MANA, 225, 10 },      /* 22.5 / 10 */
 	{ APPLY_HIT, 450, 10 },       /* 45 / 10 */
 	{ APPLY_MOVE, 150, 10 },      /* 15 / 10 */
 	{ APPLY_MANA_REGEN, 225, 5 }, /* 22.5 / 5 */
 	{ APPLY_HIT_REGEN, 225, 5 },
 	{ APPLY_MOVE_REGEN, 150, 5 }, /* 15 / 5 */
-	/* Combat — listino */
+	/* Combat - listino */
 	{ APPLY_AC, 100, 10 },        /* Armor -10 → 10 mega */
 	{ APPLY_HITROLL, 450, 1 },    /* 45 */
 	{ APPLY_DAMROLL, 1000, 1 },   /* 100 */
 	{ APPLY_SPELLPOWER, 1000, 1 },
 	{ APPLY_HITNDAM, 1450, 1 },   /* hit+dam stima */
 	{ APPLY_HITNSP, 1450, 1 },
-	/* Save — stima (non in listino): save_all 40M/pt, singoli 15M */
+	/* Save - stima (non in listino): save_all 40M/pt, singoli 15M */
 	{ APPLY_SAVE_ALL, 400, 1 },
 	{ APPLY_SAVING_PARA, 150, 1 },
 	{ APPLY_SAVING_ROD, 150, 1 },
@@ -121,7 +121,7 @@ constexpr SpellMega kSpellRates[] = {
 	{ SPELL_CAUSE_SERIOUS, 100 },
 	{ SPELL_BLINDNESS, 150 },
 	{ SPELL_CAUSE_CRITICAL, 150 },
-	/* Utility / detect — stima */
+	/* Utility / detect - stima */
 	{ SPELL_DETECT_MAGIC, 10 },
 	{ SPELL_DETECT_INVISIBLE, 15 },
 	{ SPELL_DETECT_EVIL, 10 },
@@ -131,7 +131,7 @@ constexpr SpellMega kSpellRates[] = {
 	{ SPELL_CONT_LIGHT, 15 },
 	{ SPELL_IDENTIFY, 25 },
 	{ SPELL_KNOW_ALIGNMENT, 15 },
-	/* Cure / buff comuni — stima */
+	/* Cure / buff comuni - stima */
 	{ SPELL_CURE_LIGHT, 15 },
 	{ SPELL_CURE_SERIOUS, 35 },
 	{ SPELL_CURE_CRITIC, 55 },
@@ -150,7 +150,7 @@ constexpr SpellMega kSpellRates[] = {
 	{ SPELL_AID, 40 },
 	{ SPELL_HASTE, 80 },
 	{ SPELL_SLOW, 50 },
-	/* Combat big — stima */
+	/* Combat big - stima */
 	{ SPELL_HEAL, 100 },
 	{ SPELL_MINOR_HEAL, 40 },
 	{ SPELL_SANCTUARY, 120 },
@@ -163,7 +163,7 @@ constexpr SpellMega kSpellRates[] = {
 	{ SPELL_SUMMON, 70 },
 	{ SPELL_RESURRECTION, 200 },
 	{ SPELL_MANA, 50 },
-	/* Offense — stima da listino attacco + potenza */
+	/* Offense - stima da listino attacco + potenza */
 	{ SPELL_MAGIC_MISSILE, 25 },
 	{ SPELL_BURNING_HANDS, 35 },
 	{ SPELL_SHOCKING_GRASP, 40 },
@@ -201,10 +201,13 @@ constexpr int kSpellUnknownMegaMin = 15;
 constexpr int kSpellUnknownMegaMax = 120;
 constexpr int kSpellUnknownMegaPerLearnLevel = 2;
 
-/** AC sul proto armatura (value0): mega per punto AC — stima. */
+/** AC sul proto armatura (value0): mega per punto AC - stima. */
 constexpr int kArmorAcMegaPerPoint = 5;
 
-/** Flag ARTIFACT in game (= ITEM_IMMUNE extra): mega listino Artifact. */
+/** Flag ARTIFACT in game (= ITEM_IMMUNE extra): mega BASE listino Artifact.
+ *  Solo fallback: il valore vero e' la regola edit_listino_rules
+ *  artifact_cost_xp x class_mult del proprietario (mono 100, bi 150, tri 200),
+ *  vedi overflow_artifact_flag_mega in inventory_overflow.cpp. */
 constexpr int kArtifactFlagMega = 100;
 
 /**

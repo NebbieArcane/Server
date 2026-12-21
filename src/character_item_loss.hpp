@@ -34,6 +34,8 @@ inline constexpr std::string_view kItemLossDisarm = "DISARM";
 inline constexpr std::string_view kItemLossJunk = "JUNK";
 inline constexpr std::string_view kItemLossDestroy = "DESTROY";
 inline constexpr std::string_view kItemLossCombatBreak = "COMBAT_BREAK";
+/** Oggetto disintegrato (incantesimo o psionico). */
+inline constexpr std::string_view kItemLossDisintegrate = "DISINTEGRATE";
 inline constexpr std::string_view kItemLossShopSell = "SHOP_SELL";
 inline constexpr std::string_view kItemLossAuction = "AUCTION";
 /** Eq/inventario finito sul cadavere alla morte del PG. */

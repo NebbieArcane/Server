@@ -623,9 +623,31 @@ void off_order_followers(struct char_data* ch, const std::string& command) {
 	off_order_send_ok(ch);
 }
 
+[[nodiscard]] bool off_viewer_has_pwp(const struct char_data* to, unsigned long flag) {
+	if(to == nullptr) {
+		return false;
+	}
+	const struct char_data* who = (to->desc && to->desc->original) ? to->desc->original : to;
+	return IS_SET(who->player.user_flags, flag);
+}
+
+[[nodiscard]] bool off_same_group(struct char_data* to, struct char_data* attacker) {
+	if(to == nullptr || attacker == nullptr) {
+		return false;
+	}
+	struct char_data* a = attacker;
+	if(IS_NPC(a) && a->master != nullptr) {
+		a = a->master;
+	}
+	if(a == to) {
+		return true;
+	}
+	return in_group_strict(to, a) || in_group_strict(a, to);
+}
+
 void off_kick_append_pwp_attacker(std::string& msg, int damage) {
 	msg += " $c0003[";
-	msg += std::to_string(damage);
+	msg += std::to_string(std::max(damage, 0));
 	msg += "]$c0007";
 }
 
@@ -634,44 +656,64 @@ void off_kick_append_pwp_victim(std::string& msg, int damage) {
 	if(damage > 0) {
 		msg += '-';
 	}
-	msg += std::to_string(damage);
+	msg += std::to_string(std::max(damage, 0));
 	msg += "]$c0007";
 }
 
 void off_kick_act_char(struct char_data* ch, struct char_data* victim,
                       const std::string& text) {
-	char buf[MAX_STRING_LENGTH];
-	std::snprintf(buf, sizeof(buf), "%s", text.c_str());
-	act(buf, FALSE, ch, ch->equipment[WIELD], victim, TO_CHAR);
+	act(text.c_str(), FALSE, ch, ch->equipment[WIELD], victim, TO_CHAR);
 }
 
 void off_kick_act_victim(struct char_data* ch, struct char_data* victim,
                          const std::string& text) {
-	char buf[MAX_STRING_LENGTH];
-	std::snprintf(buf, sizeof(buf), "%s", text.c_str());
-	act(buf, FALSE, ch, ch->equipment[WIELD], victim, TO_VICT);
+	act(text.c_str(), FALSE, ch, ch->equipment[WIELD], victim, TO_VICT);
 }
 
 void off_kick_act_room(struct char_data* ch, struct char_data* victim,
-                       const char* roomMsg) {
-	act(roomMsg, FALSE, ch, ch->equipment[WIELD], victim, TO_NOTVICT);
+                       const char* roomMsg, int damage) {
+	if(ch == nullptr || roomMsg == nullptr || *roomMsg == '\0') {
+		return;
+	}
+	struct room_data* rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return;
+	}
+	for(struct char_data* to = rp->people; to != nullptr; to = to->next_in_room) {
+		if(to == ch || to == victim) {
+			continue;
+		}
+		if(off_viewer_has_pwp(to, PWP_ALL_MODE)) {
+			std::string line = roomMsg;
+			if(off_same_group(to, ch)) {
+				off_kick_append_pwp_attacker(line, damage);
+			}
+			else {
+				off_kick_append_pwp_victim(line, damage);
+			}
+			act_to_one(line.c_str(), FALSE, ch, ch->equipment[WIELD], victim, to);
+		}
+		else {
+			act_to_one(roomMsg, FALSE, ch, ch->equipment[WIELD], victim, to);
+		}
+	}
 }
 
 void off_kick_emit_set(struct char_data* ch, struct char_data* victim,
                        const char* chLine, const char* victLine, const char* roomLine,
                        int damage) {
 	std::string msg = chLine;
-	if(IS_SET(ch->player.user_flags, PWP_MODE)) {
+	if(off_viewer_has_pwp(ch, PWP_MODE)) {
 		off_kick_append_pwp_attacker(msg, damage);
 	}
 	off_kick_act_char(ch, victim, msg);
 
 	msg = victLine;
-	if(IS_SET(victim->player.user_flags, PWP_MODE)) {
+	if(off_viewer_has_pwp(victim, PWP_MODE)) {
 		off_kick_append_pwp_victim(msg, damage);
 	}
 	off_kick_act_victim(ch, victim, msg);
-	off_kick_act_room(ch, victim, roomLine);
+	off_kick_act_room(ch, victim, roomLine, damage);
 }
 
 int off_kick_race_message_index(struct char_data* victim) {
@@ -1423,7 +1465,7 @@ ACTION_FUNC(do_bash) {
 		}
 	}
 
-	/* PhaseBoss: niente early-return — sotto forziamo il miss (rimbalzo + lag al PG). */
+	/* PhaseBoss: niente early-return - sotto forziamo il miss (rimbalzo + lag al PG). */
 
 	if(MOUNTED(victim)) {
 		send_to_char("Non puoi colpire la cavalcatura di qualcun altro!\n\r", ch);
@@ -1498,7 +1540,7 @@ ACTION_FUNC(do_bash) {
 	 */
 	bash_ok = !(percent > MIN(100, ch->skills[ SKILL_BASH ].learned));
 #endif
-	/* PhaseBoss: la carica rimbalza sempre — stesso lag/seduta del miss. */
+	/* PhaseBoss: la carica rimbalza sempre - stesso lag/seduta del miss. */
 	const bool bash_phase_boss = phase_boss_resists_crowd_control(victim);
 	if(bash_phase_boss) {
 		bash_ok = false;
@@ -2703,6 +2745,18 @@ ACTION_FUNC(do_berserk) {
 	//WAIT_STATE(ch, PULSE_VIOLENCE*3);
 }
 
+namespace {
+/** True se vict e' ancora nella lista dei personaggi (non estratto e non liberato). */
+[[nodiscard]] bool throw_target_still_listed(const struct char_data* vict) {
+	for(const struct char_data* k = character_list; k != nullptr; k = k->next) {
+		if(k == vict) {
+			return true;
+		}
+	}
+	return false;
+}
+} // namespace
+
 void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 				  struct char_data* ch) {
 	int w = o->obj_flags.weight, sz, max_range, range, there;
@@ -2755,7 +2809,12 @@ void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 			if(spud == targ) {
 				there = 1;
 				if(range_hit(ch, targ, range, o, dir, max_range)) {
-					if(targ && GET_POS(targ) > POSITION_DEAD) {
+					/* Il colpo puo' aver ucciso ed estratto il bersaglio: targ non si
+					 * legge piu' e l'oggetto atterra comunque nella stanza del colpo. */
+					if(!throw_target_still_listed(targ)) {
+						obj_to_room(o, rm);
+					}
+					else if(GET_POS(targ) > POSITION_DEAD) {
 						if(o->obj_flags.type_flag == ITEM_MISSILE &&
 								number(1, 100) < o->obj_flags.value[ 0 ]) {
 							act("$p finisce in pezzi.", TRUE, targ, o, 0, TO_ROOM);
@@ -2771,6 +2830,9 @@ void throw_weapon(struct obj_data* o, int dir, struct char_data* targ,
 						else {
 							obj_to_room(o, rm);
 						}
+					}
+					else {
+						obj_to_room(o, rm);
 					}
 					mudlog(LOG_CHECK, "Throw weapon has hit!");
 					return;
@@ -2969,7 +3031,7 @@ ACTION_FUNC(do_weapon_load) {
 		send_to_char("Devi impugnare un'arma per lanciare proiettili.\n\r", ch);
 		return;
 	}
-    if((GET_STR(ch) + GET_ADD(ch) / 3) < fw->obj_flags.value[ 0 ] && !IS_NPC(ch) ) // Montero 10-Sep-2018 act.off.cpp: se è un mob non considero la forza per il load missile
+    if((GET_STR(ch) + GET_ADD(ch) / 3) < fw->obj_flags.value[ 0 ] && !IS_NPC(ch) ) // Montero 10-Sep-2018 act.off.cpp: se e' un mob non considero la forza per il load missile
     {
 		mudlog(LOG_CHECK, "(%s) can't load (%s) because it requires (%d) strength "
 			   "to wield",

@@ -77,17 +77,6 @@ void legacy_convert_old_rent_to_new(const old_obj_file_u& old_st, obj_file_u& st
 void legacy_derive_resistance_from_file(const char_file_u& st, unsigned& immune,
 										unsigned& m_immune, unsigned& susc);
 
-/** One row for character_resistance migration (damage_type = IMM_* bit value). */
-struct LegacyResistanceRow {
-	unsigned damage_type;
-	short value;
-};
-
-/** Expand bitvectors to -100 / 0 / +100 rows per docs/resistance-bit-to-value.md */
-void legacy_resistance_rows_from_bitvectors(unsigned immune, unsigned m_immune,
-											unsigned susc,
-											std::vector<LegacyResistanceRow>& out);
-
 } /* namespace Alarmud */
 
 #endif /* SRC_LEGACY_LOADER_HPP_ */

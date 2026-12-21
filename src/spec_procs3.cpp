@@ -616,6 +616,13 @@ MOBSPECIAL_FUNC(timnus) {
 						if(!vict) {
 							return(FALSE);
 						}
+
+						/* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+						if(npc_own_anti_magic(ch)) {
+							MakeNiftyAttack(ch);
+							return false;
+						}
+
 						lspell = number(0,GetMaxLevel(ch));
 						if(!IS_PC(ch)) {
 							lspell += GetMaxLevel(ch)/5;
@@ -700,6 +707,11 @@ MOBSPECIAL_FUNC(winger) {
 
 	if(check_nomagic(ch, 0, 0))  {
 		return(FALSE);
+	}
+
+	/* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+	if(npc_own_anti_magic(ch)) {
+		return false;
 	}
 
 	if(IS_AFFECTED(ch, AFF_PARALYSIS)) {
@@ -1694,6 +1706,10 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 			return FALSE;
 		}
 		else {
+			/* globo anti-magia addosso: niente evocazioni */
+			if(npc_own_anti_magic(ch)) {
+				return false;
+			}
 			if(!ch->desc) {
 				if(Summoner(ch, cmd, arg, mob, type)) {
 					return(TRUE);
@@ -1735,6 +1751,11 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 
 	if(check_nomagic(ch, 0, 0)) {
 		return(FALSE);
+	}
+
+	/* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+	if(npc_own_anti_magic(ch)) {
+		return false;
 	}
 
 	if(number(0,1))
@@ -2066,23 +2087,28 @@ MOBSPECIAL_FUNC(cleric_imp) {
 	}
 
 
+	/* globo anti-magia addosso: ogni incantesimo svanirebbe, meglio non provarci */
+	if(npc_own_anti_magic(ch)) {
+		return false;
+	}
+
 	if(!ch->specials.fighting) {
 		if(GET_HIT(ch) < GET_MAX_HIT(ch)-10) {
 			if((lspell = GetMaxLevel(ch)) >= 20) {
 				act("$n utters the words 'What a Rush!'.", 1, ch,0,0,TO_ROOM);
-				cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Major);
 			}
 			else if(lspell > 12) {
 				act("$n utters the words 'Woah! I feel GOOD! Heh.'.", 1, ch,0,0,TO_ROOM);
-				cast_cure_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Critic);
 			}
 			else if(lspell > 8) {
 				act("$n utters the words 'I feel much better now!'.", 1, ch,0,0,TO_ROOM);
-				cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
 			}
 			else {
 				act("$n utters the words 'I feel good!'.", 1, ch,0,0,TO_ROOM);
-				cast_cure_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+				CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Light);
 			}
 		}
 	}
@@ -2155,7 +2181,7 @@ MOBSPECIAL_FUNC(cleric_imp) {
 		case 2:
 		case 3:
 			act("$n utters the words 'Moo ha ha!'.",1,ch,0,0,TO_ROOM);
-			cast_cause_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Light);
 			break;
 		case 4:
 		case 5:
@@ -2174,7 +2200,7 @@ MOBSPECIAL_FUNC(cleric_imp) {
 		case 9:
 		case 10:
 			act("$n utters the words 'Take That!'.",1,ch,0,0,TO_ROOM);
-			cast_cause_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Critic);
 			break;
 		case 11:
 			act("$n utters the words 'Burn Baby Burn'.",1,ch,0,0,TO_ROOM);
@@ -2195,7 +2221,7 @@ MOBSPECIAL_FUNC(cleric_imp) {
 			}
 			else {
 				act("$n utters the words 'Take That!'.",1,ch,0,0,TO_ROOM);
-				cast_cause_critic(GetMaxLevel(ch),ch,"",SPELL_TYPE_SPELL, vict, 0);
+				CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Critic);
 			}
 			break;
 		}
@@ -2204,7 +2230,7 @@ MOBSPECIAL_FUNC(cleric_imp) {
 		case 19:
 		default:
 			act("$n utters the words 'Hurts, doesn't it?!?'.",1,ch,0,0,TO_ROOM);
-			cast_harm(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, vict, 0);
+			CastClericHarm(GetMaxLevel(ch), ch, vict, ClericEnergyPower::Major);
 			break;
 		}
 
@@ -2243,7 +2269,7 @@ MOBSPECIAL_FUNC(cleric_imp) {
 		case 4:
 		case 5:
 			act("$n utters the words 'I feel good!'.", 1, ch,0,0,TO_ROOM);
-			cast_cure_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Light);
 			break;
 		case 6:
 		case 7:
@@ -2251,7 +2277,7 @@ MOBSPECIAL_FUNC(cleric_imp) {
 		case 9:
 		case 10:
 			act("$n utters the words 'I feel much better now!'.", 1, ch,0,0,TO_ROOM);
-			cast_cure_serious(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Serious);
 			break;
 		case 11:
 		case 12:
@@ -2260,12 +2286,12 @@ MOBSPECIAL_FUNC(cleric_imp) {
 		case 15:
 		case 16:
 			act("$n utters the words 'Woah! I feel GOOD! Heh.'.", 1, ch,0,0,TO_ROOM);
-			cast_cure_critic(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Critic);
 			break;
 		case 17:
 		case 18: /* heal */
 			act("$n utters the words 'What a Rush!'.", 1, ch,0,0,TO_ROOM);
-			cast_heal(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Major);
 			break;
 		default:
 			if(!HasActiveSanctuary(ch)) {
@@ -2596,7 +2622,7 @@ MOBSPECIAL_FUNC(Paladin) {
 		}
 		if(GET_HIT(ch) < GET_MAX_HIT(ch) / 2 && GET_MANA(ch) > GET_MANA(ch) / 2 &&
 				number(1, 6) > 4) {
-			cast_cure_light(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
+			CastClericHeal(GetMaxLevel(ch), ch, ch, ClericEnergyPower::Light);
 			return(TRUE);
 		}
 
@@ -3184,8 +3210,7 @@ MOBSPECIAL_FUNC(Beholder) {
 				mob->specials.fighting, TO_NOTVICT);
 			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
 				mob->specials.fighting, TO_VICT);
-			cast_harm(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
-					  mob->specials.fighting, 0);
+			CastClericHarm(GetMaxLevel(mob), mob, mob->specials.fighting, ClericEnergyPower::Major);
 			return TRUE;
 		}
 		else {
@@ -3631,9 +3656,13 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 							"indecisione, avvolge $n", 0, ch, 0, 0, TO_ROOM);
 						act("Il piccolo vortice scintillante, dopo un attimo di "
 							"indecisione, ti avvolge", 0, ch, 0, 0, TO_CHAR);
-						spell_dispel_magic(MAESTRO_DEI_CREATORI, mob, ch, NULL);
-						spell_remove_poison(MAESTRO_DEI_CREATORI, mob, ch, NULL);
-						spell_heal(MAESTRO_DEI_CREATORI, mob, ch, NULL);
+						/* globo anti-magia: il vortice svanisce, niente cure ne' dispel */
+						if(!blocked_by_anti_magic(mob, ch)) {
+							spell_dispel_magic(MAESTRO_DEI_CREATORI, mob, ch, NULL);
+							spell_remove_poison(MAESTRO_DEI_CREATORI, mob, ch, NULL);
+							CastClericHeal(MAESTRO_DEI_CREATORI, mob, ch,
+											ClericEnergyPower::Major);
+						}
 					}
 				}
 				else {

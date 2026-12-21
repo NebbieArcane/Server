@@ -37,6 +37,16 @@ void extract_char(struct char_data* ch) ;
 void extract_char_smarter(struct char_data* ch, long save_room,
 						  bool skip_body_save = false);
 void extract_obj(struct obj_data* obj) ;
+
+/** Finche' esiste, extract_obj non segnala gli oggetti legati ai PG: serve ai percorsi
+ *  che estraggono di proposito (rent, quit, forcerent). */
+class ExtractObjQuietScope {
+  public:
+	ExtractObjQuietScope();
+	~ExtractObjQuietScope();
+	ExtractObjQuietScope(const ExtractObjQuietScope&) = delete;
+	ExtractObjQuietScope& operator=(const ExtractObjQuietScope&) = delete;
+};
 const char* fname(const char* namelist) ;
 int generic_find(const char* arg, int bitvector, struct char_data* ch,struct char_data** tar_ch, struct obj_data** tar_obj) ;
 struct char_data* get_char(const char* name) ;
