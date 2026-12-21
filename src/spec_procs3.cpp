@@ -5327,12 +5327,14 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         return(TRUE);
                     }
 
+                    const int descriptor = QuestDescPack(zone_idx, off);
+
                     durata = GetMaxLevel(ch)/2;
                     spell_quest(durata, ch, ch, 0);
                     {
                         struct affected_type* qaf = QuestAffect(ch);
                         if(qaf) {
-                            qaf->modifier = QuestDescPack(zone_idx, off);
+                            qaf->modifier = descriptor;
                         }
                     }
 
@@ -5344,7 +5346,11 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         REMOVE_BIT(ch->specials.affected_by, AFF_GROUP);
                     }
 
-                    sprintf(buf, "%s Ho un contratto di caccia per te: la tua preda si aggira da qualche parte verso %s. Mettiti sulle sue tracce, ma non abbandonare quell'area o la perderai.", GET_NAME(ch), zonename_by_room(target_room));
+                    /* nome della preda: deterministico dallo stesso seed dello
+                     * spawn, cosi' coincide con quello che il player trovera'. */
+                    const std::string prey_name = QuestMobName(QuestSeed(QuestRealSelf(ch), descriptor));
+
+                    sprintf(buf, "%s Ho un contratto di caccia per te: la tua preda si chiama %s e si aggira da qualche parte verso %s. Mettiti sulle sue tracce, ma non abbandonare quell'area o la perderai.", GET_NAME(ch), prey_name.c_str(), zonename_by_room(target_room));
 
                 // Quest Achievement
                     if(IS_POLY(ch))
