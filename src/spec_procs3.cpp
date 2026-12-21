@@ -5082,33 +5082,64 @@ static constexpr int QUEST_CONTRACT_VNUM = QUEST_ZONE + 99;  /* 9799 */
  * Transiente (per nome pg), non persiste e non tocca il formato del pg. */
 static std::unordered_set<std::string> g_quest_leave_warned;
 
-/* Crea e consegna il Contratto di caccia (nota NODROP, obj QUEST_CONTRACT_VNUM),
- * personalizzato con nome preda e area. Se l'oggetto base non e' nel mondo
- * (Aree non aggiornate) salta silenziosamente: la quest resta valida. */
-static void QuestGiveContract(struct char_data* ch, const std::string& prey, const std::string& area) {
+/* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
+ * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
+ * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
+ * l'oggetto consegnato (per il gesto di consegna) o nullptr se l'oggetto base
+ * non e' nel mondo (Aree non aggiornate): in tal caso la quest resta valida. */
+static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
+                                          const std::string& subject, const std::string& area) {
     const int rnum = real_object(QUEST_CONTRACT_VNUM);
     if(rnum < 0) {
-        return;
+        return nullptr;
     }
     struct obj_data* contract = read_object(rnum, REAL);
     if(contract == nullptr) {
-        return;
+        return nullptr;
     }
-    obj_replace_dup_cstr(contract->name, "contratto caccia pergamena " + prey);
-    obj_replace_dup_cstr(contract->short_description, "un $c0003contratto di caccia$c0007 per " + prey);
-    obj_replace_dup_cstr(contract->description, "Un contratto di caccia sigillato giace qui.");
 
-    std::string body;
-    body  = "$c0015--- Gilda dei Mercenari ---$c0007\n\r\n\r";
-    body += "La Gilda ha vidimato un nuovo ingaggio a tuo nome.\n\r\n\r";
-    body += "  $c0011Obiettivo:$c0007   " + prey + "\n\r";
-    body += "  $c0011Avvistato a:$c0007 " + area + "\n\r\n\r";
-    body += "Mettiti sulle sue tracce. Quando sentirai la preda vicina non\n\r";
-    body += "darle tregua: al primo tentennamento ti sfuggira' per sempre.\n\r\n\r";
-    body += "$c0008Che gli Dei guidino la tua lama.$c0007\n\r";
+    std::string kind_kw;
+    std::string kind_short;
+    std::string body = "$c0015--- Gilda dei Mercenari ---$c0007\n\r\n\r";
+
+    switch(quest_type) {
+        case 0:  /* caccia */
+            kind_kw    = "caccia";
+            kind_short = "un $c0003contratto di caccia$c0007 per " + subject;
+            body += "La Gilda ha vidimato un nuovo ingaggio a tuo nome.\n\r\n\r";
+            body += "  $c0011Obiettivo:$c0007   " + subject + "\n\r";
+            body += "  $c0011Avvistato a:$c0007 " + area + "\n\r\n\r";
+            body += "Mettiti sulle sue tracce. Quando sentirai la preda vicina non\n\r";
+            body += "darle tregua: al primo tentennamento ti sfuggira' per sempre.\n\r\n\r";
+            body += "$c0008Che gli Dei guidino la tua lama.$c0007\n\r";
+            break;
+        case 1:  /* salvataggio */
+            kind_kw    = "salvataggio";
+            kind_short = "un $c0003contratto di salvataggio$c0007 per " + subject;
+            body += "La Gilda ti affida una missione di salvataggio.\n\r\n\r";
+            body += "  $c0011Da ritrovare:$c0007 " + subject + "\n\r";
+            body += "  $c0011Smarrito a:$c0007   " + area + "\n\r\n\r";
+            body += "Raggiungilo e proteggilo: se cade prima che tu lo metta in\n\r";
+            body += "salvo, l'ingaggio e' fallito.\n\r\n\r";
+            body += "$c0008Che gli Dei veglino sui tuoi passi.$c0007\n\r";
+            break;
+        default: /* ricerca/consegna o futuri: contratto generico */
+            kind_kw    = "ingaggio";
+            kind_short = "un $c0003contratto d'ingaggio$c0007 per " + subject;
+            body += "La Gilda ti affida un incarico.\n\r\n\r";
+            body += "  $c0011Dettagli:$c0007 " + subject + "\n\r";
+            body += "  $c0011Luogo:$c0007    " + area + "\n\r\n\r";
+            body += "$c0008Che gli Dei guidino i tuoi passi.$c0007\n\r";
+            break;
+    }
+
+    obj_replace_dup_cstr(contract->name, "contratto " + kind_kw + " pergamena " + subject);
+    obj_replace_dup_cstr(contract->short_description, kind_short);
+    obj_replace_dup_cstr(contract->description, "Un contratto della Gilda dei Mercenari giace qui.");
     obj_replace_dup_cstr(contract->action_description, body);
 
     obj_to_char(contract, ch);
+    return contract;
 }
 
 /* Bilanciamento della preda sulle potenzialita' del cacciatore. */
@@ -5366,6 +5397,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
 	char buf[MAX_STRING_LENGTH], buf2[MAX_STRING_LENGTH];
 	struct char_data* questor;
     struct char_data* quest_tgt;
+    struct obj_data* given_contract = nullptr;  /* contratto consegnato, per il gesto finale */
     int x, y, t, durata;
     int quest_type;     /* 0.Caccia 1.salvataggio 2.ricerca 3.Consegna */
 
@@ -5454,7 +5486,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     /* I dettagli vanno sul contratto (la battuta di do_tell si
                      * troncava): qui solo nome + "eccoti il contratto". */
-                    QuestGiveContract(ch, prey_name, zonename_by_room(target_room));
+                    given_contract = QuestGiveContract(ch, 0, prey_name, zonename_by_room(target_room));
 
                     sprintf(buf, "%s Ho un contratto di caccia per te: la tua preda si chiama %s, eccoti il contratto con i dettagli. Mettiti sulle sue tracce, e buona fortuna.", GET_NAME(ch), prey_name.c_str());
 
@@ -5563,6 +5595,11 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         }
                     }
 
+                    if(quest_tgt != nullptr) {
+                        given_contract = QuestGiveContract(ch, 1, quest_tgt->player.name,
+                                                           zonename_by_room(quest_tgt->in_room));
+                    }
+
                     break;
                 }
                 case 2      :
@@ -5621,6 +5658,11 @@ MOBSPECIAL_FUNC(AssignQuest) {
         }
 
         do_tell(questor, buf, CMD_TELL);
+
+        /* gesto di consegna del contratto, dopo la battuta del questor */
+        if(given_contract != nullptr) {
+            act("$n ti consegna $p.", FALSE, questor, given_contract, ch, TO_VICT);
+        }
 
     } else {
         return(FALSE);
