@@ -24,6 +24,7 @@
 #include "utility.hpp"
 #include "procarea.hpp"
 #include "clan_symbol.hpp"
+#include "spec_procs3.hpp"   // REQUIEM 2026: QuestHuntGearLocked (equip lock caccia)
 
 namespace Alarmud {
 
@@ -261,6 +262,13 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 
 	if(!procarea_instance_wear_keyword_allowed(ch, keyword)) {
 		procarea_send_instance_wear_denied(ch, keyword);
+		return;
+	}
+
+	/* REQUIEM 2026: durante una caccia, finche' sei nella zona della preda non
+	 * puoi cambiare equipaggiamento (il mob e' tarato sui tuoi valori d'ingresso). */
+	if(QuestHuntGearLocked(ch)) {
+		send_to_char("Non puoi cambiare equipaggiamento mentre dai la caccia alla tua preda!\n\r", ch);
 		return;
 	}
 

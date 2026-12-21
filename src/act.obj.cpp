@@ -45,6 +45,7 @@
 #include "utility.hpp"
 #include "procarea.hpp"
 #include "character_item_loss.hpp"
+#include "spec_procs3.hpp"   // REQUIEM 2026: QuestHuntGearLocked (equip lock caccia)
 
 namespace Alarmud {
 
@@ -1536,6 +1537,12 @@ ACTION_FUNC(do_grab) {
 ACTION_FUNC(do_remove) {
 	if(ch == nullptr) {
 		mudlog(LOG_SYSERR, "ch==nullptr in do_remove (act.obj.cpp)");
+		return;
+	}
+
+	/* REQUIEM 2026: equip bloccato durante la caccia (vedi do_wear/wear). */
+	if(QuestHuntGearLocked(ch)) {
+		send_to_char("Non puoi cambiare equipaggiamento mentre dai la caccia alla tua preda!\n\r", ch);
 		return;
 	}
 

@@ -50,6 +50,7 @@
 #include "spells.hpp"        // for SKILL_MEDITATE, SKILL_MEMORIZE, SKILL_PI...
 #include "trap.hpp"          // for CheckForMoveTrap
 #include "utility.hpp"       // for exit_ok, FallOffMount, LearnFromMistake
+#include "spec_procs3.hpp"   // REQUIEM 2026: QuestHuntOnMove (quest di caccia)
 #include "vt_screen.hpp"     // display 2: uscite gia' nel pannello
 
 namespace Alarmud {
@@ -1231,6 +1232,12 @@ int RawMove(struct char_data* ch, int dir, int bCheckSpecial) {
 
 		SetStatus("return 17 in RawMove");
 		return (FALSE);
+	}
+
+	/* REQUIEM 2026: quest di caccia — rileva l'ingresso nella zona bersaglio
+	 * (spawn+bilanciamento della preda) o l'uscita dall'area (fallimento). */
+	if(IS_PC(ch)) {
+		QuestHuntOnMove(ch);
 	}
 
 	/*
