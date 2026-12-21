@@ -258,65 +258,146 @@ const char* zonename_by_room(int room) {
     return "un posto che non esiste [Errore]";
 }
 
-#define NUM_ZONERANGES 29
-int RandomRoomByLevel(int level) {
+/* REQUIEM 2026: zone bersaglio delle quest fisse, curate dalle aree reali e
+ * ordinate per difficolta' (minlvl = mediana del livello dei mob della zona).
+ * rescue_ok: zona bassa-media adatta al salvataggio (mediana <= 24). La caccia
+ * usa tutte le zone, il salvataggio solo quelle con rescue_ok. Escluse: zone
+ * senza mob, aree sicure/citta'/gilda/case e instance/evento. */
+struct quest_zone_type {
+    int   da_vnum;
+    int   a_vnum;
+    short minlvl;
+    bool  rescue_ok;
+};
 
-    int y, t;
+static const struct quest_zone_type quest_zones[] = {
+    {  7000,  7099,  1, true  },  /* Fogne (max 5) */
+    {  3900,  4099,  1, true  },  /* Moria 1-2 (max 8) */
+    { 21100, 21199,  1, true  },  /* Tor Ancient Road (max 60) */
+    {  4100,  4199,  2, true  },  /* Moria 3-4 (max 60) */
+    {  4800,  4899,  3, true  },  /* Borgo Imrryr (max 11) */
+    {  9200,  9399,  3, true  },  /* Hill Giant Smial (max 30) */
+    { 21200, 21268,  4, true  },  /* Troglodyte (max 22) */
+    {  5100,  5189,  4, true  },  /* drow city (max 25) */
+    { 22600, 22699,  4, true  },  /* Elven Forest (max 55) */
+    {  1700,  1799,  4, true  },  /* Monastero (max 61) */
+    {  9901, 10999,  5, true  },  /* Labirinto Tempio (max 10) */
+    {  7200,  7399,  6, true  },  /* Labirinto fogne (max 14) */
+    {  5800,  5899,  6, true  },  /* Colline Brea (max 20) */
+    {  1100,  1199,  6, true  },  /* Contea (max 21) */
+    {  4900,  4999,  6, true  },  /* Foresta Gwyldan (max 25) */
+    { 11000, 11099,  6, true  },  /* Castle Python (max 25) */
+    {  5000,  5099,  6, true  },  /* Great Eastern Desert (max 50) */
+    {  1400,  1499,  6, true  },  /* Scacchiera (max 51) */
+    {  5300,  5399,  8, true  },  /* Grande Piramide (max 33) */
+    {  2000,  2099,  8, true  },  /* Lower Pyramid (max 50) */
+    { 15800, 15999,  8, true  },  /* Skexie palace (max 50) */
+    {  6222,  6499,  8, true  },  /* Rhyana (max 52) */
+    {  1800,  1899,  9, true  },  /* Circo (max 19) */
+    {  9400,  9480, 10, true  },  /* Frost Giant Rift (max 25) */
+    { 17000, 17099, 10, true  },  /* White Plume Mtn (max 30) */
+    {  1900,  1943, 10, true  },  /* Jungle Chult (max 40) */
+    { 16000, 16099, 10, true  },  /* Eastern Mountains (max 50) */
+    { 16100, 16199, 10, true  },  /* Tzigano (max 50) */
+    { 18000, 18299, 10, true  },  /* Mordilnia (max 51) */
+    { 13300, 13699, 10, true  },  /* New Thalos (max 55) */
+    {  7400,  7499, 12, true  },  /* Tunnels (max 14) */
+    { 16900, 16999, 12, true  },  /* Licantropia (max 25) */
+    {  6800,  6899, 12, true  },  /* Arctica (max 28) */
+    { 20000, 20099, 14, true  },  /* Arachnos (max 50) */
+    { 18600, 18699, 15, true  },  /* Scala di Seta (max 25) */
+    {  7500,  7599, 15, true  },  /* Scogliera (max 40) */
+    { 13700, 13713, 15, true  },  /* Graecia (max 50) */
+    { 15500, 15599, 15, true  },  /* Terre Troll (max 50) */
+    {  9600,  9699, 15, true  },  /* Foresta Ragni (max 51) */
+    {  6600,  6699, 15, true  },  /* Prydain (max 60) */
+    {  5700,  5799, 16, true  },  /* Deserto dipinto (max 51) */
+    {  1944,  1999, 18, true  },  /* Jungle Pyramid Top (max 42) */
+    {  8100,  8199, 18, true  },  /* Bosco Cet 1 (max 50) */
+    { 13900, 13999, 20, true  },  /* Forest Rhowyn (max 20) */
+    {  6700,  6799, 20, true  },  /* Avamposto Dannati (max 28) */
+    { 27350, 27399, 20, true  },  /* Rupe Rossa (max 30) */
+    { 27400, 27499, 20, true  },  /* Terra di Sotto (max 35) */
+    { 13728, 13754, 20, true  },  /* Spooky Forest (max 40) */
+    {  6000,  6099, 20, true  },  /* Lorien (max 51) */
+    {  9800,  9899, 20, true  },  /* Citta Brea (max 51) */
+    {  5200,  5299, 20, true  },  /* Old Thalos (max 54) */
+    { 37100, 37399, 21, true  },  /* Mordor (max 60) */
+    { 13714, 13727, 22, true  },  /* Labors Hercules (max 40) */
+    { 17300, 17399, 22, true  },  /* Imrryr (max 51) */
+    {  5900,  5999, 22, true  },  /* Palude Bloslum (max 52) */
+    {  4200,  4499, 22, true  },  /* BofGorRak (max 60) */
+    { 32800, 32899, 23, true  },  /* Foresta Incantata (max 50) */
+    { 24700, 24799, 24, true  },  /* Catacombe Myst (max 37) */
+    {   900,   998, 24, true  },  /* Rifugi Oscuri (max 52) */
+    {  1500,  1699, 24, true  },  /* High Tower Sorcery (max 60) */
+    {  5400,  5499, 25, false },  /* pista battuta (max 35) */
+    {  4700,  4799, 25, false },  /* Rocca Quainor (max 50) */
+    {  8400,  8499, 25, false },  /* Canyon drago pietra (max 55) */
+    { 21000, 21099, 25, false },  /* Ershteep (max 55) */
+    {  3300,  3399, 26, false },  /* Palazzo Principi (max 52) */
+    { 13755, 13779, 27, false },  /* Ade (max 42) */
+    {  4600,  4699, 27, false },  /* Piana Battaglia (max 51) */
+    {  2800,  2899, 28, false },  /* Emerald (max 51) */
+    { 21800, 21899, 28, false },  /* Sauria (max 51) */
+    {  6200,  6221, 29, false },  /* Oscura Boscaglia (max 38) */
+    {  7600,  7699, 30, false },  /* Nastrond (max 39) */
+    { 18500, 18599, 30, false },  /* FogRiver (max 55) */
+    {  3400,  3499, 30, false },  /* Ator (max 60) */
+    { 19800, 19899, 34, false },  /* Guaracanos Grotte (max 45) */
+    {  7700,  7799, 35, false },  /* Utgard (max 35) */
+    {  5500,  5599, 35, false },  /* acquitrino (max 40) */
+    {  6100,  6199, 35, false },  /* Hypnos (max 51) */
+    { 19900, 19999, 35, false },  /* Guaracanos Delrean (max 55) */
+    { 24800, 25099, 35, false },  /* Abyss (max 59) */
+    {  5600,  5699, 39, false },  /* Villaggio pigmei (max 51) */
+    {  2900,  3099, 41, false },  /* Myst campagna (max 60) */
+    { 16600, 16699, 45, false },  /* Hoeur (max 60) */
+};
 
-    struct range_vnum_type {
-        int da_vnum;
-        int a_vnum;
-    };
+/* Stanza casuale in una zona bersaglio adatta al livello. rescue_only limita al
+ * pool basse-medie (salvataggio); la caccia usa tutte le zone. -1 se nulla. */
+int RandomRoomByLevel(int level, bool rescue_only) {
+    const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
 
-    struct range_vnum_type zone_list[NUM_ZONERANGES]= {
-        {3004,3049},    /* Myst */
-        {32501,32549},  /* Municipio */
-        {18010,18249},  /* Mordilnia */
-        {1810,1849},    /* Circo */
-        {1410,1449},    /* Scacchiera */
-        {11001,11059},  /* Castle Python */
-        {3910,4149},    /* Moria */
-        {4220,4449},    /* BofGorRak */
-        {24001,24016},  /* Scuola di Magia */
-        {13714,13727},  /* Fatiche di Ercole */
-        {13755,13779},  /* Ade */
-        {8406,8434},    /* Isgha */
-        {9601,9631},    /* Spider Forest */
-        {13780,13797},  /* Olimpo */
-        {16101,16120},  /* Tzigani */
-        {6201,6221},    /* Oscura Boscaglia */
-        {27401,27480},  /* Terra di sotto */
-        {32800,32880},  /* Foresta Incantata */
-        {16901,16931},  /* Licantropia */
-        {3302,3320},    /* Palazzo dei Principi */
-        {6230,6351},    /* Rhyana */
-        {13423,13481},  /* New Thalos */
-        {17301,17345},  /* Ymrrir */
-        {16615,16630},  /* Hoeur */
-        {27002,27092},  /* Tyr Zone */
-        {1910,1961},    /* Jungla e Piramide del Culto */
-        {2801,2830},    /* Emerald */
-        {19806,19882},  /* Guaracanos spiaggia */
-        {19901,19926}   /* Foresta Delrean */
-    };
-
-    if(level >= PRINCIPE) {
-        t = NUM_ZONERANGES-1;
-    } else {
-        if(level > INIZIATO) {
-            t = 21;
-        } else {
-            t = 5;
+    /* zone eleggibili: entro il livello e, per il salvataggio, basse-medie */
+    int eligible[128];
+    int ne = 0;
+    for(int i = 0; i < NZ && ne < 128; i++) {
+        if(rescue_only && !quest_zones[i].rescue_ok) {
+            continue;
+        }
+        if(quest_zones[i].minlvl <= level) {
+            eligible[ne++] = i;
         }
     }
+    /* fallback: nessuna entro livello -> la piu' facile del pool richiesto
+     * (la tabella e' ordinata per minlvl crescente) */
+    if(ne == 0) {
+        for(int i = 0; i < NZ; i++) {
+            if(rescue_only && !quest_zones[i].rescue_ok) {
+                continue;
+            }
+            eligible[ne++] = i;
+            break;
+        }
+    }
+    if(ne == 0) {
+        return -1;
+    }
 
-    y = number(0,t);
-    do {
-        t = number(zone_list[y].da_vnum,zone_list[y].a_vnum);
-    } while (!real_roomp(t) || IS_SET(real_roomp(t)->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL));
-
-    return(t);
-
+    /* alcune zone eleggibili, dentro ognuna alcune stanze valide (anti-hang) */
+    for(int zt = 0; zt < 40; zt++) {
+        const struct quest_zone_type& z = quest_zones[eligible[number(0, ne - 1)]];
+        for(int rt = 0; rt < 40; rt++) {
+            const int r = number(z.da_vnum, z.a_vnum);
+            struct room_data* rp = real_roomp(r);
+            if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
+                return r;
+            }
+        }
+    }
+    return -1;
 }
 
 extern void store_mail(char* to, char* from, char* message_pointer);

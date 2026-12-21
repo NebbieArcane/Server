@@ -5054,6 +5054,11 @@ static int QuestRandomRoomInZone(int zone_idx) {
         if(rp == nullptr || rp->zone != zone_idx) {
             continue;
         }
+        /* stanza effettivamente usata: deve avere una descrizione pertinente
+         * (molte stanze nei range sono segnaposto inutilizzati, desc vuota) */
+        if(rp->description == nullptr || strlen(rp->description) < 10) {
+            continue;
+        }
         /* no_mob/deathtrap/private/peaceful e stanze teleport */
         if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
             continue;
@@ -5117,9 +5122,9 @@ static bool QuestBadAreaName(const char* nm) {
 
 /* Sceglie una stanza bersaglio in una zona con nome reale (non "free"/speciale).
  * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = zona. */
-static int QuestPickTargetRoom(struct char_data* ch, int* zone_out) {
+static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_only) {
     for(int tries = 0; tries < 80; tries++) {
-        const int r = RandomRoomByLevel(GetMaxLevel(ch));
+        const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only);
         struct room_data* rp = real_roomp(r);
         if(rp == nullptr) {
             continue;
@@ -5539,7 +5544,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                      * la preda viene istanziata e bilanciata quando il cacciatore
                      * entra nella zona -> QuestHuntOnEnterRoom/QuestSpawnTarget. */
                     int zone_idx = -1;
-                    const int target_room = QuestPickTargetRoom(ch, &zone_idx);
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, false);  /* caccia: tutte le zone */
                     const int off = QuestPickVnumOffset();
 
                     if(zone_idx < 0 || off < 0) {
@@ -5608,7 +5613,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                      * differenza della caccia, il player puo' entrare e uscire
                      * liberamente: nessun fallimento all'uscita, nessun lock. */
                     int zone_idx = -1;
-                    const int target_room = QuestPickTargetRoom(ch, &zone_idx);
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, true);  /* salvataggio: solo zone basse-medie */
                     const int off = QuestPickVnumOffset();
 
                     if(zone_idx < 0 || off < 0) {

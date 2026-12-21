@@ -84,7 +84,7 @@ inline bool char_save_quota_blocks(struct char_data* ch, struct obj_data* obj) {
 int DetermineExp(struct char_data* mob, int exp_flags);
 int dice(int number, int size);
 const char* zonename_by_room(int room);
-int RandomRoomByLevel(int level);
+int RandomRoomByLevel(int level, bool rescue_only);
 int EgoBladeSave(struct char_data* ch);
 int EgoSave(struct char_data* ch);
 int EqWBits(struct char_data* ch, const unsigned int bits);
