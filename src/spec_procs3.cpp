@@ -45,6 +45,7 @@
 #include "magic.hpp"
 #include "magic2.hpp"
 #include "procarea_rune_fragments.hpp"
+#include "procarea_balance.hpp"
 #include "mail.hpp"
 #include "mindskills1.hpp"
 #include "mobact.hpp"
@@ -5469,6 +5470,32 @@ static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_t
     GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
     quest_tgt->points.hitroll = (GetMaxLevel(ch)/2)+ch->points.hitroll;
     quest_tgt->points.damroll = (GetMaxLevel(ch)/10)+ch->points.damroll;
+
+    /* Monaco: la preda e' leggermente piu' dura, bilanciata come i boss finali
+     * ARANCIONI delle dimensioni effimere. Applico il loro combat_ratio (il
+     * mob_mult del tier Arancione, default 1.20) con la stessa distribuzione
+     * del boss procarea: HP e damroll * ratio, dadi di danno e hitroll * sqrt(ratio). */
+    if(HasClass(ch, CLASS_MONK)) {
+        const float ratio = procarea_rewards_config().crystal[3].mob_mult;  /* 3 = Arancione */
+        if(ratio > 1.0f) {
+            const float root = sqrt(ratio);
+            quest_tgt->points.max_hit =
+                std::max(1, static_cast<int>(quest_tgt->points.max_hit * ratio));
+            GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+            quest_tgt->points.damroll =
+                std::clamp(static_cast<int>(quest_tgt->points.damroll * ratio), -30, 40);
+            quest_tgt->points.hitroll =
+                std::clamp(static_cast<int>(quest_tgt->points.hitroll * root), -50, 50);
+            if(quest_tgt->specials.damnodice > 0) {
+                quest_tgt->specials.damnodice =
+                    std::clamp(static_cast<int>(quest_tgt->specials.damnodice * root), 1, 50);
+            }
+            if(quest_tgt->specials.damsizedice > 0) {
+                quest_tgt->specials.damsizedice =
+                    std::clamp(static_cast<int>(quest_tgt->specials.damsizedice * root), 1, 127);
+            }
+        }
+    }
 }
 
 /* Bilanciamento del disperso (salvataggio) sulle potenzialita' del questante. */
