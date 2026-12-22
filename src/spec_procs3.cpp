@@ -5062,6 +5062,10 @@ static int QuestRandomRoomInZone(int zone_idx) {
         if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
             continue;
         }
+        /* niente spawn in stanze subacquee */
+        if(rp->sector_type == SECT_UNDERWATER) {
+            continue;
+        }
         if(IS_SET(TELE_COUNT, rp->tele_mask)) {
             continue;
         }

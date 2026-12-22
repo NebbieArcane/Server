@@ -396,7 +396,8 @@ int RandomRoomByLevel(int level, bool rescue_only) {
         for(int rt = 0; rt < 40; rt++) {
             const int r = number(z.da_vnum, z.a_vnum);
             struct room_data* rp = real_roomp(r);
-            if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
+            if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)
+               && rp->sector_type != SECT_UNDERWATER) {
                 return r;
             }
         }
