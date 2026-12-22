@@ -1277,14 +1277,34 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		return true;
 	}
 
-	/* Indizio: se il bersaglio e' istanziato (sei gia' nella zona) indico la
-	 * stanza esatta; altrimenti ricavo la zona bersaglio dal descrittore della
-	 * quest (caccia/salvataggio non ancora spawnati, oppure ricerca). */
-	std::string hint;
+	/* In zona (bersaglio istanziato nella mia stessa zona) -> stanza esatta.
+	 * Fuori zona -> pagina dell'atlante con le direzioni dal Crocevia; se per
+	 * quella zona non c'e' rotta (non raggiungibile a piedi) ripiego sul vecchio
+	 * indizio testuale col nome area. */
+	bool give_room = false;
 	if(ask_quest_refresh_target(ch)) {
+		const struct room_data* const here  = real_roomp(ch->in_room);
+		const struct room_data* const there = real_roomp(ch->specials.quest_ref->in_room);
+		if(here != nullptr && there != nullptr && here->zone == there->zone) {
+			give_room = true;
+		}
+	}
+
+	std::string hint;
+	bool        give_atlas = false;
+	int         atlas_zone = -1;
+	if(give_room) {
 		hint = ask_quest_build_location_hint(ch);
 	} else {
-		hint = QuestHintLine(ch);
+		atlas_zone = QuestTargetZoneIndex(ch);
+		if(atlas_zone >= 0 && QuestAtlasRoute(atlas_zone) != nullptr) {
+			give_atlas = true;
+			hint = ask_quest_prefixed_line(ch,
+			    "E' lontano da qui. Tieni, una pagina dell'atlante delle nebbie: "
+			    "seguila dal Crocevia e lo troverai.");
+		} else {
+			hint = QuestHintLine(ch);
+		}
 	}
 	if(hint.empty()) {
 		ask_quest_npc_tell(
@@ -1307,6 +1327,20 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		payMsg << "Paghi " << format_thousands(price) << " monete a " << comm_display_name(vict)
 		       << " per le sue informazioni. \n\r";
 		send_to_char(payMsg.str().c_str(), ch);
+	}
+
+	/* consegna fisica della pagina dopo il pagamento */
+	if(give_atlas) {
+		struct obj_data* const page = QuestGiveAtlasPage(ch, atlas_zone);
+		if(page != nullptr) {
+			act("$n ti consegna $p.", FALSE, vict, page, ch, TO_VICT);
+		} else {
+			/* oggetto base assente (Aree non aggiornate): ripiego sul testo */
+			hint = QuestHintLine(ch);
+			if(hint.empty()) {
+				return true;
+			}
+		}
 	}
 
 	ask_quest_npc_tell(vict, ch, hint);

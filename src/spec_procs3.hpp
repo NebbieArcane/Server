@@ -17,6 +17,8 @@ bool QuestHuntWalkBlocked(struct char_data* ch, long new_room);
 bool QuestHuntGearLocked(struct char_data* ch);
 bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj);
 std::string QuestHintLine(struct char_data* ch);
+int QuestTargetZoneIndex(struct char_data* ch);
+struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx);
 MOBSPECIAL_FUNC(AcidBlob);
 OBJSPECIAL_FUNC(AntiSunItem);
 MOBSPECIAL_FUNC(Barbarian);

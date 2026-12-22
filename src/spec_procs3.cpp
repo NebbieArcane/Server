@@ -5309,6 +5309,55 @@ static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
     return contract;
 }
 
+/* Vnum della "pagina dell'atlante delle nebbie": penultimo slot del range quest,
+ * nota leggibile personalizzata con le direzioni dal Crocevia alla zona. */
+static constexpr int QUEST_ATLAS_VNUM = QUEST_ZONE + 98;  /* 9798 */
+
+/* Indice-zona bersaglio della quest attiva su ch (dal descrittore), o -1. */
+int QuestTargetZoneIndex(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return -1;
+    }
+    return QuestDescZone(af->modifier);
+}
+
+/* Crea e consegna una pagina dell'atlante con le direzioni (a piedi) dal Crocevia
+ * all'ingresso della zona zone_idx. Ritorna l'oggetto (per il gesto di consegna)
+ * o nullptr se non c'e' rotta per quella zona o l'oggetto base non e' nel mondo. */
+struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx) {
+    if(ch == nullptr) {
+        return nullptr;
+    }
+    const char* route = QuestAtlasRoute(zone_idx);
+    if(route == nullptr || route[0] == '\0') {
+        return nullptr;
+    }
+    const int rnum = real_object(QUEST_ATLAS_VNUM);
+    if(rnum < 0) {
+        return nullptr;
+    }
+    struct obj_data* page = read_object(rnum, REAL);
+    if(page == nullptr) {
+        return nullptr;
+    }
+    const char* zn = QuestZoneNameByIndex(zone_idx);
+    if(zn == nullptr || QuestBadAreaName(zn)) {
+        zn = "terre lontane";
+    }
+
+    std::ostringstream os;
+    os << "$c0015--- Atlante delle Nebbie ---$c0007\n\r\n\r";
+    os << "Una pagina vergata a mano, con il cammino da $c0011Il Crocevia$c0007\n\r";
+    os << "fino a " << zn << ":\n\r\n\r";
+    os << "  $c0003" << route << "$c0007\n\r\n\r";
+    os << "$c0008(n nord, e est, s sud, w ovest, u alto, d basso)$c0007\n\r";
+
+    obj_replace_dup_cstr(page->action_description, os.str());
+    obj_to_char(page, ch);
+    return page;
+}
+
 /* Bilanciamento della preda sulle potenzialita' del cacciatore. */
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
     if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
