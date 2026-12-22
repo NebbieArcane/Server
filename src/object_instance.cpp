@@ -2018,6 +2018,19 @@ bool object_instance_normalize_stored(unsigned* item_number,
 			changed = true;
 		}
 	}
+
+	if(!changed && (!instance_id || *instance_id == 0)) {
+		unsigned base = 0;
+		const unsigned long long id =
+			clan_symbol_find_active_instance(*item_number, &base);
+		if(id != 0 && base > 0) {
+			*item_number = base;
+			if(instance_id) {
+				*instance_id = id;
+			}
+			changed = true;
+		}
+	}
 	return changed;
 }
 
@@ -2036,6 +2049,17 @@ obj_data* object_instance_load_stored(int item_number, unsigned long long instan
 		unsigned base = 0;
 		const unsigned long long id =
 			object_instance_find_by_legacy_edit(static_cast<unsigned>(item_number), &base);
+		if(id != 0) {
+			struct obj_data* obj = object_instance_materialize(id);
+			if(obj) {
+				return obj;
+			}
+		}
+	}
+
+	if(item_number > 0) {
+		const unsigned long long id =
+			clan_symbol_find_active_instance(static_cast<unsigned>(item_number));
 		if(id != 0) {
 			struct obj_data* obj = object_instance_materialize(id);
 			if(obj) {

@@ -7641,6 +7641,7 @@ long refund_apply_items(struct char_data* ch, const std::string& name, RefundRes
 		const int before = refund_count_objs(victim->carrying);
 		obj_store_to_char_by_parent(victim, rows, nullptr);
 		const int given = refund_count_objs(victim->carrying) - before;
+		edit_pool_migrate_char(victim);
 		do_save(victim, "", 0);
 		msg << "Refund " << label << ": $c0011" << given << "$c0007 oggetti messi nell'inventario di $c0015"
 			<< name << "$c0007 (in gioco)";

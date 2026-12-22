@@ -45,6 +45,26 @@ void edit_pool_accumulate_obj_delta(const struct obj_data* obj,
  */
 bool edit_pool_strip_obj(struct obj_data* obj, const struct obj_data* proto);
 
+/** Esito dello strip-only delle resistenze editabili su un oggetto. */
+struct EditPoolResistStripResult {
+	unsigned removed_immune = 0;
+	unsigned removed_m_immune = 0;
+	bool pool_restored = false;
+
+	[[nodiscard]] bool stripped() const noexcept {
+		return removed_immune != 0u || removed_m_immune != 0u;
+	}
+};
+
+/**
+ * Strip-only delle resistenze editabili (APPLY_IMMUNE/APPLY_M_IMMUNE oltre il
+ * prototipo) su un singolo oggetto, senza accreditare nulla nel pool del PG.
+ * Esclude simboli del clan e premi procarea; preserva bit del prototipo, bit
+ * non editabili e polveri (dust_*). Se proto e' nullptr non tocca nulla.
+ */
+EditPoolResistStripResult edit_pool_strip_obj_resists(
+	struct obj_data* obj, const struct obj_data* proto);
+
 /**
  * Carica una copia temporanea del prototipo (base vnum, come la migrazione
  * pool: char_vnum, poi vnum, esclusi i 34k). nullptr se non risolvibile.
