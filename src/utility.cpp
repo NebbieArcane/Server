@@ -435,7 +435,7 @@ static const struct quest_route_type quest_routes[] = {
     {  33, "11e n 2e 3n e 4n 4w n e n w n" },  /* BofGorRak (max 60) */
     {  35, "11e s" },  /* Piana Battaglia (max 51) */
     {  36, "16w 3s 4w s e" },  /* Rocca Quainor (max 50) */
-    {  37, "" },  /* Borgo Imrryr (max 11) */
+    {  37, "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 2s 1e ...la mappa si interrompe" },  /* Borgo Imrryr (max 11) */
     {  38, "5s w" },  /* Foresta Gwyldan (max 25) */
     {  39, "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e" },  /* Great Eastern Desert (max 50) */
     {  40, "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d" },  /* drow city (max 25) */
@@ -453,15 +453,15 @@ static const struct quest_route_type quest_routes[] = {
     {  53, "4w 5n 2w 1n" },  /* Rhyana (max 52) */
     {  55, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 4n" },  /* Prydain (max 60) */
     {  56, "7s e 14s w n" },  /* Avamposto Dannati (max 28) */
-    {  57, "" },  /* Arctica (max 28) */
+    {  57, "4w 11n" },  /* Arctica (max 28) */
     {  59, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d" },  /* Fogne (max 5) */
     {  61, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d n d" },  /* Labirinto fogne (max 14) */
     {  62, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d 2w d" },  /* Tunnels (max 14) */
     {  63, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s" },  /* Scogliera (max 40) */
-    {  64, "" },  /* Nastrond (max 39) */
-    {  65, "" },  /* Utgard (max 35) */
+    {  64, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe" },  /* Nastrond (max 39) */
+    {  65, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe" },  /* Utgard (max 35) */
     {  69, "4w 1n 1w 4n" },  /* Bosco Cet 1 (max 50) */
-    {  72, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n" },  /* Canyon drago pietra (max 55) */
+    {  72, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe" },  /* Canyon drago pietra (max 55) */
     {  78, "8e 10n 2e 3n" },  /* Hill Giant Smial (max 30) */
     {  79, "" },  /* Frost Giant Rift (max 25) */
     {  81, "7s e s w" },  /* Foresta Ragni (max 51) */
@@ -474,8 +474,8 @@ static const struct quest_route_type quest_routes[] = {
     {  91, "21w s w s w n 2w s 6w 3n e" },  /* Spooky Forest (max 40) */
     {  92, "21w s w s w n 2w s 6w 3n 2e n" },  /* Ade (max 42) */
     {  96, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 5n" },  /* Forest Rhowyn (max 20) */
-    { 100, "" },  /* Terre Troll (max 50) */
-    { 102, "7s e 14s w 7s 8w 8n 2w" },  /* Skexie palace (max 50) */
+    { 100, "4w 18n w n d" },  /* Terre Troll (max 50) */
+    { 102, "7s e 14s w 7s 8w 8n 2w 3d" },  /* Skexie palace (max 50) */
     { 103, "9e" },  /* Eastern Mountains (max 50) */
     { 104, "11e 1n 2e 3n 1e 1n 5e 1s 3e" },  /* Tzigano (max 50) */
     { 108, "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s" },  /* Hoeur (max 60) */
@@ -484,7 +484,7 @@ static const struct quest_route_type quest_routes[] = {
     { 115, "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 2s 1e" },  /* Imrryr (max 51) */
     { 117, "7s 1e 9s" },  /* Mordilnia (max 51) */
     { 120, "21w s w s w n 2w s 6w 3n 2e s" },  /* FogRiver (max 55) */
-    { 121, "" },  /* Scala di Seta (max 25) */
+    { 121, "5n 3w 1u ...la mappa si interrompe" },  /* Scala di Seta (max 25) */
     { 132, "21w s w s w n 2w s 6w s" },  /* Guaracanos Grotte (max 45) */
     { 133, "" },  /* Guaracanos Delrean (max 55) */
     { 134, "7s e s 5w s w s e s" },  /* Arachnos (max 50) */
@@ -500,7 +500,7 @@ static const struct quest_route_type quest_routes[] = {
     { 155, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 4n e d" },  /* Terra di Sotto (max 35) */
     { 156, "11e 1n 1e 2n 1w 3n" },  /* Droll Gleinas (max 50) */
     { 167, "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 3s" },  /* Foresta Incantata (max 50) */
-    { 172, "7s e 14s w 7s 8w s" },  /* Mordor (max 60) */
+    { 172, "7s e 14s w 7s 8w 8s 3e n 3u" },  /* Mordor (max 60) */
 };
 
 /* Direzioni dell'atlante per l'indice zona dato, o nullptr se la zona non e'

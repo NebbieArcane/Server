@@ -5346,12 +5346,28 @@ struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx) {
         zn = "terre lontane";
     }
 
+    /* il marker di troncamento (se presente) va su riga propria, attenuato */
+    std::string rt(route);
+    std::string cut;
+    const std::string MARK = "la mappa si interrompe";
+    const std::size_t mp = rt.find(MARK);
+    if(mp != std::string::npos) {
+        cut = "...la mappa si interrompe";
+        rt.erase(mp);
+        while(!rt.empty() && (rt.back() == ' ' || rt.back() == '.')) {
+            rt.pop_back();
+        }
+    }
+
     std::ostringstream os;
     os << "$c0015--- Atlante delle Nebbie ---$c0007\n\r\n\r";
     os << "Una pagina vergata a mano, con il cammino da $c0011Il Crocevia$c0007\n\r";
     os << "fino a " << zn << ":\n\r\n\r";
-    os << "  $c0003" << route << "$c0007\n\r\n\r";
-    os << "$c0008(n nord, e est, s sud, w ovest, u alto, d basso)$c0007\n\r";
+    os << "  $c0003" << rt << "$c0007\n\r";
+    if(!cut.empty()) {
+        os << "  $c0008" << cut << "$c0007\n\r";
+    }
+    os << "\n\r$c0008(n nord, e est, s sud, w ovest, u alto, d basso)$c0007\n\r";
 
     obj_replace_dup_cstr(page->action_description, os.str());
     obj_to_char(page, ch);
