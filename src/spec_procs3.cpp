@@ -5559,6 +5559,13 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
         return false;  /* non e' l'oggetto della ricerca */
     }
 
+    /* Immortali: come caccia e salvataggio, la Gilda non li paga. Intercetto il
+     * give (ritorno true) cosi' l'oggetto non passa e non c'e' ricompensa. */
+    if(GetMaxLevel(ch) >= IMMORTALE) {
+        send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", ch);
+        return true;
+    }
+
     char buf[MAX_STRING_LENGTH];
     sprintf(buf, "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
     do_tell(questor, buf, CMD_TELL);
@@ -5577,7 +5584,21 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
     CheckAchie(ch, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
 
     extract_obj(item);
-    EndQuest(ch, false);  /* successo */
+
+    /* Successo: NON rimuovo STATUS_QUEST. Come caccia e salvataggio, l'effetto
+     * resta sul PG e scade da se', facendo da cooldown prima di poterne chiedere
+     * un'altra (EndQuest, che lo toglie, e' per morte/fallimento). Consumo solo
+     * il contratto. */
+    for(struct obj_data* o = ch->carrying; o != nullptr; ) {
+        struct obj_data* nxt = o->next_content;
+        if(o->item_number >= 0 && obj_index[o->item_number].iVNum == QUEST_CONTRACT_VNUM) {
+            extract_obj(o);
+            send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
+        }
+        o = nxt;
+    }
+    g_quest_leave_warned.erase(GET_NAME(ch));
+    unlink_quest_refs(ch);
     return true;
 }
 
