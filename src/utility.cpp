@@ -260,8 +260,9 @@ const char* zonename_by_room(int room) {
 
 /* REQUIEM 2026: zone bersaglio delle quest fisse, curate dalle aree reali e
  * ordinate per difficolta' (minlvl = mediana del livello dei mob della zona).
- * rescue_ok: zona bassa-media adatta al salvataggio (mediana <= 24). La caccia
- * usa tutte le zone, il salvataggio solo quelle con rescue_ok. Escluse: zone
+ * rescue_ok: zona scelta esplicitamente come adatta al salvataggio (lista curata,
+ * non piu' per mediana). Caccia e ricerca usano tutte le zone, il salvataggio solo
+ * quelle con rescue_ok. Escluse: zone
  * senza mob, aree sicure/citta'/gilda/case e instance/evento. */
 struct quest_zone_type {
     int   da_vnum;
@@ -271,66 +272,67 @@ struct quest_zone_type {
 };
 
 static const struct quest_zone_type quest_zones[] = {
-    {  7000,  7099,  1, true  },  /* Fogne (max 5) */
-    {  3900,  4099,  1, true  },  /* Moria 1-2 (max 8) */
-    { 21100, 21199,  1, true  },  /* Tor Ancient Road (max 60) */
-    {  4100,  4199,  2, true  },  /* Moria 3-4 (max 60) */
-    {  4800,  4899,  3, true  },  /* Borgo Imrryr (max 11) */
-    {  9200,  9399,  3, true  },  /* Hill Giant Smial (max 30) */
-    { 21200, 21268,  4, true  },  /* Troglodyte (max 22) */
-    {  5100,  5189,  4, true  },  /* drow city (max 25) */
-    { 22600, 22699,  4, true  },  /* Elven Forest (max 55) */
-    {  1700,  1799,  4, true  },  /* Monastero (max 61) */
-    {  9901, 10999,  5, true  },  /* Labirinto Tempio (max 10) */
-    {  7200,  7399,  6, true  },  /* Labirinto fogne (max 14) */
-    {  5800,  5899,  6, true  },  /* Colline Brea (max 20) */
+    {  7000,  7099,  1, false },  /* Fogne (max 5) */
+    {  3900,  4099,  1, false },  /* Moria 1-2 (max 8) */
+    { 21100, 21199,  1, false },  /* Tor Ancient Road (max 60) */
+    {    50,   190,  1, true  },  /* Le strade di Myst */
+    {  4100,  4199,  2, false },  /* Moria 3-4 (max 60) */
+    {  4800,  4899,  3, false },  /* Borgo Imrryr (max 11) */
+    {  9200,  9399,  3, false },  /* Hill Giant Smial (max 30) */
+    { 21200, 21268,  4, false },  /* Troglodyte (max 22) */
+    {  5100,  5189,  4, false },  /* drow city (max 25) */
+    { 22600, 22699,  4, false },  /* Elven Forest (max 55) */
+    {  1700,  1799,  4, false },  /* Monastero (max 61) */
+    {  9901, 10999,  5, false },  /* Labirinto Tempio (max 10) */
+    {  7200,  7399,  6, false },  /* Labirinto fogne (max 14) */
+    {  5800,  5899,  6, false },  /* Colline Brea (max 20) */
     {  1100,  1199,  6, true  },  /* Contea (max 21) */
-    {  4900,  4999,  6, true  },  /* Foresta Gwyldan (max 25) */
-    { 11000, 11099,  6, true  },  /* Castle Python (max 25) */
-    {  5000,  5099,  6, true  },  /* Great Eastern Desert (max 50) */
+    {  4900,  4999,  6, false },  /* Foresta Gwyldan (max 25) */
+    { 11000, 11099,  6, false },  /* Castle Python (max 25) */
+    {  5000,  5099,  6, false },  /* Great Eastern Desert (max 50) */
     {  1400,  1499,  6, true  },  /* Scacchiera (max 51) */
-    {  5300,  5399,  8, true  },  /* Grande Piramide (max 33) */
-    {  2000,  2099,  8, true  },  /* Lower Pyramid (max 50) */
-    { 15800, 15999,  8, true  },  /* Skexie palace (max 50) */
+    {  5300,  5399,  8, false },  /* Grande Piramide (max 33) */
+    {  2000,  2099,  8, false },  /* Lower Pyramid (max 50) */
+    { 15800, 15999,  8, false },  /* Skexie palace (max 50) */
     {  6222,  6499,  8, true  },  /* Rhyana (max 52) */
     {  1800,  1899,  9, true  },  /* Circo (max 19) */
-    {  9400,  9480, 10, true  },  /* Frost Giant Rift (max 25) */
-    { 17000, 17099, 10, true  },  /* White Plume Mtn (max 30) */
-    {  1900,  1943, 10, true  },  /* Jungle Chult (max 40) */
-    { 16000, 16099, 10, true  },  /* Eastern Mountains (max 50) */
+    {  9400,  9480, 10, false },  /* Frost Giant Rift (max 25) */
+    { 17000, 17099, 10, false },  /* White Plume Mtn (max 30) */
+    {  1900,  1943, 10, false },  /* Jungle Chult (max 40) */
+    { 16000, 16099, 10, false },  /* Eastern Mountains (max 50) */
     { 16100, 16199, 10, true  },  /* Tzigano (max 50) */
     { 18000, 18299, 10, true  },  /* Mordilnia (max 51) */
     { 13300, 13699, 10, true  },  /* New Thalos (max 55) */
-    {  7400,  7499, 12, true  },  /* Tunnels (max 14) */
+    {  7400,  7499, 12, false },  /* Tunnels (max 14) */
     { 16900, 16999, 12, true  },  /* Licantropia (max 25) */
-    {  6800,  6899, 12, true  },  /* Arctica (max 28) */
-    { 20000, 20099, 14, true  },  /* Arachnos (max 50) */
-    { 18600, 18699, 15, true  },  /* Scala di Seta (max 25) */
-    {  7500,  7599, 15, true  },  /* Scogliera (max 40) */
+    {  6800,  6899, 12, false },  /* Arctica (max 28) */
+    { 20000, 20099, 14, false },  /* Arachnos (max 50) */
+    { 18600, 18699, 15, false },  /* Scala di Seta (max 25) */
+    {  7500,  7599, 15, false },  /* Scogliera (max 40) */
     { 13700, 13713, 15, true  },  /* Graecia (max 50) */
-    { 15500, 15599, 15, true  },  /* Terre Troll (max 50) */
-    {  9600,  9699, 15, true  },  /* Foresta Ragni (max 51) */
-    {  6600,  6699, 15, true  },  /* Prydain (max 60) */
-    {  5700,  5799, 16, true  },  /* Deserto dipinto (max 51) */
-    {  1944,  1999, 18, true  },  /* Jungle Pyramid Top (max 42) */
+    { 15500, 15599, 15, false },  /* Terre Troll (max 50) */
+    {  9600,  9699, 15, false },  /* Foresta Ragni (max 51) */
+    {  6600,  6699, 15, false },  /* Prydain (max 60) */
+    {  5700,  5799, 16, false },  /* Deserto dipinto (max 51) */
+    {  1944,  1999, 18, false },  /* Jungle Pyramid Top (max 42) */
     {  8100,  8199, 18, true  },  /* Bosco Cet 1 (max 50) */
-    { 13900, 13999, 20, true  },  /* Forest Rhowyn (max 20) */
-    {  6700,  6799, 20, true  },  /* Avamposto Dannati (max 28) */
-    { 27350, 27399, 20, true  },  /* Rupe Rossa (max 30) */
-    { 27400, 27499, 20, true  },  /* Terra di Sotto (max 35) */
-    { 13728, 13754, 20, true  },  /* Spooky Forest (max 40) */
-    {  6000,  6099, 20, true  },  /* Lorien (max 51) */
-    {  9800,  9899, 20, true  },  /* Citta Brea (max 51) */
-    {  5200,  5299, 20, true  },  /* Old Thalos (max 54) */
-    { 37100, 37399, 21, true  },  /* Mordor (max 60) */
-    { 13714, 13727, 22, true  },  /* Labors Hercules (max 40) */
+    { 13900, 13999, 20, false },  /* Forest Rhowyn (max 20) */
+    {  6700,  6799, 20, false },  /* Avamposto Dannati (max 28) */
+    { 27350, 27399, 20, false },  /* Rupe Rossa (max 30) */
+    { 27400, 27499, 20, false },  /* Terra di Sotto (max 35) */
+    { 13728, 13754, 20, false },  /* Spooky Forest (max 40) */
+    {  6000,  6099, 20, false },  /* Lorien (max 51) */
+    {  9800,  9899, 20, false },  /* Citta Brea (max 51) */
+    {  5200,  5299, 20, false },  /* Old Thalos (max 54) */
+    { 37100, 37399, 21, false },  /* Mordor (max 60) */
+    { 13714, 13727, 22, false },  /* Labors Hercules (max 40) */
     { 17300, 17399, 22, true  },  /* Imrryr (max 51) */
-    {  5900,  5999, 22, true  },  /* Palude Bloslum (max 52) */
+    {  5900,  5999, 22, false },  /* Palude Bloslum (max 52) */
     {  4200,  4499, 22, true  },  /* BofGorRak (max 60) */
     { 32800, 32899, 23, true  },  /* Foresta Incantata (max 50) */
-    { 24700, 24799, 24, true  },  /* Catacombe Myst (max 37) */
-    {   900,   998, 24, true  },  /* Rifugi Oscuri (max 52) */
-    {  1500,  1699, 24, true  },  /* High Tower Sorcery (max 60) */
+    { 24700, 24799, 24, false },  /* Catacombe Myst (max 37) */
+    {   900,   998, 24, false },  /* Rifugi Oscuri (max 52) */
+    {  1500,  1699, 24, false },  /* High Tower Sorcery (max 60) */
     {  5400,  5499, 25, false },  /* pista battuta (max 35) */
     {  4700,  4799, 25, false },  /* Rocca Quainor (max 50) */
     {  8400,  8499, 25, false },  /* Canyon drago pietra (max 55) */
@@ -345,11 +347,13 @@ static const struct quest_zone_type quest_zones[] = {
     { 18500, 18599, 30, false },  /* FogRiver (max 55) */
     {  3400,  3499, 30, false },  /* Ator (max 60) */
     { 19800, 19899, 34, false },  /* Guaracanos Grotte (max 45) */
+    { 27500, 27599, 34, true  },  /* Droll Gleinas (max 50) */
     {  7700,  7799, 35, false },  /* Utgard (max 35) */
     {  5500,  5599, 35, false },  /* acquitrino (max 40) */
     {  6100,  6199, 35, false },  /* Hypnos (max 51) */
     { 19900, 19999, 35, false },  /* Guaracanos Delrean (max 55) */
     { 24800, 25099, 35, false },  /* Abyss (max 59) */
+    { 24000, 24099, 36, true  },  /* Accademia di magia (max 61) */
     {  5600,  5699, 39, false },  /* Villaggio pigmei (max 51) */
     {  2900,  3099, 41, false },  /* Myst campagna (max 60) */
     { 16600, 16699, 45, false },  /* Hoeur (max 60) */
