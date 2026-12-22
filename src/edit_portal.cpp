@@ -1826,6 +1826,12 @@ void portal_set_obj_string(char*& field, const std::string& value) {
 	}
 
 	const std::string cur_name = obj->name ? obj->name : "";
+	/* Whitelist solo se il name cambia: vecchi name con simboli restano
+	 * modificabili su short/long. */
+	if(new_name != cur_name && !object_edit_keywords_valid_chars(new_name)) {
+		err = "name: ammessi solo lettere, cifre e spazi (niente virgolette o simboli)";
+		return false;
+	}
 	const std::string cur_short =
 		obj->short_description ? obj->short_description : "";
 	const std::string cur_long = obj->description ? obj->description : "";

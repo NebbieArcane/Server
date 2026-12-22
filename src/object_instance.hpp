@@ -57,6 +57,10 @@ inline constexpr const char* kObjEditGroundSuffix = " e' qui per terra.";
 [[nodiscard]] std::string object_edit_finalize_description(
 	const std::string& body, std::string_view plain = {});
 
+/** Keywords (name) ammesse: solo lettere ASCII (a-z, A-Z), cifre (0-9) e spazi.
+ * Condiviso tra Soraya (rinomina) e portale. */
+[[nodiscard]] bool object_edit_keywords_valid_chars(std::string_view in);
+
 /**
  * Controlla name / short / description / action vs limiti persistenza.
  * true = ok. Se ch != nullptr, send_to_char del messaggio di errore.

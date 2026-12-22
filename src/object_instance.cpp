@@ -5824,6 +5824,18 @@ void edit_desc_capitalize_first_visible(std::string& text) {
 
 } // namespace
 
+bool object_edit_keywords_valid_chars(std::string_view in) {
+	for(const char ch : in) {
+		const unsigned char uc = static_cast<unsigned char>(ch);
+		const bool ok = (uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z') ||
+						(uc >= '0' && uc <= '9') || uc == ' ';
+		if(!ok) {
+			return false;
+		}
+	}
+	return true;
+}
+
 std::string object_edit_finalize_description(const std::string& body,
 											 std::string_view plain) {
 	std::string out = body;
