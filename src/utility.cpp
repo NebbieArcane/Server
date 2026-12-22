@@ -283,7 +283,6 @@ static const struct quest_zone_type quest_zones[] = {
     {  5100,  5189,  4, false },  /* drow city (max 25) */
     { 22600, 22699,  4, false },  /* Elven Forest (max 55) */
     {  1700,  1799,  4, false },  /* Monastero (max 61) */
-    {  9901, 10999,  5, false },  /* Labirinto Tempio (max 10) */
     {  7200,  7399,  6, false },  /* Labirinto fogne (max 14) */
     {  5800,  5899,  6, false },  /* Colline Brea (max 20) */
     {  1100,  1199,  6, true  },  /* Contea (max 21) */
@@ -292,11 +291,9 @@ static const struct quest_zone_type quest_zones[] = {
     {  5000,  5099,  6, false },  /* Great Eastern Desert (max 50) */
     {  1400,  1499,  6, true  },  /* Scacchiera (max 51) */
     {  5300,  5399,  8, false },  /* Grande Piramide (max 33) */
-    {  2000,  2099,  8, false },  /* Lower Pyramid (max 50) */
     { 15800, 15999,  8, false },  /* Skexie palace (max 50) */
     {  6222,  6499,  8, true  },  /* Rhyana (max 52) */
     {  1800,  1899,  9, true  },  /* Circo (max 19) */
-    {  9400,  9480, 10, false },  /* Frost Giant Rift (max 25) */
     { 17000, 17099, 10, false },  /* White Plume Mtn (max 30) */
     {  1900,  1943, 10, false },  /* Jungle Chult (max 40) */
     { 16000, 16099, 10, false },  /* Eastern Mountains (max 50) */
@@ -332,7 +329,6 @@ static const struct quest_zone_type quest_zones[] = {
     { 32800, 32899, 23, true  },  /* Foresta Incantata (max 50) */
     { 24700, 24799, 24, false },  /* Catacombe Myst (max 37) */
     {   900,   998, 24, false },  /* Rifugi Oscuri (max 52) */
-    {  1500,  1699, 24, false },  /* High Tower Sorcery (max 60) */
     {  5400,  5499, 25, false },  /* pista battuta (max 35) */
     {  4700,  4799, 25, true  },  /* Rocca Quainor (max 50) */
     {  8400,  8499, 25, false },  /* Canyon drago pietra (max 55) */
@@ -351,11 +347,9 @@ static const struct quest_zone_type quest_zones[] = {
     {  7700,  7799, 35, false },  /* Utgard (max 35) */
     {  5500,  5599, 35, false },  /* acquitrino (max 40) */
     {  6100,  6199, 35, false },  /* Hypnos (max 51) */
-    { 19900, 19999, 35, false },  /* Guaracanos Delrean (max 55) */
     { 24800, 25099, 35, false },  /* Abyss (max 59) */
     { 24000, 24099, 36, true  },  /* Accademia di magia (max 61) */
     {  5600,  5699, 39, false },  /* Villaggio pigmei (max 51) */
-    {  2900,  3099, 41, false },  /* Myst campagna (max 60) */
     { 16600, 16699, 45, false },  /* Hoeur (max 60) */
 };
 
@@ -421,14 +415,11 @@ static const struct quest_route_type quest_routes[] = {
     {   9, "21w s w s w n 2w s 3w s" },  /* Rifugi Oscuri (max 52) */
     {  11, "4w 1n 1w 1s" },  /* Contea (max 21) */
     {  14, "5n 3w 1u" },  /* Scacchiera (max 51) */
-    {  15, "" },  /* High Tower Sorcery (max 60) */
     {  16, "9w 2n 2w n 2e n" },  /* Monastero (max 61) */
     {  17, "5n 1w 3n" },  /* Circo (max 19) */
     {  18, "9w 2n 2w n e n" },  /* Jungle Chult (max 40) */
     {  19, "9w 2n 2w n e n 3e n w n" },  /* Jungle Pyramid Top (max 42) */
-    {  20, "" },  /* Lower Pyramid (max 50) */
     {  23, "4w n w 2n 5e" },  /* Emerald (max 51) */
-    {  24, "" },  /* Myst campagna (max 60) */
     {  27, "12w 2s 2w s 2e s 3e 3s 6e 2n w s" },  /* Palazzo Principi (max 52) */
     {  28, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s" },  /* Ator (max 60) */
     {  31, "8e 3n" },  /* Moria 1-2 (max 8) */
@@ -464,10 +455,8 @@ static const struct quest_route_type quest_routes[] = {
     {  69, "4w 1n 1w 4n" },  /* Bosco Cet 1 (max 50) */
     {  72, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe" },  /* Canyon drago pietra (max 55) */
     {  78, "8e 10n 2e 3n" },  /* Hill Giant Smial (max 30) */
-    {  79, "" },  /* Frost Giant Rift (max 25) */
     {  81, "7s e s w" },  /* Foresta Ragni (max 51) */
     {  83, "4w n w 11n w" },  /* Citta Brea (max 51) */
-    {  85, "" },  /* Labirinto Tempio (max 10) */
     {  86, "8e s 2e 2s" },  /* Castle Python (max 25) */
     {  88, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e" },  /* New Thalos (max 55) */
     {  89, "21w 1s 1w 1s 1w 1n 2w 1s 6w" },  /* Graecia (max 50) */
@@ -487,7 +476,6 @@ static const struct quest_route_type quest_routes[] = {
     { 120, "21w s w s w n 2w s 6w 3n 2e s" },  /* FogRiver (max 55) */
     { 121, "5n 3w 1u ...la mappa si interrompe" },  /* Scala di Seta (max 25) */
     { 132, "21w s w s w n 2w s 6w s" },  /* Guaracanos Grotte (max 45) */
-    { 133, "" },  /* Guaracanos Delrean (max 55) */
     { 134, "7s e s 5w s w s e s" },  /* Arachnos (max 50) */
     { 136, "7s e 14s w 10s 4w 2s 4w n" },  /* Ershteep (max 55) */
     { 137, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s" },  /* Tor Ancient Road (max 60) */
