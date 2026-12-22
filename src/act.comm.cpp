@@ -1277,6 +1277,16 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		return true;
 	}
 
+	/* Un solo indizio per incarico, e nessuno a quest conclusa (durante il
+	 * cooldown di STATUS_QUEST): il flag e' marcato all'uso e al completamento,
+	 * azzerato al nuovo ingaggio. */
+	if(QuestHintAlreadyGiven(ch)) {
+		ask_quest_npc_tell(
+		    vict, ch,
+		    ask_quest_prefixed_line(ch, "Ti ho gia' detto quel che sapevo su questo incarico."));
+		return true;
+	}
+
 	/* Decido in base alla ZONA del giocatore vs la zona bersaglio del descrittore
 	 * (non su quest_ref, che per la ricerca non viene mai impostato e per gli altri
 	 * tipi e' fragile). Se sei nella zona bersaglio e il bersaglio e' istanziato
@@ -1338,6 +1348,7 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		}
 	}
 
+	QuestHintMarkGiven(ch);  /* indizio erogato: non piu' richiedibile per questo incarico */
 	ask_quest_npc_tell(vict, ch, hint);
 	return true;
 }

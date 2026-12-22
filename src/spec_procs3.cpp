@@ -5242,6 +5242,31 @@ static constexpr int QUEST_CONTRACT_VNUM = QUEST_ZONE + 99;  /* 9799 */
  * Transiente (per nome pg), non persiste e non tocca il formato del pg. */
 static std::unordered_set<std::string> g_quest_leave_warned;
 
+/* PG che hanno gia' ricevuto l'indizio per la quest in corso: un solo indizio
+ * per quest, e nessuno a quest conclusa (durante il cooldown di STATUS_QUEST).
+ * Transiente (per nome reale), azzerato all'ingaggio e a fine quest. */
+static std::unordered_set<std::string> g_quest_hint_used;
+
+static const char* QuestHintKey(struct char_data* ch) {
+    struct char_data* self = QuestRealSelf(ch);
+    return GET_NAME(self ? self : ch);
+}
+bool QuestHintAlreadyGiven(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_hint_used.count(k) > 0;
+}
+void QuestHintMarkGiven(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_hint_used.insert(k); }
+}
+void QuestHintResetGiven(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_hint_used.erase(k); }
+}
+
 /* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
  * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
  * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
@@ -5522,6 +5547,7 @@ void EndQuest(struct char_data* ch, bool failed) {
     }
 
     g_quest_leave_warned.erase(GET_NAME(ch));
+    QuestHintResetGiven(ch);
 
     struct char_data* mob = ch->specials.quest_ref;
     unlink_quest_refs(ch);
@@ -5694,6 +5720,7 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
      * un'altra (EndQuest, che lo toglie, e' per morte/fallimento). Consumo
      * contratto e pagine dell'atlante. */
     QuestDustCarriedPapers(ch);
+    QuestHintMarkGiven(ch);  /* quest conclusa: niente altri indizi nel cooldown */
     g_quest_leave_warned.erase(GET_NAME(ch));
     unlink_quest_refs(ch);
     return true;
@@ -5927,6 +5954,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
              * switch per razza + messaggio fuorviante: il tipo veniva comunque
              * sovrascritto subito dopo). Consegna (3) scartata. */
             quest_type = number(0,2);
+            QuestHintResetGiven(ch);  /* nuovo ingaggio: un indizio disponibile */
 
             switch(quest_type) {
 
@@ -6427,6 +6455,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 }
                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                 CheckAchie(t, ACHIE_QUEST_HUNT_COMPLETE, OTHER_ACHIE);
+                QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
 
                 return TRUE;
             }
@@ -6703,6 +6732,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                 }
                                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                                 CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
+                                QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
 
                                 return TRUE;
                             }
