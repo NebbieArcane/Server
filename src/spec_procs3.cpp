@@ -5115,7 +5115,9 @@ static int QuestPickVnumOffset() {
 static int QuestPickObjOffset() {
     int cand[99];
     int n = 0;
-    for(int off = 0; off < 99; off++) {
+    /* off < 98: esclude 98 (pagina atlante 9798, solo per indizi) e 99
+     * (contratto 9799). Gli oggetti ricerca validi sono i questitem sotto. */
+    for(int off = 0; off < 98; off++) {
         if(real_object(QUEST_ZONE + off) >= 0) {
             cand[n++] = off;
         }

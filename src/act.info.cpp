@@ -4662,8 +4662,14 @@ ACTION_FUNC(do_where) {
 		}
 
 		if(!IS_PC(i) && affected_by_spell(i, STATUS_QUEST) && GetMaxLevel(ch) < IMMORTALE) {
-			act("Non si bara! ;)\n\r", FALSE, ch, nullptr, ch, TO_CHAR);
-			break;
+			/* Bersaglio quest: 'where' consentito solo se sei nella sua stessa
+			 * zona (lo localizzi sul posto); fuori zona resta inibito. */
+			struct room_data* const qrp = real_roomp(i->in_room);
+			struct room_data* const crp = real_roomp(ch->in_room);
+			if(qrp == nullptr || crp == nullptr || qrp->zone != crp->zone) {
+				act("Non si bara! ;)\n\r", FALSE, ch, nullptr, ch, TO_CHAR);
+				break;
+			}
 		}
 
 		struct room_data* const irp = real_roomp(i->in_room);
