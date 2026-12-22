@@ -5107,6 +5107,47 @@ static int QuestPickVnumOffset() {
     return candidates[number(0, n - 1)];
 }
 
+/* Offset di un oggetto questitem valido (QUEST_ZONE+off), escluso il contratto
+ * (offset 99). Per le quest di ricerca: -1 se nessuno e' definito. */
+static int QuestPickObjOffset() {
+    int cand[99];
+    int n = 0;
+    for(int off = 0; off < 99; off++) {
+        if(real_object(QUEST_ZONE + off) >= 0) {
+            cand[n++] = off;
+        }
+    }
+    if(n == 0) {
+        return -1;
+    }
+    return cand[number(0, n - 1)];
+}
+
+/* true se l'oggetto e' un oggetto-quest di proprieta' di un altro questante:
+ * solo il proprietario (e gli immortali) possono raccoglierlo. */
+bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj) {
+    if(ch == nullptr || obj == nullptr) {
+        return false;
+    }
+    if(obj->char_vnum < QUEST_ZONE || obj->char_vnum > QUEST_ZONE + 99) {
+        return false;  /* non e' un oggetto-quest */
+    }
+    if(!IS_OBJ_STAT2(obj, ITEM2_PERSONAL) || obj->personal_owner[0] == '\0') {
+        return false;  /* non assegnato a nessuno */
+    }
+    struct char_data* self = QuestRealSelf(ch);
+    if(self == nullptr) {
+        return true;
+    }
+    if(GetMaxLevel(self) >= IMMORTALE) {
+        return false;  /* gli immortali possono sempre */
+    }
+    if(GET_NAME(self) && str_cmp(obj->personal_owner, GET_NAME(self)) == 0) {
+        return false;  /* e' il proprietario */
+    }
+    return true;
+}
+
 /* Nomi di zona non validi come bersaglio quest: segnaposto "free", aree
  * speciali e l'errore di lookup. Evita ingaggi verso zone vuote/senza senso. */
 static bool QuestBadAreaName(const char* nm) {
@@ -5189,7 +5230,18 @@ static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
             body += "salvo, l'ingaggio e' fallito.\n\r\n\r";
             body += "$c0008Che gli Dei veglino sui tuoi passi.$c0007\n\r";
             break;
-        default: /* ricerca/consegna o futuri: contratto generico */
+        case 2:  /* ricerca */
+            kind_kw    = "ricerca";
+            kind_short = "un $c0003contratto di ricerca$c0007 per " + subject;
+            body += "La Gilda ti affida una missione di recupero.\n\r\n\r";
+            body += "  $c0011Da recuperare:$c0007 " + subject + "\n\r";
+            body += "  $c0011Si troverebbe a:$c0007 " + area + "\n\r\n\r";
+            body += "Solo tu puoi raccogliere cio' che cerchi: nessun altro potra'\n\r";
+            body += "metterci le mani. Recuperalo e riportamelo consegnandomelo in\n\r";
+            body += "mano, e la ricompensa sara' tua.\n\r\n\r";
+            body += "$c0008Che gli Dei guidino i tuoi passi.$c0007\n\r";
+            break;
+        default: /* consegna o futuri: contratto generico */
             kind_kw    = "ingaggio";
             kind_short = "un $c0003contratto d'ingaggio$c0007 per " + subject;
             body += "La Gilda ti affida un incarico.\n\r\n\r";
@@ -5273,25 +5325,44 @@ void EndQuest(struct char_data* ch, bool failed) {
         return;
     }
 
-    /* Distruggi il contratto di caccia eventualmente in mano al cacciatore e,
-     * se era una caccia, salutalo. prey va calcolato ORA, prima di togliere
-     * STATUS_QUEST (il descrittore e' nel modifier). */
+    /* Distruggi il contratto eventualmente in mano al questante e, se stava
+     * trasportando l'oggetto di una ricerca, togli anche quello. L'oggetto
+     * ricerca eventualmente ancora a terra nel mondo viene rimosso piu' sotto
+     * (scansione di object_list, solo per il tipo ricerca). */
     {
         struct affected_type* qaf = QuestAffect(ch);
-        std::string prey;
-        if(qaf && QuestDescValid(qaf->modifier)) {
-            prey = QuestMobName(QuestSeed(QuestRealSelf(ch), qaf->modifier));
-        }
+        const bool had_quest = (qaf && QuestDescValid(qaf->modifier));
+        bool contract_dusted = false;
         for(struct obj_data* o = ch->carrying; o != nullptr; ) {
             struct obj_data* nxt = o->next_content;
-            if(o->item_number >= 0 && obj_index[o->item_number].iVNum == QUEST_CONTRACT_VNUM) {
+            const int ivn = (o->item_number >= 0) ? obj_index[o->item_number].iVNum : -1;
+            const bool is_contract = (ivn == QUEST_CONTRACT_VNUM);
+            const bool is_questobj = (o->char_vnum >= QUEST_ZONE && o->char_vnum <= QUEST_ZONE + 99
+                                      && IS_OBJ_STAT2(o, ITEM2_PERSONAL));
+            if(is_contract || is_questobj) {
+                if(is_contract) {
+                    contract_dusted = true;
+                }
                 extract_obj(o);
             }
             o = nxt;
         }
-        if(!prey.empty()) {
-            const std::string msg = "\n\r$c0008Il contratto di caccia per " + prey + " si sbriciola magicamente nell'aria...$c0007\n\r";
-            send_to_char(msg.c_str(), ch);
+        if(had_quest && contract_dusted) {
+            send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
+        }
+        /* ricerca: rimuovi l'oggetto cercato ovunque sia nel mondo (anche a terra) */
+        if(had_quest && QuestDescType(qaf->modifier) == 2) {
+            const int ovnum = QUEST_ZONE + QuestDescOffset(qaf->modifier);
+            const char* owner = GET_NAME(QuestRealSelf(ch) ? QuestRealSelf(ch) : ch);
+            for(struct obj_data* o = object_list; o != nullptr; ) {
+                struct obj_data* nxt = o->next;
+                if(o->item_number >= 0 && obj_index[o->item_number].iVNum == ovnum
+                   && IS_OBJ_STAT2(o, ITEM2_PERSONAL) && owner
+                   && str_cmp(o->personal_owner, owner) == 0) {
+                    extract_obj(o);
+                }
+                o = nxt;
+            }
         }
     }
 
@@ -5315,6 +5386,71 @@ void EndQuest(struct char_data* ch, bool failed) {
     if(failed) {
         CheckQuestFail(ch);
     }
+}
+
+/* Ricompensa per una ricerca consegnata (oro + esperienza in scala col livello). */
+static void QuestRicercaReward(struct char_data* ch) {
+    const int lv = GetMaxLevel(ch);
+    const int gold = lv * 500;
+    const int cls = std::max(1, HowManyClasses(ch));
+    GET_GOLD(ch) += gold;
+    const int xp_added = add_exp_checked(ch, (lv * lv * 50) / cls);
+    std::string m = "$c0011Ricevi " + format_thousands(gold) + " monete d'oro";
+    if(xp_added > 0) {
+        m += " e " + format_thousands(static_cast<long long>(xp_added) * cls) + " punti esperienza";
+    }
+    m += " per l'incarico portato a termine!$c0007\n\r";
+    send_to_char(m.c_str(), ch);
+    save_char(ch, AUTO_RENT, 0);
+}
+
+/* Consegna di una ricerca: il questante passa l'oggetto cercato al questor con
+ * 'give'. Verifica tipo-quest, destinatario (il questor) e identita' dell'oggetto
+ * (vnum del questitem riservato nel descrittore). Ritorna true se gestita. */
+static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* questor, const char* arg) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier) || QuestDescType(af->modifier) != 2) {
+        return false;
+    }
+    char a_obj[MAX_INPUT_LENGTH];
+    char a_vict[MAX_INPUT_LENGTH];
+    const char* rest = one_argument(arg, a_obj);
+    one_argument(rest, a_vict);
+    if(!*a_obj || !*a_vict) {
+        return false;
+    }
+    if(get_char_room_vis(ch, a_vict) != questor) {
+        return false;  /* non lo sta dando al questor */
+    }
+    struct obj_data* item = get_obj_in_list_vis(ch, a_obj, ch->carrying);
+    if(item == nullptr) {
+        return false;
+    }
+    const int ovnum = QUEST_ZONE + QuestDescOffset(af->modifier);
+    if(item->item_number < 0 || obj_index[item->item_number].iVNum != ovnum) {
+        return false;  /* non e' l'oggetto della ricerca */
+    }
+
+    char buf[MAX_STRING_LENGTH];
+    sprintf(buf, "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
+    do_tell(questor, buf, CMD_TELL);
+    act("$n prende $p e annuisce soddisfatto.", FALSE, questor, item, ch, TO_VICT);
+    QuestRicercaReward(ch);
+
+    struct char_data* self = QuestRealSelf(ch);
+    if(IS_POLY(ch) && ch->desc && ch->desc->original) {
+        self = ch->desc->original;
+    }
+    if(self) {
+        self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_COMPLETE] += 1;
+        self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+    }
+    CheckAchie(ch, ACHIE_QUEST_RESEARCH_COMPLETE, OTHER_ACHIE);
+    CheckAchie(ch, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
+
+    extract_obj(item);
+    EndQuest(ch, false);  /* successo */
+    return true;
 }
 
 /* Istanzia e bilancia il bersaglio quando il questante entra nella zona.
@@ -5433,6 +5569,9 @@ void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(af == nullptr || !QuestDescValid(af->modifier)) {
         return;  /* nessuna caccia armata (o salvataggio) */
     }
+    if(QuestDescType(af->modifier) == 2) {
+        return;  /* ricerca: l'oggetto e' piazzato all'ingaggio, nessuno spawn qui */
+    }
     struct room_data* prp = real_roomp(ch->in_room);
     if(prp == nullptr) {
         return;
@@ -5508,6 +5647,14 @@ MOBSPECIAL_FUNC(AssignQuest) {
 		return(FALSE);
 	}
 
+    /* Consegna di una ricerca: il questante fa 'give <oggetto> <questor>'. */
+    if(type == EVENT_COMMAND && cmd == CMD_GIVE && IS_PC(ch)) {
+        if(QuestRicercaTryDeliver(ch, questor, arg)) {
+            return(TRUE);
+        }
+        return(FALSE);
+    }
+
     if(type == EVENT_COMMAND && cmd == CMD_ASK && IS_PC(ch)) {
 
         arg = one_argument(arg, buf);
@@ -5530,10 +5677,10 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
             if(!affected_by_spell(ch, STATUS_QUEST)) {
 
-            /* REQUIEM 2026: scelta diretta caccia/salvataggio (rimosso lo switch
-             * per razza + messaggio fuorviante: il tipo veniva comunque
-             * sovrascritto subito dopo). */
-            quest_type = number(0,1);
+            /* REQUIEM 2026: scelta diretta caccia/salvataggio/ricerca (rimosso lo
+             * switch per razza + messaggio fuorviante: il tipo veniva comunque
+             * sovrascritto subito dopo). Consegna (3) scartata. */
+            quest_type = number(0,2);
 
             switch(quest_type) {
 
@@ -5663,8 +5810,92 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     break;
                 }
-                case 2      :
+                case 2      : {
+                    /* RICERCA (REQUIEM 2026): come il salvataggio ma con un
+                     * oggetto. Piazzo un questitem in una zona bassa-media, di
+                     * proprieta' del questante (solo lui lo raccoglie, gate in
+                     * obj_run_get). Va riportato al questor e consegnato con
+                     * 'give' (intercettato qui su CMD_GIVE). Entrata/uscita
+                     * libere, nessun lock, nessuno spawn all'ingresso. */
+                    int zone_idx = -1;
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, true);  /* ricerca: zone basse-medie */
+                    const int ooff = QuestPickObjOffset();
+
+                    if(zone_idx < 0 || ooff < 0) {
+                        sprintf(buf, "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int ovnum = QUEST_ZONE + ooff;
+                    struct obj_data* item = read_object(real_object(ovnum), REAL);
+                    if(item == nullptr) {
+                        sprintf(buf, "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int droom = QuestRandomRoomInZone(zone_idx);
+                    if(droom < 0) {
+                        extract_obj(item);
+                        sprintf(buf, "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int descriptor = QuestDescPack(2, zone_idx, ooff);
+
+                    durata = GetMaxLevel(ch)/4;
+                    spell_quest(durata, ch, ch, 0);
+                    {
+                        struct affected_type* qaf = QuestAffect(ch);
+                        if(qaf) {
+                            qaf->modifier = descriptor;
+                        }
+                    }
+
+                    /* marca l'oggetto come quest e di proprieta' del questante */
+                    item->char_vnum = QUEST_ZONE;  /* marker oggetto-quest */
+                    SET_BIT(item->obj_flags.extra_flags2, ITEM2_PERSONAL);
+                    {
+                        struct char_data* self = QuestRealSelf(ch);
+                        const char* nm = (self && GET_NAME(self)) ? GET_NAME(self) : GET_NAME(ch);
+                        strncpy(item->personal_owner, nm, sizeof(item->personal_owner) - 1);
+                        item->personal_owner[sizeof(item->personal_owner) - 1] = '\0';
+                    }
+                    obj_to_room(item, droom);
+
+                    const std::string obj_name = (item->short_description && *item->short_description)
+                                                 ? std::string(item->short_description) : std::string("l'oggetto cercato");
+
+                    given_contract = QuestGiveContract(ch, 2, obj_name, zonename_by_room(target_room));
+
+                    sprintf(buf, "%s Recupera %s da %s e riportamelo: eccoti il contratto.", GET_NAME(ch), obj_name.c_str(), zonename_by_room(target_room));
+
+                // Quest Achievement
+                    if(IS_POLY(ch))
+                    {
+                        ch->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_TOTAL] += 1;
+                        ch->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_TOTAL] += 1;
+                        if(!IS_SET(ch->desc->original->specials.act,PLR_ACHIE))
+                        {
+                            SET_BIT(ch->desc->original->specials.act, PLR_ACHIE);
+                        }
+                    }
+                    else
+                    {
+                        ch->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_TOTAL] += 1;
+                        ch->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_TOTAL] += 1;
+                        if(!IS_SET(ch->specials.act,PLR_ACHIE))
+                        {
+                            SET_BIT(ch->specials.act, PLR_ACHIE);
+                        }
+                    }
+
+                    mudlog(LOG_CHECK, "%s research armed: obj %d zona %s", GET_NAME(ch), ovnum, zonename_by_room(target_room));
+
                     break;
+                }
                 case 3      :
                     break;
                 default:

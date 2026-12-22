@@ -13,6 +13,7 @@ void EndQuest(struct char_data* ch, bool failed);
 void QuestHuntOnEnterRoom(struct char_data* ch);
 bool QuestHuntWalkBlocked(struct char_data* ch, long new_room);
 bool QuestHuntGearLocked(struct char_data* ch);
+bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj);
 MOBSPECIAL_FUNC(AcidBlob);
 OBJSPECIAL_FUNC(AntiSunItem);
 MOBSPECIAL_FUNC(Barbarian);
