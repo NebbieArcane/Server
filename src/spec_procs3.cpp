@@ -751,8 +751,6 @@ MOBSPECIAL_FUNC(winger) {
 #define STRAHD_ZOMBIE 30000
 MOBSPECIAL_FUNC(strahd_zombie) {
 	struct char_data* mobtmp;
-	char buf[128];
-
 	if(cmd) {
 		return(FALSE);
 	}
@@ -772,8 +770,8 @@ MOBSPECIAL_FUNC(strahd_zombie) {
 				act("A body part falls from $n and forms into $N!", FALSE, ch, 0, mobtmp, TO_ROOM);
 				/* avoid same name fighting */
 				if(GET_NAME(ch)!=GET_NAME(ch->specials.fighting)) {
-					sprintf(buf,"kill %s",GET_NAME(ch->specials.fighting));
-					command_interpreter(mobtmp,buf);
+					const std::string killcmd = std::string("kill ") + GET_NAME(ch->specials.fighting);
+					command_interpreter(mobtmp, killcmd.c_str());
 				}
 			}
 			return(TRUE);
@@ -802,7 +800,6 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 	struct char_data* mobtmp;
 	static struct char_data* tmp;
 	struct obj_data*  target_obj ;
-	char buf[80];
 	int i,r_num,iVNum,hasitem=FALSE;
 	static int location = -1;
 	static int vampnum = 0;
@@ -922,8 +919,8 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 			act("$n summons one of his faithful followers, $N!", FALSE, ch, 0,
 				mobtmp, TO_ROOM);
 			do_order(ch, "followers guard on", 0);
-			sprintf(buf,"followers kill %s",GET_NAME(tmp));
-			do_order(ch,buf,0);
+			const std::string ordercmd = std::string("followers kill ") + GET_NAME(tmp);
+			do_order(ch, ordercmd.c_str(), 0);
 			return(TRUE);
 			break;
 		} /* end switch */
