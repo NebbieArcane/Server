@@ -1281,9 +1281,12 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	 * cooldown di STATUS_QUEST): il flag e' marcato all'uso e al completamento,
 	 * azzerato al nuovo ingaggio. */
 	if(QuestHintAlreadyGiven(ch)) {
-		ask_quest_npc_tell(
-		    vict, ch,
-		    ask_quest_prefixed_line(ch, "Ti ho gia' detto quel che sapevo su questo incarico."));
+		/* narrazione neutra (non un tell del mercante, che potrebbe non averti mai
+		 * parlato): vale per qualunque venditore di indizi. */
+		std::string done = "\n\r$c0014";
+		done += GET_NAME(ch);
+		done += " non puo' ricevere ulteriore aiuto per questo incarico.$c0007\n\r";
+		send_to_char(done.c_str(), ch);
 		return true;
 	}
 

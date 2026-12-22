@@ -5605,6 +5605,14 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
     if(t == nullptr) {
         return;
     }
+    /* malus indizio: se il PG ha chiesto l'indizio per questa quest, il premio
+     * finale e' ulteriormente dimezzato (oltre al frazionamento per tipo). Il
+     * flag di completamento viene marcato dopo il pagamento, quindi qui riflette
+     * solo l'uso effettivo dell'indizio. */
+    if(QuestHintAlreadyGiven(t)) {
+        pct /= 2;
+        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+    }
     const long long gold = QuestScalePct(premio_base[0], pct);
     const long long xp   = QuestScalePct(premio_base[1], pct);
     const long long frag = QuestScalePct(static_cast<long long>(premio_base[2]) *
@@ -6394,6 +6402,14 @@ MOBSPECIAL_FUNC(MobCaccia) {
                     }
 
                     ch->specials.eq_val_idx = 0;
+
+                    /* malus indizio: dimezza il premio finale della caccia */
+                    if(QuestHintAlreadyGiven(t)) {
+                        premio[0] /= 2;
+                        premio[1] /= 2;
+                        premio[2] /= 2;
+                        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+                    }
 
                     if(premio[0]+premio[1]+premio[2] <= 0) {
                         send_to_char("\n\r$c0011...non vinci un piffero. Cerca di essere piu' veloce e piu' coerente!$c0007\n\r", t);
