@@ -1190,13 +1190,10 @@ void ask_quest_npc_tell(struct char_data* npc, struct char_data* player, const s
 	comm_direct_deliver(npc, player, line.c_str(), CMD_TELL, kQuestNpcTellFmt);
 }
 
-std::string ask_quest_prefixed_line(struct char_data* ch, const char* text) {
-	std::ostringstream os;
-	if(ch != nullptr && GET_NAME(ch) != nullptr) {
-		os << GET_NAME(ch) << ' ';
-	}
-	os << (text != nullptr ? text : "");
-	return os.str();
+std::string ask_quest_prefixed_line(struct char_data* /*ch*/, const char* text) {
+	/* comm_direct_deliver incapsula gia' "$n ti dice '...'" col destinatario:
+	 * NON anteporre il nome del PG, altrimenti finisce nel testo parlato. */
+	return std::string(text != nullptr ? text : "");
 }
 
 bool ask_quest_is_hint_vendor(struct char_data* vict) {
@@ -1251,9 +1248,6 @@ std::string ask_quest_build_location_hint(struct char_data* ch) {
 	}
 
 	std::ostringstream os;
-	if(GET_NAME(ch) != nullptr) {
-		os << GET_NAME(ch) << ' ';
-	}
 	os << tgtName;
 	if(here->zone == there->zone) {
 		os << "? Ho sentito che l'ultima volta e' stato vist" << SSLF(tgt) << " a " << there->name;

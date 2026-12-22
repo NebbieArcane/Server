@@ -5184,10 +5184,9 @@ std::string QuestHintLine(struct char_data* ch) {
         zname = "terre lontane";
     }
 
+    /* niente prefisso col nome del PG: comm_direct_deliver incapsula gia' il tell
+     * col destinatario, il nome finirebbe nel testo parlato dal mercenario. */
     std::ostringstream os;
-    if(GET_NAME(ch) != nullptr) {
-        os << GET_NAME(ch) << ' ';
-    }
     if(qtype == 2) {
         os << "Cio' che cerchi si troverebbe da qualche parte verso " << zname << ".";
     } else {
