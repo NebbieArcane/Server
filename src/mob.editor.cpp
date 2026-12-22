@@ -414,6 +414,19 @@ constexpr int kRenameFgNormal = 7;
 	return false;
 }
 
+/** Keywords ammesse: solo lettere ASCII (a-z, A-Z), cifre (0-9) e spazi. */
+[[nodiscard]] bool rename_keywords_valid_chars(std::string_view in) {
+	for(const char ch : in) {
+		const unsigned char uc = static_cast<unsigned char>(ch);
+		const bool ok = (uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z') ||
+						(uc >= '0' && uc <= '9') || uc == ' ';
+		if(!ok) {
+			return false;
+		}
+	}
+	return true;
+}
+
 /** Solo lettere a-z; spazi/punteggiatura/apostrofi eliminati (mer da -> merda). */
 [[nodiscard]] std::string normalize_ban_text(std::string_view in) {
 	std::string out;
@@ -780,6 +793,10 @@ struct SaidColorText {
 	}
 	if(rename_text_has_color_codes(out)) {
 		err = "Non puoi usare codici colore nei nomi.";
+		return false;
+	}
+	if(std::string_view(field_label) == "keywords" && !rename_keywords_valid_chars(out)) {
+		err = "Nelle keywords sono ammessi solo lettere, cifre e spazi (niente virgolette o simboli).";
 		return false;
 	}
 	if(const char* hit = rename_banned_hit(out)) {
