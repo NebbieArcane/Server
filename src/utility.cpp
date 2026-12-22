@@ -277,7 +277,6 @@ static const struct quest_zone_type quest_zones[] = {
     { 21100, 21199,  1, false },  /* Tor Ancient Road (max 60) */
     {    50,   190,  1, true  },  /* Le strade di Myst */
     {  4100,  4199,  2, false },  /* Moria 3-4 (max 60) */
-    {  4800,  4899,  3, false },  /* Borgo Imrryr (max 11) */
     {  9200,  9399,  3, false },  /* Hill Giant Smial (max 30) */
     { 21200, 21268,  4, false },  /* Troglodyte (max 22) */
     {  5100,  5189,  4, false },  /* drow city (max 25) */
@@ -427,7 +426,6 @@ static const struct quest_route_type quest_routes[] = {
     {  34, "11e n 2e 3n e 4n 4w n e n w n" },  /* BofGorRak (max 60) */
     {  36, "11e s" },  /* Piana Battaglia (max 51) */
     {  37, "16w 3s 4w s e" },  /* Rocca Quainor (max 50) */
-    {  38, "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 2s 1e ...la mappa si interrompe" },  /* Borgo Imrryr (max 11) */
     {  39, "5s w" },  /* Foresta Gwyldan (max 25) */
     {  40, "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e" },  /* Great Eastern Desert (max 50) */
     {  41, "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d" },  /* drow city (max 25) */

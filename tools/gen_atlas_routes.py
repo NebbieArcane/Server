@@ -32,7 +32,6 @@ OVERRIDES = {
     4200:  "11e n 2e 3n e 4n 4w n e n w n",  # BofGorRak
     4600:  "11e s",  # Piana Battaglia
     4700:  "16w 3s 4w s e",  # Rocca Quainor
-    4800:  "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 2s 1e ...la mappa si interrompe",  # Borgo Imrryr
     4900:  "5s w",  # Foresta Gwyldan
     5000:  "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e",  # Great Eastern Desert
     5100:  "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d",  # drow city
