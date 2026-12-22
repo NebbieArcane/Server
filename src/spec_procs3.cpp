@@ -5141,8 +5141,8 @@ bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj) {
     if(self == nullptr) {
         return true;
     }
-    if(GetMaxLevel(self) >= IMMORTALE) {
-        return false;  /* gli immortali possono sempre */
+    if(IS_PC(self) && GetMaxLevel(self) >= IMMORTALE) {
+        return false;  /* gli immortali (giocatori) possono sempre; i mob no */
     }
     if(GET_NAME(self) && str_cmp(obj->personal_owner, GET_NAME(self)) == 0) {
         return false;  /* e' il proprietario */
@@ -5999,7 +5999,9 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     given_contract = QuestGiveContract(ch, 2, obj_name, zonename_by_room(target_room));
 
-                    sprintf(buf, "%s Recupera %s da %s e riportamelo: eccoti il contratto.", GET_NAME(ch), obj_name.c_str(), zonename_by_room(target_room));
+                    /* $c0013 dopo il nome oggetto: il suo $c0007 interno resetta
+                     * al colore di default, qui ripristino il colore del tell. */
+                    sprintf(buf, "%s Recupera %s$c0013 da %s e riportamelo: eccoti il contratto.", GET_NAME(ch), obj_name.c_str(), zonename_by_room(target_room));
 
                 // Quest Achievement
                     if(IS_POLY(ch))

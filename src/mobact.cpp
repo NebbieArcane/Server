@@ -297,7 +297,7 @@ void MobScavenge(struct char_data* ch) {
 					}
 				}
 			}
-			if(CAN_GET_OBJ(ch, obj)) {
+			if(CAN_GET_OBJ(ch, obj) && !QuestObjPickupBlocked(ch, obj)) {
 				if(obj->obj_flags.cost > max) {
 					best_obj = obj;
 					max = obj->obj_flags.cost;
