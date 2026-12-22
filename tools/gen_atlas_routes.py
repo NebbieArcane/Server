@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Genera la tabella quest_routes[] (Atlante delle Nebbie) per il Server.
-Parse di aree.index (partizione vnum->zona, = indice runtime) + mudroot/lib/myst.wld
+Parse di myst.zon (partizione vnum->zona come boot_zones, = indice runtime) + mudroot/lib/myst.wld
 (uscite), BFS da room 3087 (Il Crocevia), rotta cardinale compressa fino alla
 stanza di confine della zona; se il cammino attraversa un'uscita secret (EX_SECRET=8)
 la rotta si tronca con "...la mappa si interrompe".
 Le rotte curate a mano (OVERRIDES) hanno la precedenza.
-Uso: python3 gen_atlas_routes.py <aree.index> <myst.wld> <utility.cpp>
+Uso: python3 gen_atlas_routes.py <myst.zon> <myst.wld> <utility.cpp>
 """
 import re, sys, collections, bisect
 
@@ -99,11 +99,27 @@ OVERRIDES = {
 
 
 def load_zones(path):
-    zones = []
-    for ln in open(path, encoding="latin-1"):
-        m = re.match(r'\s*(\d+):\s*(\d+):([^:]+):(.*)', ln)
-        if m:
-            zones.append((int(m.group(1)), int(m.group(2)), m.group(4).strip()))
+    """Partizione zone ESATTAMENTE come boot_zones del server: blocchi di
+    myst.zon in ordine (inclusa la 'Scratch zone' top 0 che aree.index non
+    elenca). L'indice di lista = rp->zone a runtime. Ritorna [(top, name)]."""
+    L = open(path, encoding="latin-1").read().split("\n")
+    n = len(L); i = 0; zones = []
+    while i < n:
+        if re.match(r'^#\d+\s*$', L[i].strip()):
+            j = i + 1
+            while j < n and not L[j].rstrip().endswith("~"):
+                j += 1
+            name = L[j].rstrip()[:-1].strip() if j < n else ""
+            j += 1
+            while j < n and L[j].strip() == "":
+                j += 1
+            if j < n:
+                parts = L[j].split()
+                if parts and re.match(r'^-?\d+$', parts[0]):
+                    zones.append((int(parts[0]), name))
+                    i = j + 1
+                    continue
+        i += 1
     return zones
 
 
@@ -172,12 +188,12 @@ def route_text(path):
 
 
 def main():
-    aree, wld, util = sys.argv[1], sys.argv[2], sys.argv[3]
-    zones = load_zones(aree)
-    tops = [z[1] for z in zones]
+    zon, wld, util = sys.argv[1], sys.argv[2], sys.argv[3]
+    zones = load_zones(zon)
+    tops = [z[0] for z in zones]
     def zone_of(v):
-        i = bisect.bisect_left(tops, v)
-        return i if i < len(zones) and zones[i][0] <= v <= zones[i][1] else -1
+        i = bisect.bisect_left(tops, v)  # primo blocco con top >= v = rp->zone runtime
+        return i if i < len(zones) else -1
     rooms = parse_world(wld)
     # BFS da Il Crocevia
     dist = {CROSSROADS: []}
