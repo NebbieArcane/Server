@@ -163,7 +163,7 @@ void MobHunt(struct char_data* ch) {
 		return;
 	}
 
-    if(ch->master != NULL && ch->in_room == ch->master->in_room)
+    if(ch->master != nullptr && ch->in_room == ch->master->in_room)
     {
         /* se ch e il suo master sono nella stessa room il mob non si muove */
         return;
@@ -264,12 +264,12 @@ int SentinelBackHome(struct char_data* pMob) {
 	}
 	else if(pMob->in_room != pMob->lStartRoom) {
 		mudlog(LOG_CHECK, "%s cannot find path to home", GET_NAME_DESC(pMob));
-		act("$n scompare in una nuvola di fumo.", FALSE, pMob, NULL, NULL,
+		act("$n scompare in una nuvola di fumo.", FALSE, pMob, nullptr, nullptr,
 			TO_ROOM);
 		char_from_room(pMob);
 		char_to_room(pMob, pMob->lStartRoom);
 		act("Senti un gran botto ed in una nuvola di fumo appare $n", FALSE,
-			pMob, NULL, NULL, TO_ROOM);
+			pMob, nullptr, nullptr, TO_ROOM);
 		return TRUE;
 	}
 
@@ -289,7 +289,7 @@ void MobScavenge(struct char_data* ch) {
 				cc++;
 				if(obj->contains) {
 					if(IsHumanoid(ch) && !number(0,4)) {
-						sprintf(buf, " all %d.corpse", cc);
+						snprintf(buf, sizeof(buf), " all %d.corpse", cc);
 						if(!special(ch, CMD_GET, buf)) {
 							do_get(ch, buf, 0);
 						}
@@ -339,7 +339,7 @@ void MobScavenge(struct char_data* ch) {
 
 	if(!number(0,3)) {
 		if(IsHumanoid(ch) && ch->carrying) {
-			sprintf(buf, "all");
+			snprintf(buf, sizeof(buf), "all");
 			PushStatus("Scavenge");
 			do_wear(ch, buf, 0);
 			PopStatus();
@@ -380,7 +380,7 @@ void mobile_activity(struct char_data* ch) {
 
 	int k;
 
-	if(ch == NULL) {
+	if(ch == nullptr) {
 		mudlog(LOG_SYSERR, "ch == NULL in mobile_activity (mobact.c)");
 		return;
 	}
@@ -422,11 +422,11 @@ void mobile_activity(struct char_data* ch) {
 			!ch->specials.fighting &&
 			!IS_SET(ch->specials.act, ACT_POLYSELF) &&   /*POLY by Alar */
 			(ch->desc && !ch->desc->original)) { /*SWITCHED by Alar */
-		SetStatus(STATUS_CALLINGSCRIPT, NULL);
+		SetStatus(STATUS_CALLINGSCRIPT, nullptr);
 		PushStatus(ch->player.short_descr);
 		DoScript(ch);
 		PopStatus();
-		SetStatus(STATUS_ENDSCRIPT, NULL);
+		SetStatus(STATUS_ENDSCRIPT, nullptr);
 		return;
 	}
 
@@ -434,11 +434,11 @@ void mobile_activity(struct char_data* ch) {
 		/* do not run these if disabled */
 		if(ch->nr >= 0 && mob_index[ ch->nr ].func) {
 			int nRetVal;
-			SetStatus(STATUS_CALLINGSPEC, NULL);
+			SetStatus(STATUS_CALLINGSPEC, nullptr);
 			PushStatus(mob_index[ch->nr].specname);
 			nRetVal = (*mob_index[ ch->nr ].func)(ch, 0, "", ch, EVENT_TICK);
 			PopStatus();
-			SetStatus(STATUS_ENDSPEC, NULL);
+			SetStatus(STATUS_ENDSPEC, nullptr);
 			if(nRetVal) {
 				return;
 			}
@@ -448,7 +448,7 @@ void mobile_activity(struct char_data* ch) {
 			return;
 		}
 #endif
-		SetStatus("Calling ACT routines", NULL);
+		SetStatus("Calling ACT routines", nullptr);
 		if(IS_SET(ch->specials.act, ACT_ARCHER))
 			if(archer(ch, 0, "", ch, EVENT_TICK)) {
 				return;
@@ -481,7 +481,7 @@ void mobile_activity(struct char_data* ch) {
             {
                 int nRetVal;
                 nRetVal = cleric(ch, 0, "", ch, EVENT_TICK);
-                SetStatus("Return from cleric spec proc", NULL);
+                SetStatus("Return from cleric spec proc", nullptr);
                 if(nRetVal) {
                     return;
                 }
@@ -547,14 +547,14 @@ void mobile_activity(struct char_data* ch) {
 
 	if(AWAKE(ch) && (!ch->specials.fighting) && (!ch->desc) &&
 			(!IS_SET(ch->specials.act, ACT_POLYSELF))) {
-		SetStatus("Calling AssistFriend", NULL);
+		SetStatus("Calling AssistFriend", nullptr);
 		if(AssistFriend(ch)) {
 			return;
 		}
 
 
 		if(IS_SET(ch->specials.act, ACT_SCAVENGER)) {
-			SetStatus("Calling MobScavenge", NULL);
+			SetStatus("Calling MobScavenge", nullptr);
 			MobScavenge(ch);
 		}
 
@@ -566,21 +566,21 @@ void mobile_activity(struct char_data* ch) {
 
 
 		if(IS_SET(ch->specials.act, ACT_HUNTING)) {
-			SetStatus("Calling MobHunt", NULL);
+			SetStatus("Calling MobHunt", nullptr);
 			MobHunt(ch);
-			SetStatus("Return Calling MobHunt", NULL);
+			SetStatus("Return Calling MobHunt", nullptr);
 			if(!ch || ch->nMagicNumber != CHAR_VALID_MAGIC) { // SALVO controllo se caduto in DT
 				return;
 			}
 		}
 		else if(!IS_SET(ch->specials.act, ACT_SENTINEL)) {
-			SetStatus("Calling mobile_wander", NULL);
+			SetStatus("Calling mobile_wander", nullptr);
 			mobile_wander(ch);
 		}
 		else if(IS_SET(ch->specials.act, ACT_SENTINEL) && ch->lStartRoom > 0 &&
 				ch->lStartRoom != ch->in_room && !IS_AFFECTED(ch, AFF_CHARM)
 				&& !RIDDEN(ch)) { // SALVO se cavalcato non deve ritornare a casa
-			SetStatus("Calling SentinelBackHome", NULL);
+			SetStatus("Calling SentinelBackHome", nullptr);
 			if(SentinelBackHome(ch)) {
 				return;
 			}
@@ -593,7 +593,7 @@ void mobile_activity(struct char_data* ch) {
 			return;
 		}
 
-		SetStatus("Gestione Odio e Paure", NULL);
+		SetStatus("Gestione Odio e Paure", nullptr);
 		if(GET_HIT(ch) > (GET_MAX_HIT(ch) / 2)) {
 			if(IS_SET(ch->specials.act, ACT_HATEFUL)) {
 				tmp_ch = FindAHatee(ch);
@@ -622,7 +622,7 @@ void mobile_activity(struct char_data* ch) {
 			}
 			if(!ch->specials.fighting) {
 				if(IS_SET(ch->specials.act, ACT_AFRAID)) {
-					if((tmp_ch = FindAFearee(ch))!= NULL) {
+					if((tmp_ch = FindAFearee(ch))!= nullptr) {
 						do_flee(ch, "", 0);
 					}
 				}
@@ -630,7 +630,7 @@ void mobile_activity(struct char_data* ch) {
 		}
 		else { /* Hits minori della meta' di MAX_HIT */
 			if(IS_SET(ch->specials.act, ACT_AFRAID)) {
-				if((tmp_ch = FindAFearee(ch))!= NULL) {
+				if((tmp_ch = FindAFearee(ch))!= nullptr) {
 					do_flee(ch, "", 0);
 				}
 				else {
@@ -671,9 +671,9 @@ void mobile_activity(struct char_data* ch) {
 			return;
 		}
 
-		SetStatus("Gestione Aggressivi", NULL);
+		SetStatus("Gestione Aggressivi", nullptr);
 		if(IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
-			if((tmp_ch = FindVictim(ch)) != NULL) {
+			if((tmp_ch = FindVictim(ch)) != nullptr) {
 				if(check_peaceful(ch, "You can't seem to exercise your violent "
 								  "tendencies.\n\r")) {
 
@@ -815,7 +815,7 @@ int SameRace(struct char_data* ch1, struct char_data* ch2) {
 int AssistFriend(struct char_data* ch) {
 	struct char_data* targ, *tmp_ch, *next;
 
-	if(isNullChar(ch)) { // SALVO controllo che non sia NULL
+	if(isNullChar(ch)) { // SALVO controllo che non sia nullptr
 		return TRUE;
 	}
 
@@ -1064,9 +1064,9 @@ void DoScript(struct char_data* ch) {
 		buf[strlen(buf) - 1] = '\0';
 	}
 
-	strcpy(buf2, buf);
+	snprintf(buf2, sizeof(buf2), "%s", buf);
 	strtok(buf2, " ");
-	s = strtok(NULL, " ");
+	s = strtok(nullptr, " ");
 
 
 	i = CommandSearch(buf2);
@@ -1105,13 +1105,13 @@ int CommandSearch(const char* arg) {
 
 void CommandAssign(const char* arg, script_func p) {
 	if(top_of_comp == 0) {
-		gpComp = (struct script_com*)malloc(sizeof(struct script_com));
+		gpComp = static_cast<struct script_com*>(malloc(sizeof(struct script_com)));
 	}
 	else
-		gpComp = (struct script_com*) realloc(gpComp,
-											  sizeof(struct script_com) * (top_of_comp + 1));
+		gpComp = static_cast<struct script_com*>(realloc(gpComp,
+											  sizeof(struct script_com) * (top_of_comp + 1)));
 	gpComp[top_of_comp].p = p;
-	gpComp[top_of_comp].arg = (char*) malloc(sizeof(char) * (strlen(arg) + 1));
+	gpComp[top_of_comp].arg = static_cast<char*>(malloc(sizeof(char) * (strlen(arg) + 1)));
 	strcpy(gpComp[top_of_comp].arg, arg);
 	top_of_comp++;
 }
