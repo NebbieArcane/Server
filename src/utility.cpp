@@ -75,178 +75,181 @@ const char* zonename_by_room(int room) {
     int zone;
 
     const char* zonename[]= {
-        "Scratch zone for static game",
-        "il Limbo",
-        "le Strade di Myst",
-        "la Scuola",
-        "l'Isola dell'Oblio",
-        "il Trono di Thanatos",
-        "l'Area di Cueball",
-        "il Luogo dell'Agguato",
-        "ai Piedi dell'Albero Colossale",
-        "free",
-        "i Rifugi Oscuri",
-        "Asgaard",
-        "la Contea",
-        "la Loggia Bianca",
-        "polymorph & change form",
-        "la Scacchiera",
-        "la Torre della Magia",
-        "il Monastero dei Monaci",
-        "il Circo",
-        "la Giungla del Culto",
-        "la Piramide del Serpente",
-        "le sale dei Preti Tatuati",
-        "free",
-        "il Piano Astrale",
-        "le terre di Emerald",
-        "la Capitale delle Nebbie",
-        "free",
-        "il Fiume di Midgaard",
-        "il Palazzo dei Principi",
-        "il Territorio di Ator",
-        "un Incrocio ad Oriente",
-        "la Dimora ed Arena di Felix",
-        "le Miniere di Moria",
-        "le Miniere di Moria",
-        "la Capitale dei Nani",
-        "Kamash Darrul",
-        "la Piana della Battaglia",
-        "la Rocca di Quainor",
-        "il Borgo di Imrryr",
-        "la Foresta di Gwyldan",
-        "il Grande Deserto dell'Est",
-        "la Citta' dei Drow",
-        "il Monolito",
-        "Vecchia Thalos",
-        "la Grande Piramide",
-        "una Pista Battuta",
-        "un Acquitrino",
-        "il Villaggio Pigmeo",
-        "il Deserto Dipinto",
-        "le Colline di Brea",
-        "la Palude di Bloslum",
-        "Lorien",
-        "il Regno dei Sogni",
-        "l'Oscura Boscaglia",
-        "il Regno degli Elfi",
-        "la Fortezza Sotterranea di Kar",
-        "Prydain",
-        "l'Avamposto dei Dannati",
-        "Artica",
-        "il Regno dei Morti",
-        "le Fogne",
-        "la Profondita' delle Fogne",
-        "il Labirinto nelle Fogne",
-        "i Tunnels",
-        "la Scogliera",
-        "il Regno dei Norreno",
-        "Utgard",
-        "dove tutto ha Inizio",
-        "la Tenuta dei Redferne",
-        "la Banca",
-        "l'Ingresso di Bosco Cet",
-        "Bosco Cet",
-        "il Cuore di Bosco Cet",
-        "il Villaggio Isgha",
-        "l'Oscura Birreria",
-        "la Torre Fantasma",
-        "la Citta' Perduta di Nilmys",
-        "la Quest di Nilmys",
-        "La fossa di Nilmys",
-        "la Casa dei Giganti delle Colline",
-        "il Crepaccio di Ghiaccio",
-        "il Regno del Gelo",
-        "la Foresta dei Ragni",
-        "QuestFisse",
-        "free",
-        "il Labirinto del Tempio",
-        "il Maniero di Lord Python",
-        "zona case",
-        "Nuova Thalos",
-        "l'Antica Grecia",
-        "le Fatiche di Ercole",
-        "la Foresta Aguzza",
-        "l'Ade",
-        "il Monte Olimpo",
-        "le Avventure Elleniche",
-        "la Foresta di Rhowyn",
-        "free",
-        "le Terre Meridionali",
-        "gli Avamposti",
-        "le Terre dei Troll",
-        "free",
-        "il Palazzo degli Skexie",
-        "le Montagne Orientali",
-        "il Villaggio degli Tzigani",
-        "una Cava Subacquea",
-        "Draconia",
-        "free",
-        "la Torre dell'Hoeur",
-        "Il Sentiero nella Valle",
-        "Asgard2",
-        "la Citta' dei Licantropi",
-        "la Montagna Piuma Bianca",
-        "free",
-        "le Caverne della Fenice",
-        "Imrryr",
-        "free",
-        "Mordilnia",
-        "Highlander",
-        "il Castello di Warlock",
-        "il Fiume di Nebbia",
-        "la Scala di Seta",
-        "free",
-        "free",
-        "free",
-        "la Sala della Tortura Aliena",
-        "il Castello dei Mistamere",
-        "free",
-        "free",
-        "miner",
-        "la Zona Vulcanica",
-        "Xarah",
-        "Guaracanos",
-        "la Foresta dei Delrean",
-        "il Regno dei Ragni",
-        "free",
-        "la Strada di Ershteep",
-        "una Strada Antica",
-        "le Cave dei Trogloditi",
-        "l'Avamposto abbandonato di Rhyodin",
-        "free",
-        "Sauria",
-        "free",
-        "la Foresta Elfica",
-        "free",
-        "l'Accademia di Magia",
-        "free",
-        "le Catacombe di Myst",
-        "l'Abisso",
-        "il Territorio di Sinistrad",
-        "free",
-        "Darkenwood",
-        "la Grotta del Solitario",
-        "la Rupe Rossa",
-        "la Terra di Sotto",
-        "Droll Gleinas",
-        "il Maniero dei Draghi",
-        "l' Arena del Drago",
-        "free",
-        "Ravenloft",
-        "free",
-        "Atlantide",
-        "le Torri dell'Apocalisse",
-        "free",
-        "il Municipio della Capitale",
-        "free",
-        "la Foresta Incantata",
-        "il Tempio degli Eroi",
-        "i Castelli dei Principi",
-        "free",
-        "Il Regno di Sauron",
-        "last_area",
-        "\0"
+        "Scratch zone for static game",     /*   0 Scratch zone for static game */
+        "il Limbo",                         /*   1 Limbo */
+        "le Strade di Myst",                /*   2 Le strade di Myst */
+        "la Scuola",                        /*   3 Scuola */
+        "l'Isola dell'Oblio",               /*   4 Doom Island */
+        "il Trono di Thanatos",             /*   5 Il trono di Thanatos */
+        "l'Area di Cueball",                /*   6 Cueball's Area */
+        "il Luogo dell'Agguato",            /*   7 The ambush */
+        "ai Piedi dell'Albero Colossale",   /*   8 The colossal tree */
+        "free",                             /*   9 Free 600 */
+        "i Rifugi Oscuri",                  /*  10 I Rifugi Oscuri [Maenon] */
+        "Asgaard",                          /*  11 Asgaard */
+        "la Contea",                        /*  12 Contea by Rakir */
+        "la Loggia Bianca",                 /*  13 La Loggia Bianca */
+        "polymorph & change form",          /*  14 Polymorph & Change Form */
+        "la Scacchiera",                    /*  15 Scacchiera [Jethro] */
+        "la Torre della Magia",             /*  16 The High Tower of Sorcerery */
+        "il Monastero dei Monaci",          /*  17 The monastry */
+        "il Circo",                         /*  18 Circo */
+        "la Giungla del Culto",             /*  19 Jungle's of Chult (by Celestian) */
+        "la Piramide del Serpente",         /*  20 Jungle Top Pyramid (by Celestian) */
+        "le sale dei Preti Tatuati",        /*  21 Lower Pyramid (by Celestian) */
+        "free",                             /*  22 Free 2100 */
+        "il Piano Astrale",                 /*  23 Astral Zone (by Celestian) */
+        "le terre di Emerald",              /*  24 Le Terre di Emeral */
+        "la Capitale delle Nebbie",         /*  25 Myst */
+        "free",                             /*  26 Free 3100 */
+        "il Fiume di Midgaard",             /*  27 River of Midgaard Empty */
+        "il Palazzo dei Principi",          /*  28 Palazzo dei Principi */
+        "il Territorio di Ator",            /*  29 Ator's Area */
+        "un Incrocio ad Oriente",           /*  30 Eastern road crossing (small) */
+        "la Dimora ed Arena di Felix",      /*  31 Felix's Arena and Houses */
+        "le Miniere di Moria",              /*  32 Moria level 1-2 */
+        "le Miniere di Moria",              /*  33 Moria level 3-4 */
+        "la Capitale dei Nani",             /*  34 BofGorRak */
+        "Kamash Darrul",                    /*  35 Kamash Darrul */
+        "la Piana della Battaglia",         /*  36 La piana della Battaglia */
+        "la Rocca di Quainor",              /*  37 Rocca di Quainor */
+        "il Borgo di Imrryr",               /*  38 Borgo di Imrryr */
+        "la Foresta di Gwyldan",            /*  39 Foresta di Gwyldan */
+        "il Grande Deserto dell'Est",       /*  40 The Great Eastern Desert */
+        "la Citta' dei Drow",               /*  41 drow city */
+        "il Monolito",                      /*  42 Alien Fiend Quarters */
+        "Vecchia Thalos",                   /*  43 Old Thalos */
+        "la Grande Piramide",               /*  44 La grande piramide */
+        "una Pista Battuta",                /*  45 pista battuta */
+        "un Acquitrino",                    /*  46 acquitrino */
+        "il Villaggio Pigmeo",              /*  47 Villaggio dei pigmei */
+        "il Deserto Dipinto",               /*  48 Il deserto dipinto */
+        "le Colline di Brea",               /*  49 Le Colline di Brea */
+        "la Palude di Bloslum",             /*  50 Palude di Bloslum */
+        "Lorien",                           /*  51 Lorien */
+        "il Regno dei Sogni",               /*  52 Hypnos */
+        "l'Oscura Boscaglia",               /*  53 L'Oscura Boscaglia */
+        "il Regno degli Elfi",              /*  54 Rhyana (by Alun) */
+        "la Fortezza Sotterranea di Kar",   /*  55 La Fortezza Sotterranea di KarrHurgon */
+        "Prydain",                          /*  56 Prydain */
+        "l'Avamposto dei Dannati",          /*  57 L'Avamposto dei Dannati */
+        "Artica",                           /*  58 Arctica */
+        "il Regno dei Morti",               /*  59 Realm of the Dead (one room) */
+        "le Fogne",                         /*  60 Fogne */
+        "la Profondita' delle Fogne",       /*  61 Fogne 2, la vendetta */
+        "il Labirinto nelle Fogne",         /*  62 Labirinto nelle fogne */
+        "i Tunnels",                        /*  63 I tunnels */
+        "la Scogliera",                     /*  64 la scogliera */
+        "il Regno dei Norreno",             /*  65 Nastrond */
+        "Utgard",                           /*  66 Utgard */
+        "dove tutto ha Inizio",             /*  67 Accademia */
+        "la Tenuta dei Redferne",           /*  68 Redferne's Residence */
+        "la Banca",                         /*  69 Banca */
+        "l'Ingresso di Bosco Cet",          /*  70 Bosco Cet parte 1 [Croneh] */
+        "Bosco Cet",                        /*  71 Bosco Cet parte 2 [Croneh] */
+        "il Cuore di Bosco Cet",            /*  72 Bosco Cet parte 3 [Croneh] */
+        "il Canyon del Drago di Pietra",    /*  73 Il canyon del drago di pietra. */
+        "l'Oscura Birreria",                /*  74 L'Oscura birreria */
+        "la Torre Fantasma",                /*  75 La Torre Fantasma */
+        "la Citta' Perduta di Nilmys",      /*  76 La citta' perduta di Nilmys */
+        "la Quest di Nilmys",               /*  77 Nilmys Quest [Tethys] */
+        "La fossa di Nilmys",               /*  78 Nilmys Quest End[NON spostare] */
+        "la Casa dei Giganti delle Colline",/*  79 Hill Giant Smial */
+        "il Crepaccio di Ghiaccio",         /*  80 Frost giant Rift */
+        "il Regno del Gelo",                /*  81 Frost giant rift level 2 */
+        "la Foresta dei Ragni",             /*  82 La Foresta dei Ragni [Crowen] */
+        "QuestFisse",                       /*  83 QuestFisse */
+        "la Citta' di Brea",                /*  84 Citta'_di_Brea [Tethys] */
+        "free",                             /*  85 free 9900 */
+        "il Labirinto del Tempio",          /*  86 Il labirinto del tempio */
+        "il Maniero di Lord Python",        /*  87 Castle Python */
+        "zona case",                        /*  88 Zona Case */
+        "Nuova Thalos",                     /*  89 New Thalos */
+        "l'Antica Grecia",                  /*  90 Graecia */
+        "le Fatiche di Ercole",             /*  91 Labors of Hercules */
+        "la Foresta Aguzza",                /*  92 Spooky forest */
+        "l'Ade",                            /*  93 Ade */
+        "il Monte Olimpo",                  /*  94 Monte Olimpo */
+        "le Avventure Elleniche",           /*  95 Graecian Quest */
+        "il Monte Olimpo",                  /*  96 Monte Olimpo */
+        "la Foresta di Rhowyn",             /*  97 Forest of Rhowyn */
+        "free",                             /*  98 Free 14000 */
+        "le Terre Meridionali",             /*  99 Southern Lands */
+        "gli Avamposti",                    /* 100 Avamposti */
+        "le Terre dei Troll",               /* 101 Terre dei Troll */
+        "free",                             /* 102 free 15600 */
+        "il Palazzo degli Skexie",          /* 103 Skexie palace */
+        "le Montagne Orientali",            /* 104 Eastern Mountains */
+        "il Villaggio degli Tzigani",       /* 105 villaggio tzigano */
+        "una Cava Subacquea",               /* 106 Undercaves 1 */
+        "Draconia",                         /* 107 Draconia */
+        "free",                             /* 108 Free 16400-16599 */
+        "la Torre dell'Hoeur",              /* 109 The hoeur */
+        "Il Sentiero nella Valle",          /* 110 Valley Trail 2 (small, empty) */
+        "Asgard2",                          /* 111 Asgard2 */
+        "la Citta' dei Licantropi",         /* 112 Licantropia */
+        "la Montagna Piuma Bianca",         /* 113 White Plume Mountain */
+        "free",                             /* 114 Free 17100 */
+        "le Caverne della Fenice",          /* 115 Le caverne della fenice */
+        "Imrryr",                           /* 116 Imrryr */
+        "free",                             /* 117 Free 17400-17999 */
+        "Mordilnia",                        /* 118 Mordilnia */
+        "Highlander",                       /* 119 Highlander */
+        "il Castello di Warlock",           /* 120 Invisible Kingdom [Lorelai] */
+        "il Fiume di Nebbia",               /* 121 FogRiver by Rakir */
+        "la Scala di Seta",                 /* 122 Scala di Seta */
+        "free",                             /* 123 Free_18700 */
+        "free",                             /* 124 Free_18800 */
+        "free",                             /* 125 Free_18900 */
+        "la Sala della Tortura Aliena",     /* 126 Alien's Torture Keep */
+        "il Castello dei Mistamere",        /* 127 Castle Mistamere */
+        "free",                             /* 128 Free 19350 */
+        "free",                             /* 129 free_19400 */
+        "miner",                            /* 130 Miner     [Lorelai] */
+        "la Zona Vulcanica",                /* 131 Zona Vulcanica [Crowen] */
+        "Xarah",                            /* 132 Xarah [Crowen] */
+        "Guaracanos",                       /* 133 Guaracanos - Grotte dei Giganti [Acidus] */
+        "la Foresta dei Delrean",           /* 134 Guaracanos - foresta delrean [Acidus] */
+        "il Regno dei Ragni",               /* 135 Arachnos */
+        "free",                             /* 136 Free 20100 */
+        "la Strada di Ershteep",            /* 137 La strada di Ershteep e la citta' di Orshingal. */
+        "una Strada Antica",                /* 138 Tor Ancient Road */
+        "le Cave dei Trogloditi",           /* 139 Troglodyte Caves */
+        "l'Avamposto abbandonato di Rhyodin",/* 140 Abandoned Rhyodin Outpost */
+        "free",                             /* 141 Free 21300-21799 */
+        "Sauria",                           /* 142 Sauria */
+        "free",                             /* 143 Free 21900 */
+        "la Foresta Elfica",                /* 144 The Elven Forest */
+        "free",                             /* 145 Free 22700 */
+        "l'Accademia di Magia",             /* 146 L'Accademia di magia */
+        "free",                             /* 147 Free 24100-24699 */
+        "le Catacombe di Myst",             /* 148 Le Catacombe di Myst [Crowen] */
+        "l'Abisso",                         /* 149 The Abyss */
+        "il Territorio di Sinistrad",       /* 150 Sinistrad's Area */
+        "free",                             /* 151 Free 25600 */
+        "Darkenwood",                       /* 152 Tyr's Zone */
+        "free",                             /* 153 Free_27299 */
+        "la Grotta del Solitario",          /* 154 La Grotta del Solitario */
+        "la Rupe Rossa",                    /* 155 La Rupe Rossa */
+        "la Terra di Sotto",                /* 156 La Terra di Sotto [Jethro] */
+        "Droll Gleinas",                    /* 157 Droll Gleinas */
+        "il Maniero dei Draghi",            /* 158 Il Maniero dei Draghi [Knorr] */
+        "l' Arena del Drago",               /* 159 L' Arena del Drago [Knorr] */
+        "free",                             /* 160 Free 27800-29999 */
+        "Ravenloft",                        /* 161 Ravenloft (by Celestian) */
+        "free",                             /* 162 Free 31800 */
+        "Atlantide",                        /* 163 Atlantide */
+        "le Torri dell'Apocalisse",         /* 164 Apocalisse */
+        "free",                             /* 165 Zona libera 32200 - 32499 */
+        "il Municipio della Capitale",      /* 166 Il Municipio */
+        "free",                             /* 167 Free 32600-32799 */
+        "la Foresta Incantata",             /* 168 foresta incantata */
+        "il Tempio degli Eroi",             /* 169 Tempio degli Eroi */
+        "i Castelli dei Principi",          /* 170 Castelli dei Principi */
+        "free",                             /* 171 free_35000 */
+        "Il Regno di Sauron",               /* 172 Staff */
+        "Mordor",                           /* 173 Mordor */
+        "last_area",                        /* 174 last_area */
     };
 
     for(zone = 0; zone <= top_of_zone_table; zone++) {
