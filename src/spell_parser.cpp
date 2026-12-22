@@ -172,31 +172,31 @@ void spellid(int nr,struct char_data* ch,int cl,int sl) {
 	alignvalue=spell_info[nr].align_modifier;
 	ostilityvalue=spell_info[nr].ostility_level;
 	if(alignvalue<10) 		{
-		strcpy(aligndesc,"$c0009Demoniaco$c0007       ");
+		snprintf(aligndesc, sizeof(aligndesc), "%s","$c0009Demoniaco$c0007       ");
 	}
 	if(alignvalue==0) 		{
-		strcpy(aligndesc,"$c0010Neutrale$c0007        ");
+		snprintf(aligndesc, sizeof(aligndesc), "%s","$c0010Neutrale$c0007        ");
 	}
 	if(alignvalue>0) 		{
-		strcpy(aligndesc,"$c0014Buono$c0007           ");
+		snprintf(aligndesc, sizeof(aligndesc), "%s","$c0014Buono$c0007           ");
 	}
 	if(alignvalue>0) 		{
-		strcpy(aligndesc,"$c0014Angelico$c0007        ");
+		snprintf(aligndesc, sizeof(aligndesc), "%s","$c0014Angelico$c0007        ");
 	}
 	if(ostilityvalue<0) 	{
-		strcpy(ostilitydesc,"$c0015Non aggressiva$c0007  ");
+		snprintf(ostilitydesc, sizeof(ostilitydesc), "%s","$c0015Non aggressiva$c0007  ");
 	}
 	if(ostilityvalue<10) 	{
-		strcpy(ostilitydesc,"$c0015Carezzevole$c0007     ");
+		snprintf(ostilitydesc, sizeof(ostilitydesc), "%s","$c0015Carezzevole$c0007     ");
 	}
 	if(ostilityvalue==0) 	{
-		strcpy(ostilitydesc,"$c0010Non applicabile$c0007 ");
+		snprintf(ostilitydesc, sizeof(ostilitydesc), "%s","$c0010Non applicabile$c0007 ");
 	}
 	if(ostilityvalue>0) 	{
-		strcpy(ostilitydesc,"$c0001Aggressiva$c0007      ");
+		snprintf(ostilitydesc, sizeof(ostilitydesc), "%s","$c0001Aggressiva$c0007      ");
 	}
 	if(ostilityvalue>10) 	{
-		strcpy(ostilitydesc,"$c0001Molto aggressiva$c0007");
+		snprintf(ostilitydesc, sizeof(ostilitydesc), "%s","$c0001Molto aggressiva$c0007");
 	}
 	snprintf(buf,sizeof(buf)-1,
 			"\n\rYou cast as about %d level, with spell at about %d level\n\r"
@@ -308,7 +308,7 @@ void SpellWearOffSoon(int s, struct char_data* ch) {
     }
 
 	if(spell_wear_off_soon_msg[s] && *spell_wear_off_soon_msg[s]) {
-		act(spell_wear_off_soon_msg[s], FALSE, ch, NULL, NULL, TO_CHAR);
+		act(spell_wear_off_soon_msg[s], FALSE, ch, nullptr, nullptr, TO_CHAR);
 	}
 
 	if(spell_wear_off_soon_room_msg[s] && *spell_wear_off_soon_room_msg[s] &&
@@ -389,7 +389,7 @@ int check_falling(struct char_data* ch) {
 					if(!ch->desc) {
 						GET_GOLD(ch) = 0;
 					}
-					die(ch, 0, NULL);   /* change to the smashed type */
+					die(ch, 0, nullptr);   /* change to the smashed type */
 				}
 				return(TRUE);
 
@@ -459,7 +459,7 @@ int check_falling(struct char_data* ch) {
 					if(!ch->desc) {
 						GET_GOLD(ch) = 0;
 					}
-					die(ch, 0, NULL);
+					die(ch, 0, nullptr);
 				}
 				return(TRUE);
 
@@ -518,7 +518,7 @@ void check_drowning(struct char_data* ch) {
 			if(!ch->desc) {
 				GET_GOLD(ch) = 0;
 			}
-			die(ch, 0, NULL);
+			die(ch, 0, nullptr);
 		}
 	}
 }
@@ -574,12 +574,12 @@ void SpellWearOff(int s, struct char_data* ch) {
 					ch);
 			}
 			else {
-				act(spell_wear_off_msg[s], FALSE, ch, NULL, NULL, TO_CHAR);
+				act(spell_wear_off_msg[s], FALSE, ch, nullptr, nullptr, TO_CHAR);
 			}
 		}
 		else if(same_type_left <= 1)
 		{
-			act(spell_wear_off_msg[s], FALSE, ch, NULL, NULL, TO_CHAR);
+			act(spell_wear_off_msg[s], FALSE, ch, nullptr, nullptr, TO_CHAR);
 		}
 	}
 
@@ -675,7 +675,7 @@ int CheckMulti(struct char_data* i) {
 				&& GET_AUTHCODE(i)
 				&& test!=i) {
 			if(!strcmp(GET_AUTHCODE(test),GET_AUTHCODE(i)) && !IS_DIO_MINORE(test) && !IS_DIO_MINORE(i)) {
-				sprintf(buf,"Che ci fate tu e %s qui contemporaneamente?\n\r",
+				snprintf(buf, sizeof(buf),"Che ci fate tu e %s qui contemporaneamente?\n\r",
 						GET_NAME(i));
 				send_to_char(buf,test);
 				send_to_char("Lo spirito vitale ti abbandona.\n\r"
@@ -683,7 +683,7 @@ int CheckMulti(struct char_data* i) {
 				act("$N e' stat$B congelat$B da Alar",FALSE,test,0,
 					test,TO_NOTVICT);
 				SET_BIT(test->specials.act,PLR_FREEZE);
-				sprintf(buf,"Che ci fate tu e %s qui contemporaneamente?\n\r",
+				snprintf(buf, sizeof(buf),"Che ci fate tu e %s qui contemporaneamente?\n\r",
 						GET_NAME(test));
 				send_to_char(buf,i);
 				send_to_char("Lo spirito vitale ti abbandona."
@@ -716,7 +716,7 @@ void CheckSpecialties(struct char_data* ch, struct affected_type* af)
 	if(af->type==SKILL_MANTRA) {
 		/* Attenzione, questo test e ripetuto anche in skills.c */
 		for(i=0; i<=MAX_WEAR_POS; i++) {
-			ob=(struct obj_data*)WEARING(ch,i);
+			ob=static_cast<struct obj_data*>(WEARING(ch,i));
 			if(ob && (isname("tunica",ob->name) || isname("robe",ob->name))) {
 				sulcorpo=1;
 				break;
@@ -970,7 +970,7 @@ void affect_update(unsigned long localPulse) {
 				 */
 #if NOEVENTS
 				int hgain = hit_gain(ch);
-				if(ch==NULL || GET_NAME(ch)==NULL) { // SALVO controllo che dopo hit_gain sia ancora vivo
+				if(ch==nullptr || GET_NAME(ch)==nullptr) { // SALVO controllo che dopo hit_gain sia ancora vivo
 					return;
 				}
 				GET_HIT(ch)  = MIN((regainroom * hgain) + GET_HIT(ch),  hit_limit(ch));
@@ -1186,8 +1186,8 @@ void add_follower(struct char_data* ch, struct char_data* leader) {
 
 	if(!ch || !leader || ch->nMagicNumber != CHAR_VALID_MAGIC ||
 	   leader->nMagicNumber != CHAR_VALID_MAGIC) {
-		mudlog(LOG_SYSERR, "add_follower: invalid ch=%p leader=%p", (void*)ch,
-			   (void*)leader);
+		mudlog(LOG_SYSERR, "add_follower: invalid ch=%p leader=%p", static_cast<void*>(ch),
+			   static_cast<void*>(leader));
 		return;
 	}
 
@@ -1264,15 +1264,15 @@ void say_spell(struct char_data* ch, int si) {
 	int j, offs;
 	struct char_data* temp_char;
 
-	strcpy(buf, "");
-	strcpy(splwd, spells[si-1]);
+	buf[0] = '\0';
+	snprintf(splwd, sizeof(splwd), "%s", spells[si-1]);
 
 	offs = 0;
 
 	while(*(splwd+offs)) {
 		for(j=0; *(syls[j].achOrg); j++) {
 			if(strncmp(syls[j].achOrg, splwd+offs, strlen(syls[j].achOrg))==0) {
-				strcat(buf, syls[j].achNew);
+				strncat(buf, syls[j].achNew, sizeof(buf) - strlen(buf) - 1);
 				if(strlen(syls[j].achOrg)) {
 					offs+=strlen(syls[j].achOrg);
 				}
