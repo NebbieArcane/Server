@@ -251,7 +251,7 @@ const char* zonename_by_room(int room) {
 
     for(zone = 0; zone <= top_of_zone_table; zone++) {
         zd = zone_table + zone;
-        if(room >= zd->bottom && room <= zd->top && zonename[zone] != NULL) {
+        if(room >= zd->bottom && room <= zd->top && zonename[zone] != nullptr) {
             return(zonename[zone]);
         }
     }
@@ -406,8 +406,8 @@ void mail_to_god(struct char_data* ch, const char* god, const char* message)
 {
     struct char_data* temp_char = ch;
 
-    temp_char->desc->name = (char*)strdup(god);
-    temp_char->desc->showstr_head = (char*)strdup(message);
+    temp_char->desc->name = strdup(god);
+    temp_char->desc->showstr_head = strdup(message);
     store_mail( temp_char->desc->name, GET_NAME(ch), temp_char->desc->showstr_head);
 }
 
@@ -549,7 +549,7 @@ unsigned int GetItemClassRestrictions(struct obj_data* obj) {
 }
 
 bool isNullChar(struct char_data* ch) {
-	if(ch == NULL || GET_NAME(ch) == NULL) {
+	if(ch == nullptr || GET_NAME(ch) == nullptr) {
 		return TRUE;
 	}
 	else {
@@ -709,15 +709,15 @@ int CAN_SEE_OBJ(struct char_data* ch, struct obj_data* obj) {
 int exit_ok(struct room_direction_data* exit, struct room_data** rpp) {
 	struct room_data* rp;
 
-	if(rpp == NULL) {
+	if(rpp == nullptr) {
 		rpp = &rp;
 	}
 	if(!exit || exit->to_room <= 0) {
-		*rpp = NULL;
+		*rpp = nullptr;
 		return FALSE;
 	}
 	*rpp = real_roomp(exit->to_room);
-	return (*rpp != NULL);
+	return (*rpp != nullptr);
 }
 
 int MobVnum(struct char_data* c) {
@@ -815,7 +815,7 @@ int SaveZoneFile(FILE* fp, int start_room, int end_room) {
 								arg1 = ObjVnum(p->equipment[j]);
 								arg2 = obj_index[p->equipment[j]->item_number].number;
 								arg3 = j;
-								strcpy(buf, p->equipment[j]->short_description);
+								snprintf(buf, sizeof(buf), "%s", p->equipment[j]->short_description);
 								Zwrite(fp, cmd,1,arg1, arg2, arg3, 0,
 									   buf);
 								RecZwriteObj(fp, p->equipment[j]);
@@ -828,7 +828,7 @@ int SaveZoneFile(FILE* fp, int start_room, int end_room) {
 							arg1 = ObjVnum(o);
 							arg2 = obj_index[o->item_number].number;
 							arg3 = 0;
-							strcpy(buf, o->short_description);
+							snprintf(buf, sizeof(buf), "%s", o->short_description);
 							Zwrite(fp, cmd, 1, arg1, arg2, arg3, 0, buf);
 							RecZwriteObj(fp, o);
 						}
@@ -845,7 +845,7 @@ int SaveZoneFile(FILE* fp, int start_room, int end_room) {
 					arg2 = obj_index[o->item_number].number;
 					arg3 = i;
 					arg4 = ObjRoomCount(o->item_number, room);
-					strcpy(buf, o->short_description);
+					snprintf(buf, sizeof(buf), "%s", o->short_description);
 					Zwrite(fp, cmd, 0, arg1, arg2, arg3, arg4, buf);
 					RecZwriteObj(fp, o);
 				}
@@ -1058,9 +1058,9 @@ FILE* MakeZoneFile(struct char_data* c, int zone) {
 	char buf[256];
 	FILE* fp;
 
-	sprintf(buf, "zones/%d.zon", zone);
+	snprintf(buf, sizeof(buf), "zones/%d.zon", zone);
 
-	if((fp = fopen(buf, "wt")) != NULL) {
+	if((fp = fopen(buf, "wt")) != nullptr) {
 		return(fp);
 	}
 	else {
@@ -1073,9 +1073,9 @@ FILE* OpenZoneFile(struct char_data* c, int zone) {
 	char buf[256];
 	FILE* fp;
 
-	sprintf(buf, "zones/%d.zon", zone);
+	snprintf(buf, sizeof(buf), "zones/%d.zon", zone);
 
-	if((fp = fopen(buf, "rt")) != NULL) {
+	if((fp = fopen(buf, "rt")) != nullptr) {
 		return(fp);
 	}
 	else {
@@ -2166,7 +2166,7 @@ void down_river(unsigned long localPulse) {
 											send_to_char("L'acqua ti scorre intorno.\n\r", ch);
 										}
 										else {
-											sprintf(buf,
+											snprintf(buf, sizeof(buf),
 													"La corrente ti trascina %s...\n\r",
 													dirsTo[ rd ]);
 											send_to_char(buf,ch);
@@ -2227,22 +2227,22 @@ void RoomSave(struct char_data* ch, long start, long end) {
 	}
 
 	send_to_char("Saving\n",ch);
-	strcpy(dots, "\0");
+	dots[0] = '\0';
 
 	for(i=rstart; i<=rend; i++) {
 		rp = real_roomp(i);
-		if(rp==NULL) {
+		if(rp==nullptr) {
 			continue;
 		}
 
-		sprintf(fn, "rooms/%d", i);
+		snprintf(fn, sizeof(fn), "rooms/%d", i);
 
-		if((fp = fopen(fn,"w")) == NULL) {
+		if((fp = fopen(fn,"w")) == nullptr) {
 			send_to_char("Can't write to disk now..try later \n\r",ch);
 			return;
 		}
 
-		strcat(dots, ".");
+		strncat(dots, ".", sizeof(dots) - strlen(dots) - 1);
 
 		/*
 		 * strip ^Ms from description
@@ -2262,7 +2262,7 @@ void RoomSave(struct char_data* ch, long start, long end) {
 		temp[x] = '\0';
 
 		if(temp[0] == '\0') {
-			strcpy(temp, "Empty");
+			snprintf(temp, sizeof(temp), "%s", "Empty");
 		}
 
 		fprintf(fp,"#%ld\n%s~\n%s~\n",rp->number,rp->name, temp);
@@ -2377,18 +2377,18 @@ void RoomLoad(struct char_data* ch, int start, int end) {
 
 	for(vnum=start; vnum<=end; vnum++) {
 
-		sprintf(buf, "rooms/%d", vnum);
-		if((fp = fopen(buf,"r")) == NULL) {
+		snprintf(buf, sizeof(buf), "rooms/%d", vnum);
+		if((fp = fopen(buf,"r")) == nullptr) {
 			found = FALSE;
 			send_to_char(".",ch);
 			continue;
 		}
 		fscanf(fp,"#%*d\n");
 		if((rp=real_roomp(vnum)) == 0) {   /* empty room */
-			rp = (struct room_data*)malloc(sizeof(struct room_data));
+			rp = static_cast<struct room_data*>(malloc(sizeof(struct room_data)));
 			if(rp)
 #ifdef CYGWIN
-				bzero((char*)rp, sizeof(struct room_data));
+				bzero(reinterpret_cast<char*>(rp), sizeof(struct room_data));
 #else
 				bzero(rp, sizeof(struct room_data));
 #endif
@@ -2402,7 +2402,7 @@ void RoomLoad(struct char_data* ch, int start, int end) {
 		}
 		else {
 			if(rp->people) {
-				act("$n reaches down and scrambles reality.", FALSE, ch, NULL,
+				act("$n reaches down and scrambles reality.", FALSE, ch, nullptr,
 					rp->people, TO_ROOM);
 			}
 			cleanout_room(rp);
@@ -2867,7 +2867,7 @@ void SetHunting(struct char_data* ch, struct char_data* tch) {
 	ch->old_room = ch->in_room;
 #if 0
 	if(GetMaxLevel(tch) >= IMMORTAL) {
-		sprintf(buf, ">>%s is hunting you from %s\n\r",
+		snprintf(buf, sizeof(buf), ">>%s is hunting you from %s\n\r",
 				(ch->player.short_descr[0]?ch->player.short_descr:"(null)"),
 				(real_roomp(ch->in_room)->name[0]?real_roomp(ch->in_room)->name:"(null)"));
 		send_to_char(buf, tch);
@@ -3046,7 +3046,7 @@ void FighterMove(struct char_data* ch) {
 
 	if(ch->specials.fighting) {
 		pFriend = ch->specials.fighting->specials.fighting;
-		if(pFriend == NULL || pFriend == ch) {
+		if(pFriend == nullptr || pFriend == ch) {
 			MakeNiftyAttack(ch);
 		}
 		else {
@@ -3105,7 +3105,7 @@ void MonkMove(struct char_data* ch) {
 			if(!ch->skills[SKILL_RETREAT].learned) {
 				ch->skills[SKILL_RETREAT].learned = GetMaxLevel(ch)*2+10;
 			}
-			strcpy(buf, "flee");
+			snprintf(buf, sizeof(buf), "%s", "flee");
 			command_interpreter(ch, buf);
 			return;
 		}
@@ -3229,7 +3229,7 @@ int room_of_object(struct obj_data* obj) {
 
 struct char_data* char_holding(struct obj_data* obj) {
 	if(obj->in_room != NOWHERE) {
-		return NULL;
+		return nullptr;
 	}
 	else if(obj->carried_by) {
 		return obj->carried_by;
@@ -3241,7 +3241,7 @@ struct char_data* char_holding(struct obj_data* obj) {
 		return char_holding(obj->in_obj);
 	}
 	else {
-		return NULL;
+		return nullptr;
 	}
 }
 
@@ -3382,8 +3382,8 @@ int CheckForBlockedMove
 		return(FALSE);
 	}
 
-	strcpy(buf,  "The guard humiliates you, and block your way.\n\r");
-	strcpy(buf2, "The guard humiliates $n, and blocks $s way.");
+	snprintf(buf, sizeof(buf), "%s", "The guard humiliates you, and block your way.\n\r");
+	snprintf(buf2, sizeof(buf2), "%s", "The guard humiliates $n, and blocks $s way.");
 
 	if((IS_NPC(ch) && (IS_POLICE(ch))) || (GetMaxLevel(ch) >= DIO) ||
 			(IS_AFFECTED(ch, AFF_SNEAK))) {
@@ -3564,7 +3564,7 @@ void RiverPulseStuff(unsigned long localPulse) {
 													if(ch->specials.fighting) {
 														stop_fighting(ch);
 													}
-													sprintf(buf, "La corrente ti porta %s...\n\r",
+													snprintf(buf, sizeof(buf), "La corrente ti porta %s...\n\r",
 															dirsTo[ rd ]);
 													send_to_char(buf,ch);
 													if(RIDDEN(ch)) {
@@ -3628,7 +3628,7 @@ void RiverPulseStuff(unsigned long localPulse) {
 						/*
 						 * snore
 						 */
-						sprintf(buffer, "%s russa sonoramente.\n\r",
+						snprintf(buffer, sizeof(buffer), "%s russa sonoramente.\n\r",
 								ch->player.short_descr);
 						MakeNoise(ch->in_room, buffer,
 								  "Qualcuno russa sonoramente qui vicino.\n\r");
@@ -3664,7 +3664,7 @@ void RiverPulseStuff(unsigned long localPulse) {
 		}
 		else {
 			if(pObj->item_number >= 0 && obj_index[ pObj->item_number ].func) {
-				(*obj_index[ pObj->item_number].func)(NULL, localPulse, NULL, pObj,
+				(*obj_index[ pObj->item_number].func)(nullptr, localPulse, nullptr, pObj,
 													  EVENT_TICK);
 			}
 		}
@@ -3754,10 +3754,10 @@ void SpaceForSkills(struct char_data* ch) {
 	 */
 
 
-	ch->skills = (struct char_skill_data*)calloc(MAX_SKILLS,
-				 sizeof(struct char_skill_data));
+	ch->skills = static_cast<struct char_skill_data*>(calloc(MAX_SKILLS,
+				 sizeof(struct char_skill_data)));
 
-	assert(ch->skills != NULL);
+	assert(ch->skills != nullptr);
 
 }
 
@@ -5932,7 +5932,7 @@ int CheckEgoEquip(struct char_data* ch, struct obj_data* obj) {
 		act("Non capisci come usare $p.", 0, ch, obj, 0, TO_CHAR);
 
 		if(j < -10) {
-			if(obj->in_obj == NULL) {
+			if(obj->in_obj == nullptr) {
 				act("$p ti cade in terra.", 0, ch, obj, 0, TO_CHAR);
 				act("$p cade dalle mani di $n.", 0, ch, obj, 0, TO_ROOM);
 				if(ch->in_room != NOWHERE) {
@@ -6604,7 +6604,7 @@ int IS_LINKDEAD(struct char_data* ch) {
 int IS_UNDERGROUND(struct char_data* ch) {
 	struct room_data* rp;
 
-	if((rp = real_roomp(ch->in_room))!=NULL) {
+	if((rp = real_roomp(ch->in_room))!=nullptr) {
 		if(IS_SET(zone_table[rp->zone].reset_mode, ZONE_UNDER_GROUND)) {
 			return(TRUE);
 		}
@@ -6915,7 +6915,7 @@ int IsRoomDistanceInRange(int nFirstRoom, int nSecondRoom, int nRange) {
 	aRoom[ nFirstRoom ] = -1;
 
 	/* initialize queue */
-	q_head = (struct room_q*) malloc(sizeof(struct room_q));
+	q_head = static_cast<struct room_q*>(malloc(sizeof(struct room_q)));
 	q_tail = q_head;
 	q_tail->room_nr = nFirstRoom;
 	q_tail->next_q = 0;
@@ -6937,7 +6937,7 @@ int IsRoomDistanceInRange(int nFirstRoom, int nSecondRoom, int nRange) {
 						count++;
 						/* mark room as visted and put on queue */
 
-						tmp_q = (struct room_q*) malloc(sizeof(struct room_q));
+						tmp_q = static_cast<struct room_q*>(malloc(sizeof(struct room_q)));
 						tmp_q->room_nr = tmp_room;
 						tmp_q->next_q = 0;
 						q_tail->next_q = tmp_q;
