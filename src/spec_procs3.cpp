@@ -6474,6 +6474,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                 CheckAchie(t, ACHIE_QUEST_HUNT_COMPLETE, OTHER_ACHIE);
                 QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+                QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
                 return TRUE;
             }
@@ -6751,6 +6752,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                                 CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
                                 QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+                                QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
                                 return TRUE;
                             }
