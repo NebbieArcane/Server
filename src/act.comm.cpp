@@ -1277,34 +1277,29 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		return true;
 	}
 
-	/* In zona (bersaglio istanziato nella mia stessa zona) -> stanza esatta.
-	 * Fuori zona -> pagina dell'atlante con le direzioni dal Crocevia; se per
-	 * quella zona non c'e' rotta (non raggiungibile a piedi) ripiego sul vecchio
-	 * indizio testuale col nome area. */
-	bool give_room = false;
-	if(ask_quest_refresh_target(ch)) {
-		const struct room_data* const here  = real_roomp(ch->in_room);
-		const struct room_data* const there = real_roomp(ch->specials.quest_ref->in_room);
-		if(here != nullptr && there != nullptr && here->zone == there->zone) {
-			give_room = true;
-		}
-	}
+	/* Decido in base alla ZONA del giocatore vs la zona bersaglio del descrittore
+	 * (non su quest_ref, che per la ricerca non viene mai impostato e per gli altri
+	 * tipi e' fragile). Se sei nella zona bersaglio e il bersaglio e' istanziato
+	 * (caccia/salvataggio) -> stanza esatta. Altrimenti -> pagina dell'atlante con
+	 * le direzioni dal Crocevia: SEMPRE fuori zona e per la ricerca. Se la zona non
+	 * ha rotta ripiego sul testo col nome area. */
+	const int tzone = QuestTargetZoneIndex(ch);
+	const struct room_data* const here = real_roomp(ch->in_room);
+	const bool in_target_zone = (here != nullptr && tzone >= 0 && here->zone == tzone);
 
 	std::string hint;
 	bool        give_atlas = false;
 	int         atlas_zone = -1;
-	if(give_room) {
+	if(in_target_zone && ask_quest_refresh_target(ch)) {
 		hint = ask_quest_build_location_hint(ch);
+	} else if(tzone >= 0 && QuestAtlasRoute(tzone) != nullptr) {
+		give_atlas = true;
+		atlas_zone = tzone;
+		hint = ask_quest_prefixed_line(ch,
+		    "E' lontano da qui. Tieni, una pagina dell'atlante delle nebbie: "
+		    "seguila dal Crocevia e lo troverai.");
 	} else {
-		atlas_zone = QuestTargetZoneIndex(ch);
-		if(atlas_zone >= 0 && QuestAtlasRoute(atlas_zone) != nullptr) {
-			give_atlas = true;
-			hint = ask_quest_prefixed_line(ch,
-			    "E' lontano da qui. Tieni, una pagina dell'atlante delle nebbie: "
-			    "seguila dal Crocevia e lo troverai.");
-		} else {
-			hint = QuestHintLine(ch);
-		}
+		hint = QuestHintLine(ch);
 	}
 	if(hint.empty()) {
 		ask_quest_npc_tell(
