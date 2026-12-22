@@ -334,7 +334,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   900,   998, 24, false },  /* Rifugi Oscuri (max 52) */
     {  1500,  1699, 24, false },  /* High Tower Sorcery (max 60) */
     {  5400,  5499, 25, false },  /* pista battuta (max 35) */
-    {  4700,  4799, 25, false },  /* Rocca Quainor (max 50) */
+    {  4700,  4799, 25, true  },  /* Rocca Quainor (max 50) */
     {  8400,  8499, 25, false },  /* Canyon drago pietra (max 55) */
     { 21000, 21099, 25, false },  /* Ershteep (max 55) */
     {  3300,  3399, 26, false },  /* Palazzo Principi (max 52) */
