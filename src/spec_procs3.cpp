@@ -6366,6 +6366,8 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                     if(GetMaxLevel(t) >= IMMORTALE) {
                         send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                        QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
+                        QuestHintMarkGiven(t);
                         return FALSE;
                     }
 
@@ -6725,6 +6727,8 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
 
                                 if(GetMaxLevel(t) >= IMMORTALE) {
                                     send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                                    QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
+                                    QuestHintMarkGiven(t);
                                     return FALSE;
                                 }
 
