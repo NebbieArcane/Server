@@ -82,11 +82,11 @@ int side = WHITE;  /* to avoid having to pass side with each function call */
 #define LEFT    (side?1:3)
 #define RIGHT   (side?3:1)
 
-#define EXIT_ROOM(roomp,dir) ((roomp)?((roomp)->dir_option[dir]):NULL)
+#define EXIT_ROOM(roomp,dir) ((roomp)?((roomp)->dir_option[dir]):nullptr)
 #define CAN_GO_ROOM(roomp,dir) (EXIT_ROOM(roomp,dir) &&                                real_roomp(EXIT_ROOM(roomp,dir)->to_room))
 
 /* get pointer to room in the given direction */
-#define ROOMP(roomp,dir) ((CAN_GO_ROOM(roomp,dir)) ?                           real_roomp(EXIT_ROOM(roomp,dir)->to_room) : NULL)
+#define ROOMP(roomp,dir) ((CAN_GO_ROOM(roomp,dir)) ?                           real_roomp(EXIT_ROOM(roomp,dir)->to_room) : nullptr)
 
 struct room_data* forward_square(struct room_data* room) {
 	return ROOMP(room, FORWARD);
@@ -128,7 +128,7 @@ struct char_data* square_contains_enemy(struct room_data* square) {
 			return i;
 		}
 
-	return NULL;
+	return nullptr;
 }
 
 int square_contains_friend(struct room_data* square) {
@@ -154,8 +154,8 @@ int square_empty(struct room_data* square) {
 }
 
 MOBSPECIAL_FUNC(chess_game) {
-	struct room_data* rp = NULL, *crp = real_roomp(ch->in_room);
-	struct char_data* ep = NULL;
+	struct room_data* rp = nullptr, *crp = real_roomp(ch->in_room);
+	struct char_data* ep = nullptr;
 	int move_dir = 0, move_amount = 0, move_found = FALSE;
 	int c = 0;
 
@@ -932,7 +932,7 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 	if(!ch->specials.fighting) {
 		/* is the holy symbol in game? */
 		if(location == -1) {
-			if((target_obj = get_obj_vis_world(ch, "baabaabowie", NULL)) &&
+			if((target_obj = get_obj_vis_world(ch, "baabaabowie", nullptr)) &&
 					target_obj->in_room != NOWHERE) {
 				/* items already loaded! */
 				location = target_obj->in_room;
@@ -1428,7 +1428,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 			holder = holder->next_in_room) {
 		for(xobj = holder->carrying; xobj ; xobj = xobj->next_content) {
 			if(xobj->item_number >= 0 && obj_index[xobj->item_number].func &&
-					(void*)obj_index[xobj->item_number].func != (void*)board) {
+					reinterpret_cast<void*>(obj_index[xobj->item_number].func) != reinterpret_cast<void*>(board)) {
 				/*held*/
 				if(holder->equipment[WIELD]) {
 					if((!EgoBladeSave(holder)) && (!EgoBladeSave(holder))) {
@@ -1473,7 +1473,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 		if(holder->equipment[WIELD]) {
 			if(holder->equipment[WIELD]->item_number >= 0 &&
 					obj_index[holder->equipment[WIELD]->item_number].func &&
-					(void*)obj_index[holder->equipment[WIELD]->item_number].func != (void*)board) {
+					reinterpret_cast<void*>(obj_index[holder->equipment[WIELD]->item_number].func) != reinterpret_cast<void*>(board)) {
 				/*YES! I am being held!*/
 				xobj = holder->equipment[WIELD];
 
@@ -2120,9 +2120,9 @@ MOBSPECIAL_FUNC(cleric_imp) {
 
 	/* Find a dude to to evil things upon ! */
 
-	if((vict = ch->specials.fighting) == NULL)
-		if((vict = FindAHatee(ch)) == NULL)
-			if((vict = FindVictim(ch)) == NULL) {
+	if((vict = ch->specials.fighting) == nullptr)
+		if((vict = FindAHatee(ch)) == nullptr)
+			if((vict = FindVictim(ch)) == nullptr) {
 				return FALSE;
 			}
 
@@ -2334,12 +2334,12 @@ MOBSPECIAL_FUNC(medusa) {
 	}
 
 	for(i=0; i<8; i++) {
-		if((tar = FindAHatee(ch)) == NULL) {
+		if((tar = FindAHatee(ch)) == nullptr) {
 			tar = FindVictim(ch);
 		}
 
 		if(tar && (tar->in_room == ch->in_room)) {
-			if(HitOrMiss(ch, tar, CalcThaco(ch, NULL))) {
+			if(HitOrMiss(ch, tar, CalcThaco(ch, nullptr))) {
 				act("$n glares at $N with an evil eye!", 1, ch, 0, tar, TO_NOTVICT);
 				act("$n glares at you with and evil eye!", 1, ch, 0, tar, TO_VICT);
 				if(!IS_AFFECTED(tar, AFF_PARALYSIS)) {
@@ -2366,14 +2366,14 @@ MOBSPECIAL_FUNC(Cockatrice) {
 
 	for(i=0; i<8; i++) {
 		/* Se � attaccato se la prende con l'avversario, altrimenti cerca qualcuno da beccare */
-		if((tar = (ch->specials.fighting)) == NULL) {
-			if((tar = FindAHatee(ch)) == NULL) {
+		if((tar = (ch->specials.fighting)) == nullptr) {
+			if((tar = FindAHatee(ch)) == nullptr) {
 				tar = FindVictim(ch);
 			}
 		}
 
 		if(tar && (tar->in_room == ch->in_room) && !IS_AFFECTED(tar, AFF_PARALYSIS)) {
-			if(HitOrMiss(ch, tar, CalcThaco(ch, NULL))) {
+			if(HitOrMiss(ch, tar, CalcThaco(ch, nullptr))) {
 				act("Becchi abilmente $N!", 1, ch, 0, tar, TO_CHAR);
 				act("$n becca abilmente $N!", 1, ch, 0, tar, TO_NOTVICT);
 				act("$n ti becca abilmente e ti viene a mancare il respiro!", 1, ch, 0, tar, TO_VICT);
@@ -2488,7 +2488,7 @@ MOBSPECIAL_FUNC(TreeThrowerMob) {
 				act("$n blocca la tua strada!", FALSE, mob, 0, ch, TO_VICT);
 				act("$n blocca la strada di $N.", FALSE, mob, 0, ch, TO_NOTVICT);
 				do_say(mob,"Se vuoi passare, dovrai prima prima sconfiggermi!",1);
-				do_action(mob,NULL,97); /*evil grin ;) */
+				do_action(mob,nullptr,97); /*evil grin ;) */
 				return(TRUE);
 			}
 			break;
@@ -2721,7 +2721,7 @@ MOBSPECIAL_FUNC(Paladin) {
 #define SPL_NME(tname,spell) (strcat( strcat( strcat( strcpy(buf,"'"),         spells[(spell)]), "' "), (tname)))
 
 /* (Psychic)C(rush)_OR_B(last) if psi can do a crush he does, if not blast!*/
-#define C_OR_B(ch,vict) ((ch)->skills[SKILL_PSYCHIC_CRUSH].learned ?         (mind_psychic_crush(PML,(ch),(vict),NULL)) :         (do_blast((ch),(vict)->player.name,1)) )
+#define C_OR_B(ch,vict) ((ch)->skills[SKILL_PSYCHIC_CRUSH].learned ?         (mind_psychic_crush(PML,(ch),(vict),nullptr)) :         (do_blast((ch),(vict)->player.name,1)) )
 
 /* CAST_OR_BLAST checks to see if psi can cast special attack spell, if not
    it will either do a psyhic crush or it will do a psionic blast */
@@ -2886,8 +2886,8 @@ MOBSPECIAL_FUNC(Psionist) {
 		if(PSI_CAN(SKILL_CELL_ADJUSTMENT, PML) && (cmana > Qmana) &&
 				(mob->points.hit < hpcan)) {
 			do_say(mob,"That was too close for comfort.",1);
-			mind_teleport(PML,mob,mob,NULL);
-			mind_cell_adjustment(PML, mob, mob, NULL);
+			mind_teleport(PML,mob,mob,nullptr);
+			mind_cell_adjustment(PML, mob, mob, nullptr);
 			return(TRUE);
 		}
 		if(cmana <= Qmana) {
@@ -2910,30 +2910,30 @@ MOBSPECIAL_FUNC(Psionist) {
 			do_psi_shield(mob,mob->player.name,1);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SKILL_MINDBLANK,SKILL_MINDBLANK)) {
-			mind_mindblank(PML,mob,mob,NULL);
+			mind_mindblank(PML,mob,mob,nullptr);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SKILL_TOWER_IRON_WILL,SKILL_TOWER_IRON_WILL)) {
-			mind_tower_iron_will(PML,mob,mob,NULL);
+			mind_tower_iron_will(PML,mob,mob,nullptr);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SPELL_SENSE_LIFE,SKILL_GREAT_SIGHT) &&
 				!IS_AFFECTED(mob, AFF_SENSE_LIFE)) {
 			do_great_sight(mob,mob->player.name,1);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SKILL_PSI_STRENGTH,SKILL_PSI_STRENGTH)) {
-			mind_psi_strength(PML, mob, mob, NULL);
+			mind_psi_strength(PML, mob, mob, nullptr);
 		}
 		else if(IS_SET(mob->hatefield, HATE_CHAR) && (mob->points.hit>hpcan)) {
 			do_say(mob,"It's payback time!",1);
 			GET_MANA(mob) = 100;
 			if(PSI_CAN(SKILL_PORTAL,PML) || PSI_CAN(SKILL_SUMMON,PML)) {
-				return(Summoner(mob,0,NULL,mob,0));
+				return(Summoner(mob,0,nullptr,mob,0));
 			}
 		}
 		else if(NOTAFF_N_LEARNED(mob,SPELL_INVISIBLE,SKILL_INVIS)) {
 			do_invisibililty(mob,mob->player.name,1);
 		}
 		else if(mob->skills[SKILL_CHAMELEON].learned) {
-			mind_chameleon(PML,mob,mob,NULL);
+			mind_chameleon(PML,mob,mob,nullptr);
 		}
 		return(TRUE);
 	} /* end peace time castings */
@@ -2992,10 +2992,10 @@ MOBSPECIAL_FUNC(Psionist) {
 			}
 		}
 		else if(mob->skills[SKILL_ULTRA_BLAST].learned) {
-			mind_ultra_blast(PML,mob,targ,NULL);
+			mind_ultra_blast(PML,mob,targ,nullptr);
 		}
 		else if(mob->skills[SKILL_MIND_BURN].learned) {
-			mind_burn(PML, mob, targ, NULL);
+			mind_burn(PML, mob, targ, nullptr);
 		}
 		else {
 			do_blast(mob, targ->player.name, 1);
@@ -3134,9 +3134,9 @@ OBJSPECIAL_FUNC(AntiSunItem) {
        !IS_AFFECTED(ch, AFF_GLOBE_DARKNESS)) {
 		/* frag the item! */
 		act("The sun strikes $p, causing it to fall appart!", FALSE, ch, obj,
-			NULL, TO_CHAR);
+			nullptr, TO_CHAR);
 		act("The sun strikes $p worn by $n, causing it to fall appart!", FALSE,
-			ch, obj, NULL, TO_ROOM);
+			ch, obj, nullptr, TO_ROOM);
 		MakeScrap(ch, 0, obj);
 		return TRUE; /* if not TRUE mud will CRASH! */
 	}
@@ -3165,54 +3165,54 @@ MOBSPECIAL_FUNC(Beholder) {
 		action = number(1, 100);
 
 		if(action >= 90) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_fear(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 					  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 80) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_slow(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 					  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 75) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_disintegrate(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 							  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 50) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_dispel_magic(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 							  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 30) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_charm_monster(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 							   mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 10) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			CastClericHarm(GetMaxLevel(mob), mob, mob->specials.fighting, ClericEnergyPower::Major);
 			return TRUE;
@@ -3312,8 +3312,8 @@ int pick_archer_target(struct char_data* ch, int maxr,
 
 /* added - changed */
 int archer_sub(struct char_data* ch) {
-	struct obj_data* bow = NULL, *missile = NULL, *thrown = NULL,
-						 *spid = NULL, *obj_object = NULL, *next_obj = NULL;
+	struct obj_data* bow = nullptr, *missile = nullptr, *thrown = nullptr,
+						 *spid = nullptr, *obj_object = nullptr, *next_obj = nullptr;
 	int r, trng, tdir, found;
 	struct char_data* td;
 
@@ -3418,7 +3418,7 @@ int archer_sub(struct char_data* ch) {
 				if(!special(ch, CMD_GET, fname(pObj->name))) {
 					obj_from_room(pObj);
 					obj_to_char(pObj, ch);
-					act("$n raccoglie $p.", TRUE, ch, pObj, NULL, TO_ROOM);
+					act("$n raccoglie $p.", TRUE, ch, pObj, nullptr, TO_ROOM);
 					return TRUE;
 				}
 			}
@@ -3442,7 +3442,7 @@ int archer_sub(struct char_data* ch) {
 }
 
 int archer_hth(struct char_data* ch) {
-	struct obj_data* spid, *hth=NULL;
+	struct obj_data* spid, *hth=nullptr;
 
 	/* What to do if you are an archer and find yourself in HTH combat */
 	/* I. If you are wielding a bow ditch it */
@@ -3548,9 +3548,9 @@ int ObjIsOnGround(struct char_data* ch, const char* argument) {
 	if(*arg1) {
 		if(*arg2) {
 			if(str_cmp(arg2, "all") == 0 ||
-					(get_obj_in_list_vis(ch, arg2, ch->carrying) == NULL &&
+					(get_obj_in_list_vis(ch, arg2, ch->carrying) == nullptr &&
 					 get_obj_in_list_vis(ch, arg2,
-										 real_roomp(ch->in_room)->contents) != NULL)) {
+										 real_roomp(ch->in_room)->contents) != nullptr)) {
 				return TRUE;
 			}
 		}
@@ -3560,7 +3560,7 @@ int ObjIsOnGround(struct char_data* ch, const char* argument) {
 					strcpy(arg1, arg2);
 				}
 				if(get_obj_in_list_vis(ch, arg1,
-									   real_roomp(ch->in_room)->contents) != NULL) {
+									   real_roomp(ch->in_room)->contents) != nullptr) {
 					return TRUE;
 				}
 			}
@@ -3596,7 +3596,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 
 	Avvertiti* pCurr;
 
-	if(mob == NULL || ch == NULL) {
+	if(mob == nullptr || ch == nullptr) {
 		mudlog(LOG_SYSERR,
 			   "Grave errore in ObjectsGuardian (spec_procs3). ch or mob == NULL");
 		return FALSE;
@@ -3606,7 +3606,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 			!mob->specials.fighting && AWAKE(mob) && !IS_IMMORTAL(ch) &&
 			CAN_SEE(mob, ch) && ch != mob) {
 		if(ObjIsOnGround(ch, arg)) {
-			for(pCurr = (Avvertiti*) mob->act_ptr; pCurr; pCurr = pCurr->pNext) {
+			for(pCurr = static_cast<Avvertiti*>(mob->act_ptr); pCurr; pCurr = pCurr->pNext) {
 				/* Se il carattere che ha dato il comando GET e' gia' stato avvertito,
 				 * viene attaccato dal mob */
 				if(pCurr->pAvvertito == ch) {
@@ -3618,11 +3618,11 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 					break;
 				}
 			}
-			if(pCurr == NULL) {
+			if(pCurr == nullptr) {
 				/* Non e' stato avvertito. Lo avverte e lo inserisce nella lista
 				 * degli avvertiti. La testa della lista e' in mob->act_ptr */
 				CREATE(pCurr, Avvertiti, 1);
-				pCurr->pNext = (Avvertiti*)mob->act_ptr;
+				pCurr->pNext = static_cast<Avvertiti*>(mob->act_ptr);
 				mob->act_ptr = pCurr;
 				pCurr->pAvvertito = ch;
 				pCurr->nTimer = (SECS_PER_MUD_HOUR * 8) / PULSE_MOBILE;
@@ -3662,8 +3662,8 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 							"indecisione, ti avvolge", 0, ch, 0, 0, TO_CHAR);
 						/* globo anti-magia: il vortice svanisce, niente cure ne' dispel */
 						if(!blocked_by_anti_magic(mob, ch)) {
-							spell_dispel_magic(MAESTRO_DEI_CREATORI, mob, ch, NULL);
-							spell_remove_poison(MAESTRO_DEI_CREATORI, mob, ch, NULL);
+							spell_dispel_magic(MAESTRO_DEI_CREATORI, mob, ch, nullptr);
+							spell_remove_poison(MAESTRO_DEI_CREATORI, mob, ch, nullptr);
 							CastClericHeal(MAESTRO_DEI_CREATORI, mob, ch,
 											ClericEnergyPower::Major);
 						}
@@ -3698,7 +3698,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 			send_to_char("Inciampi nelle grosse radici dell'albero e cadi in "
 						 "terra.\n\r", ch);
 			act("$n cerca di fuggire ma inciampa nelle grosse radici dell'albero.",
-				TRUE, ch, NULL, NULL, TO_ROOM);
+				TRUE, ch, nullptr, nullptr, TO_ROOM);
 			WAIT_STATE(ch, PULSE_VIOLENCE);
 			GET_POS(ch) = POSITION_SITTING;
 			return TRUE;
@@ -3709,16 +3709,16 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 		 * Quando il timer raggiunge lo zero il carattere viene tolto
 		 * dalla lista */
 		Avvertiti* pNextCurr;
-		for(pCurr = (Avvertiti*)mob->act_ptr; pCurr; pCurr = pNextCurr) {
+		for(pCurr = static_cast<Avvertiti*>(mob->act_ptr); pCurr; pCurr = pNextCurr) {
 			pNextCurr = pCurr->pNext;
 			pCurr->nTimer--;
 			if(pCurr->nTimer == 0) {
-				if(pCurr == (Avvertiti*)mob->act_ptr) {
+				if(pCurr == static_cast<Avvertiti*>(mob->act_ptr)) {
 					mob->act_ptr = pCurr->pNext;
 				}
 				else {
 					Avvertiti* pTmp;
-					for(pTmp = (Avvertiti*)mob->act_ptr; pTmp && pTmp->pNext != pCurr;
+					for(pTmp = static_cast<Avvertiti*>(mob->act_ptr); pTmp && pTmp->pNext != pCurr;
 							pTmp = pTmp->pNext);
 					if(pTmp) {
 						pTmp->pNext = pCurr->pNext;
@@ -3730,7 +3730,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 
 		if(mob->specials.hunting) {
 			mob->persist = 0;
-			mob->specials.hunting = NULL;
+			mob->specials.hunting = nullptr;
 			mob->hunt_dist = 0;
 		}
 
@@ -3744,8 +3744,8 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 	}
 	else if(type == EVENT_DEATH) {
 		/* In caso di morte del mob, libera la memoria. */
-		while(mob->act_ptr != NULL) {
-			pCurr = (Avvertiti*)mob->act_ptr;
+		while(mob->act_ptr != nullptr) {
+			pCurr = static_cast<Avvertiti*>(mob->act_ptr);
 			mob->act_ptr = pCurr->pNext;
 			free(pCurr);
 		}
@@ -4090,7 +4090,7 @@ void trap_obj_damage(struct char_data* v, int damtype, int amnt, struct obj_data
 			mudlog(LOG_CHECK, "%s killed by an obj_trap.", GET_NAME_DESC(v));
 		}
 
-		die(v, 0, NULL);
+		die(v, 0, nullptr);
 	}
 }
 
@@ -4209,10 +4209,10 @@ MOBSPECIAL_FUNC(banshee_lorelai) {
 			char_to_room(pWarlock, WARLOCK_ROOM);
 			act("Come $n muore, senti un lamento agghiacciante e il cadavere nella bara, "
 				"in preda alle convulsioni, riesce angosciosamente a mettersi "
-				"in posizione eretta.", FALSE, mob, NULL, pWarlock, TO_ROOM);
+				"in posizione eretta.", FALSE, mob, nullptr, pWarlock, TO_ROOM);
 			act("$c0015[$c0013$n$c0015] dice 'Maledetti, avete ucciso la mia Principessa!\n\r"
 				"La vostra ricompensa sara' la $c0011MORTE$c0015!'",
-				FALSE, pWarlock, NULL, NULL, TO_ROOM);
+				FALSE, pWarlock, nullptr, nullptr, TO_ROOM);
 
 			vict = FindVictim(pWarlock);
 			if(!vict) {
@@ -4344,82 +4344,82 @@ MOBSPECIAL_FUNC(Capo_Fucina) {
 
 	//Tabella delle combinazioni possibili
 	struct tab_lingotti ctab[N_TAB]= {
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{7,19500,NULL},
-		{7,19500,NULL},
-		{7,19500,NULL},
-		{7,19504,NULL},
-		{7,19504,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19503,NULL},
-		{10,19503,NULL},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{7,19500,nullptr},
+		{7,19500,nullptr},
+		{7,19500,nullptr},
+		{7,19504,nullptr},
+		{7,19504,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19503,nullptr},
+		{10,19503,nullptr},
 	};
 
 	long lingotto[NUM_COMB+1];   //tabella dei lingotti prodotti dalle varie combinazioni
@@ -5031,9 +5031,9 @@ static int QuestPick(unsigned int* s, int n) {  /* indice deterministico in [0, 
 static std::string QuestMobName(unsigned int seed) {
     unsigned int s = seed;
     int cs, cm, ce;
-    for(cs = 0; NameGenStart[cs] != NULL; cs++);
-    for(cm = 0; NameGenMid[cm]   != NULL; cm++);
-    for(ce = 0; NameGenEnd[ce]   != NULL; ce++);
+    for(cs = 0; NameGenStart[cs] != nullptr; cs++);
+    for(cm = 0; NameGenMid[cm]   != nullptr; cm++);
+    for(ce = 0; NameGenEnd[ce]   != nullptr; ce++);
     std::string out = NameGenStart[QuestPick(&s, cs)];
     out += NameGenMid[QuestPick(&s, cm)];
     out += NameGenEnd[QuestPick(&s, ce)];
@@ -5659,10 +5659,10 @@ static void QuestSpawnTarget(struct char_data* ch) {
 
     /* identita' deterministica: stesso vnum/nome/descrizione ad ogni respawn */
     const std::string gen = QuestMobName(QuestSeed(QuestRealSelf(ch), af->modifier));
-    quest_tgt->player.name = (char*)strdup(gen.c_str());
+    quest_tgt->player.name = strdup(gen.c_str());
     {
         std::string full = gen + ", " + quest_tgt->player.short_descr;
-        quest_tgt->player.short_descr = (char*)strdup(full.c_str());
+        quest_tgt->player.short_descr = strdup(full.c_str());
     }
 
     /* link bersaglio <-> questante */
@@ -5837,7 +5837,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
             return(FALSE);
         }
 
-        if(strstr(arg, "quest") != NULL) {
+        if(strstr(arg, "quest") != nullptr) {
 
             if(!affected_by_spell(ch, STATUS_QUEST)) {
 
@@ -6077,7 +6077,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                 sprintf(buf, "%s Non puoi sobbarcarti di tutto il lavoro del regno, torna piu' tardi!",GET_NAME(ch));
             }
 
-        } else if(strstr(arg, "indizio") != NULL) {
+        } else if(strstr(arg, "indizio") != nullptr) {
             if(!affected_by_spell(ch, STATUS_QUEST)) {
                 sprintf(buf, "%s Indizi? Ma di che parli che non hai alcun affare qui...",GET_NAME(ch));
             } else {
