@@ -39,6 +39,7 @@
 #include "db.hpp"
 #include "fight.hpp"
 #include "handler.hpp"
+#include "spec_procs3.hpp"
 #include "interpreter.hpp"
 #include "magicutils.hpp"
 #include "opinion.hpp"
@@ -595,6 +596,13 @@ void SpellWearOff(int s, struct char_data* ch) {
 
     if(s == STATUS_QUEST) {
         if(IS_PC(ch)) {
+            /* cattura il descrittore prima di togliere l'affect: serve a
+             * ripulire l'eventuale oggetto di una ricerca non completata
+             * (timeout/fallimento), che altrimenti resterebbe nel mondo. */
+            long quest_desc_mod = 0;
+            for(struct affected_type* qa = ch->affected; qa; qa = qa->next) {
+                if(qa->type == STATUS_QUEST) { quest_desc_mod = qa->modifier; break; }
+            }
             affect_from_char(ch, STATUS_QUEST);
             CheckQuestFail(ch);
             /* Non estrarre il mob qui: affect_update scorre character_list.
@@ -602,6 +610,7 @@ void SpellWearOff(int s, struct char_data* ch) {
              * freed nella lista e abortirebbe al magic-number check.
              * Il mob si toglie da solo al proprio wear-off o a EVENT_TICK. */
             unlink_quest_refs(ch);
+            QuestRemovePlacedObject(ch, quest_desc_mod);  /* ricerca: oggetto via */
         }
         else {
             /* fine dei giochi, si torna a casa */

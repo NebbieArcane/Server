@@ -5372,6 +5372,31 @@ static void QuestScaleRescueTarget(struct char_data* ch, struct char_data* quest
  * toglie STATUS_QUEST dal personaggio cosi' che possa richiederne un'altra, e
  * conteggia il fallimento se richiesto. Da NON usare nel death-handler del mob
  * quest stesso (li' il mob viene gia' estratto dal normale flusso di morte). */
+/* Rimuove dal mondo l'oggetto di una ricerca (ovunque sia: a terra, in mano o in
+ * un contenitore), identificato dal vnum nel descrittore e dal proprietario. Usato
+ * sia da EndQuest sia alla scadenza naturale di STATUS_QUEST (fallimento/timeout),
+ * dove non si puo' estrarre il mob ma l'oggetto deve comunque sparire. */
+void QuestRemovePlacedObject(struct char_data* ch, long modifier) {
+    if(ch == nullptr || !QuestDescValid(modifier) || QuestDescType(modifier) != 2) {
+        return;
+    }
+    const int ovnum = QUEST_ZONE + QuestDescOffset(modifier);
+    struct char_data* self = QuestRealSelf(ch);
+    const char* owner = GET_NAME(self ? self : ch);
+    if(owner == nullptr) {
+        return;
+    }
+    for(struct obj_data* o = object_list; o != nullptr; ) {
+        struct obj_data* nxt = o->next;
+        if(o->item_number >= 0 && obj_index[o->item_number].iVNum == ovnum
+           && IS_OBJ_STAT2(o, ITEM2_PERSONAL)
+           && str_cmp(o->personal_owner, owner) == 0) {
+            extract_obj(o);
+        }
+        o = nxt;
+    }
+}
+
 void EndQuest(struct char_data* ch, bool failed) {
     if(ch == nullptr) {
         return;
@@ -5403,18 +5428,8 @@ void EndQuest(struct char_data* ch, bool failed) {
             send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
         }
         /* ricerca: rimuovi l'oggetto cercato ovunque sia nel mondo (anche a terra) */
-        if(had_quest && QuestDescType(qaf->modifier) == 2) {
-            const int ovnum = QUEST_ZONE + QuestDescOffset(qaf->modifier);
-            const char* owner = GET_NAME(QuestRealSelf(ch) ? QuestRealSelf(ch) : ch);
-            for(struct obj_data* o = object_list; o != nullptr; ) {
-                struct obj_data* nxt = o->next;
-                if(o->item_number >= 0 && obj_index[o->item_number].iVNum == ovnum
-                   && IS_OBJ_STAT2(o, ITEM2_PERSONAL) && owner
-                   && str_cmp(o->personal_owner, owner) == 0) {
-                    extract_obj(o);
-                }
-                o = nxt;
-            }
+        if(had_quest) {
+            QuestRemovePlacedObject(ch, qaf->modifier);
         }
     }
 
