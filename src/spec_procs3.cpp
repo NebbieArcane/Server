@@ -5374,6 +5374,35 @@ struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx) {
     return page;
 }
 
+/* Distrugge i fogli-quest in mano al PG: contratto d'ingaggio e pagine
+ * dell'atlante delle nebbie. Mostra un messaggio per cio' che si dissolve.
+ * Le mappe spariscono negli stessi punti del contratto (fine quest). */
+static void QuestDustCarriedPapers(struct char_data* ch) {
+    if(ch == nullptr) {
+        return;
+    }
+    bool had_contract = false;
+    bool had_map = false;
+    for(struct obj_data* o = ch->carrying; o != nullptr; ) {
+        struct obj_data* nxt = o->next_content;
+        const int ivn = (o->item_number >= 0) ? obj_index[o->item_number].iVNum : -1;
+        if(ivn == QUEST_CONTRACT_VNUM) {
+            had_contract = true;
+            extract_obj(o);
+        } else if(ivn == QUEST_ATLAS_VNUM) {
+            had_map = true;
+            extract_obj(o);
+        }
+        o = nxt;
+    }
+    if(had_contract) {
+        send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
+    }
+    if(had_map) {
+        send_to_char("\n\r$c0008Le pagine dell'atlante si dissolvono nella nebbia...$c0007\n\r", ch);
+    }
+}
+
 /* Bilanciamento della preda sulle potenzialita' del cacciatore. */
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
     if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
@@ -5471,23 +5500,16 @@ void EndQuest(struct char_data* ch, bool failed) {
     {
         struct affected_type* qaf = QuestAffect(ch);
         const bool had_quest = (qaf && QuestDescValid(qaf->modifier));
-        bool contract_dusted = false;
+        QuestDustCarriedPapers(ch);  /* contratto + pagine atlante */
+        /* ricerca: oggetto cercato eventualmente ancora in mano */
         for(struct obj_data* o = ch->carrying; o != nullptr; ) {
             struct obj_data* nxt = o->next_content;
-            const int ivn = (o->item_number >= 0) ? obj_index[o->item_number].iVNum : -1;
-            const bool is_contract = (ivn == QUEST_CONTRACT_VNUM);
             const bool is_questobj = (o->char_vnum >= QUEST_ZONE && o->char_vnum <= QUEST_ZONE + 99
                                       && IS_OBJ_STAT2(o, ITEM2_PERSONAL));
-            if(is_contract || is_questobj) {
-                if(is_contract) {
-                    contract_dusted = true;
-                }
+            if(is_questobj) {
                 extract_obj(o);
             }
             o = nxt;
-        }
-        if(had_quest && contract_dusted) {
-            send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
         }
         /* ricerca: rimuovi l'oggetto cercato ovunque sia nel mondo (anche a terra) */
         if(had_quest) {
@@ -5636,44 +5658,38 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
         return false;  /* non e' l'oggetto della ricerca */
     }
 
-    /* Immortali: come caccia e salvataggio, la Gilda non li paga. Intercetto il
-     * give (ritorno true) cosi' l'oggetto non passa e non c'e' ricompensa. */
-    if(GetMaxLevel(ch) >= IMMORTALE) {
+    /* Immortali: possono concludere la quest (il questor accetta l'oggetto) ma
+     * la Gilda non li paga, e non maturano achievement. */
+    const bool immortal = (GetMaxLevel(ch) >= IMMORTALE);
+    if(immortal) {
         send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", ch);
-        return true;
-    }
+        act("$n prende $p e lo ripone, senza versarti ricompensa.", FALSE, questor, item, ch, TO_VICT);
+    } else {
+        char buf[MAX_STRING_LENGTH];
+        snprintf(buf, sizeof(buf), "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
+        do_tell(questor, buf, CMD_TELL);
+        act("$n prende $p e annuisce soddisfatto.", FALSE, questor, item, ch, TO_VICT);
+        QuestRicercaReward(ch);
 
-    char buf[MAX_STRING_LENGTH];
-    snprintf(buf, sizeof(buf), "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
-    do_tell(questor, buf, CMD_TELL);
-    act("$n prende $p e annuisce soddisfatto.", FALSE, questor, item, ch, TO_VICT);
-    QuestRicercaReward(ch);
-
-    struct char_data* self = QuestRealSelf(ch);
-    if(IS_POLY(ch) && ch->desc && ch->desc->original) {
-        self = ch->desc->original;
+        struct char_data* self = QuestRealSelf(ch);
+        if(IS_POLY(ch) && ch->desc && ch->desc->original) {
+            self = ch->desc->original;
+        }
+        if(self) {
+            self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_COMPLETE] += 1;
+            self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+        }
+        CheckAchie(ch, ACHIE_QUEST_RESEARCH_COMPLETE, OTHER_ACHIE);
+        CheckAchie(ch, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
     }
-    if(self) {
-        self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_COMPLETE] += 1;
-        self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
-    }
-    CheckAchie(ch, ACHIE_QUEST_RESEARCH_COMPLETE, OTHER_ACHIE);
-    CheckAchie(ch, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
 
     extract_obj(item);
 
     /* Successo: NON rimuovo STATUS_QUEST. Come caccia e salvataggio, l'effetto
      * resta sul PG e scade da se', facendo da cooldown prima di poterne chiedere
-     * un'altra (EndQuest, che lo toglie, e' per morte/fallimento). Consumo solo
-     * il contratto. */
-    for(struct obj_data* o = ch->carrying; o != nullptr; ) {
-        struct obj_data* nxt = o->next_content;
-        if(o->item_number >= 0 && obj_index[o->item_number].iVNum == QUEST_CONTRACT_VNUM) {
-            extract_obj(o);
-            send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
-        }
-        o = nxt;
-    }
+     * un'altra (EndQuest, che lo toglie, e' per morte/fallimento). Consumo
+     * contratto e pagine dell'atlante. */
+    QuestDustCarriedPapers(ch);
     g_quest_leave_warned.erase(GET_NAME(ch));
     unlink_quest_refs(ch);
     return true;
