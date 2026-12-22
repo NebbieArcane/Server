@@ -2715,7 +2715,7 @@ MOBSPECIAL_FUNC(Paladin) {
 #define NOTAFF_N_LEARNED(ch,spell,skill) (!affected_by_spell((ch),(spell))        && ((ch)->skills[(skill)].learned))
 
 /* SP(el)L_(and target's)N(a)ME :: puts spell name and target's name together*/
-#define SPL_NME(tname,spell) (strcat( strcat( strcat( strcpy(buf,"'"),         spells[(spell)]), "' "), (tname)))
+#define SPL_NME(tname,spell) (snprintf(buf, sizeof(buf), "'%s' %s", spells[(spell)], (tname)), buf)
 
 /* (Psychic)C(rush)_OR_B(last) if psi can do a crush he does, if not blast!*/
 #define C_OR_B(ch,vict) ((ch)->skills[SKILL_PSYCHIC_CRUSH].learned ?         (mind_psychic_crush(PML,(ch),(vict),nullptr)) :         (do_blast((ch),(vict)->player.name,1)) )
@@ -3585,11 +3585,11 @@ int ObjIsOnGround(struct char_data* ch, const char* argument) {
 
 #define MINVALUETOHEAL 1000
 MOBSPECIAL_FUNC(PrimoAlbero) {
-	typedef struct tagAvvertiti {
+	struct Avvertiti {
 		struct char_data* pAvvertito;
-		struct tagAvvertiti* pNext;
+		Avvertiti* pNext;
 		int nTimer;
-	} Avvertiti;
+	};
 
 	Avvertiti* pCurr;
 
