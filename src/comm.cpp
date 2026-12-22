@@ -2932,13 +2932,13 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
           }
           {
             /* Necrotico: colore in base alla resistenza effettiva
-             * (<50 grigio, 50-99 viola, 100 magenta maiuscola). */
+             * (<50 grigio, 50-99 verde scuro, 100 verde acceso maiuscola). */
             const int drain_r = GetEffectiveResistance(ch, IMM_DRAIN);
             if (_affected_by_s(ch, SPELL_PROT_ENERGY_DRAIN) != -1 || drain_r > 0) {
               if (drain_r >= 100) {
-                strcat(tbuf, "$c0013D$c0007");
+                strcat(tbuf, "$c0010D$c0007");
               } else if (drain_r >= 50) {
-                strcat(tbuf, "$c0005d$c0007");
+                strcat(tbuf, "$c0002d$c0007");
               } else {
                 strcat(tbuf, "$c0008d$c0007");
               }

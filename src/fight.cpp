@@ -2913,6 +2913,7 @@ struct CompactCombatEntry {
 	int dam;                   /* danno finale sommato dei colpi a segno */
 	const char* immunity_msg;  /* riga d'immunita' alle armi per l'attaccante */
 	int regen;                 /* rigenerazione del troll sommata (DamageEpilog) */
+	int leech;                 /* leech vitale dei demoni sommato (HitVictim) */
 	DeflectKind deflect;       /* != None: incantesimo d'arma fermato da una protezione */
 	int deflected;             /* quante volte e' stato fermato */
 	std::array<std::string, 3> deflect_lines; /* righe per attaccante, vittima, stanza */
@@ -2954,6 +2955,35 @@ struct FireshieldReboundGuard {
 	FireshieldReboundGuard(const FireshieldReboundGuard&) = delete;
 	FireshieldReboundGuard& operator=(const FireshieldReboundGuard&) = delete;
 	const char_data* prev;
+};
+
+/* Danno effettivamente applicato dal colpo in corso di HitVictim (dopo
+ * DamageTrivia e DoDamage): evita che il leech dei demoni scatti su colpi
+ * azzerati da immunita', stoneskin, scudo di mana o schivate. Solo confronto
+ * di puntatori, mai dereferenziato. */
+const char_data* g_hit_applied_attacker = nullptr;
+const char_data* g_hit_applied_victim = nullptr;
+int g_hit_applied_dam = 0;
+
+struct HitAppliedDamGuard {
+	HitAppliedDamGuard(const char_data* ch, const char_data* v)
+		: prev_ch(g_hit_applied_attacker),
+		  prev_v(g_hit_applied_victim),
+		  prev_dam(g_hit_applied_dam) {
+		g_hit_applied_attacker = ch;
+		g_hit_applied_victim = v;
+		g_hit_applied_dam = 0;
+	}
+	~HitAppliedDamGuard() {
+		g_hit_applied_attacker = prev_ch;
+		g_hit_applied_victim = prev_v;
+		g_hit_applied_dam = prev_dam;
+	}
+	HitAppliedDamGuard(const HitAppliedDamGuard&) = delete;
+	HitAppliedDamGuard& operator=(const HitAppliedDamGuard&) = delete;
+	const char_data* prev_ch;
+	const char_data* prev_v;
+	int prev_dam;
 };
 
 /* Opzioni di chi riceve la riga: se e' in switch/poly contano quelle del pg. */
@@ -3500,6 +3530,87 @@ void compact_print_regen(char_data* victim, int regen,
 	}
 }
 
+[[nodiscard]] std::string_view leech_line(int leech, CombatViewRole role) {
+	if(leech <= 5) {
+		switch(role) {
+		case CombatViewRole::Attacker:
+			return "Assaggi l'energia vitale di $N.";
+		case CombatViewRole::Victim:
+			return "$n assaggia la tua energia vitale.";
+		case CombatViewRole::Room:
+			return "$n assaggia l'energia vitale di $N.";
+		}
+	}
+	else if(leech < 11) {
+		switch(role) {
+		case CombatViewRole::Attacker:
+			return "Assorbi l'energia vitale di $N.";
+		case CombatViewRole::Victim:
+			return "$n assorbe la tua energia vitale.";
+		case CombatViewRole::Room:
+			return "$n assorbe l'energia vitale di $N.";
+		}
+	}
+	switch(role) {
+	case CombatViewRole::Attacker:
+		return "Banchetti con l'energia vitale di $N.";
+	case CombatViewRole::Victim:
+		return "$n banchetta con la tua energia vitale.";
+	case CombatViewRole::Room:
+		return "$n banchetta con l'energia vitale di $N.";
+	}
+	return {};
+}
+
+/* Righe del leech vitale dei demoni per un singolo colpo, subito, con la
+ * stessa visibilita' dell'attacco. Con include_compact = false stampa solo a
+ * chi vede completa la riga (i viewer Compact leggono la somma al flush);
+ * con include_compact = true (colpi fuori turno, backstab, a distanza) stampa
+ * anche ai viewer Compact. Chi nasconde il combattimento non vede niente. */
+void send_leech_lines(char_data* ch, char_data* victim, int leech, bool include_compact) {
+	if(!char_is_valid(ch) || !char_is_valid(victim) || real_roomp(ch->in_room) == nullptr) {
+		return;
+	}
+	const std::string pwp = " $c0006[+" + std::to_string(leech) + "]$c0007";
+	for_each_combat_viewer(ch, victim, [&](char_data* to, CombatViewRole role) {
+		const combat_view::Mode mode = combat_line_view(to, ch, victim).mode;
+		if(mode != combat_view::Mode::Full &&
+				(!include_compact || mode != combat_view::Mode::Compact)) {
+			return;
+		}
+		std::string line(leech_line(leech, role));
+		const bool show_pwp = (role == CombatViewRole::Room)
+								  ? viewer_has_pwp(to, PWP_ALL_MODE)
+								  : viewer_has_pwp(to, PWP_MODE);
+		if(show_pwp) {
+			line += pwp;
+		}
+		act_to_one(line.c_str(), TRUE, ch, nullptr, victim, to);
+	});
+}
+
+/* Leech vitale sommato del turno per la coppia (ch, victim): una riga sola
+ * al flush del round, a chi vede compatta la riga di ch su victim. */
+void compact_print_leech(char_data* ch, char_data* victim, int leech) {
+	if(!char_is_valid(ch) || !char_is_valid(victim) || real_roomp(ch->in_room) == nullptr) {
+		return;
+	}
+	const std::string pwp = " $c0006[+" + std::to_string(leech) + "]$c0007";
+	for_each_combat_viewer(ch, victim, [&](char_data* to, CombatViewRole role) {
+		if(combat_line_view(to, ch, victim).mode != combat_view::Mode::Compact) {
+			return;
+		}
+		std::string line(leech_line(leech, role));
+		const bool show_pwp = (role == CombatViewRole::Room)
+								  ? viewer_has_pwp(to, PWP_ALL_MODE)
+								  : viewer_has_pwp(to, PWP_MODE);
+		if(show_pwp) {
+			line += pwp;
+		}
+		act_to_one(line.c_str(), TRUE, ch, nullptr, victim, to);
+	});
+}
+
 /* Voci raggruppabili: stessa vittima, tipo e incantesimo d'arma, attaccanti
  * mob uguali (NPC senza giocatore, stesso nome e short_descr, stessa stanza).
  * I pg non si raggruppano mai. */
@@ -3733,6 +3844,7 @@ void compact_flush_if(Pred&& pred) {
 				groups[g].misses += e.misses;
 				groups[g].dam += e.dam;
 				groups[g].regen += e.regen;
+				groups[g].leech += e.leech;
 				groups[g].deflected += e.deflected;
 				groups[g].dodges += e.dodges;
 				if(groups[g].immunity_msg == nullptr) {
@@ -3752,6 +3864,21 @@ void compact_flush_if(Pred&& pred) {
 	}
 	for(std::size_t i = 0; i < groups.size(); ++i) {
 		compact_print_entry(groups[i], counts[i], members[i]);
+		/* Dopo l'ultima voce di (ch, victim): una sola riga di leech dei demoni
+		 * con il totale del round (anche se usa tipi d'attacco diversi). */
+		bool last_of_pair = true;
+		int leech = 0;
+		for(std::size_t j = 0; j < groups.size(); ++j) {
+			if(groups[j].ch == groups[i].ch && groups[j].victim == groups[i].victim) {
+				leech += groups[j].leech;
+				if(j > i) {
+					last_of_pair = false;
+				}
+			}
+		}
+		if(last_of_pair && leech > 0) {
+			compact_print_leech(groups[i].ch, groups[i].victim, leech);
+		}
 		/* Dopo l'ultima voce della vittima: una sola riga di rigenerazione
 		 * con il totale (tutti gli attaccanti, mischia + incantesimi d'arma). */
 		bool last_of_victim = true;
@@ -3834,7 +3961,7 @@ void compact_record(char_data* ch, char_data* victim, int type, bool weapon_spel
 	}
 	compact_push_entry(CompactCombatEntry{
 		ch, victim, type, weapon_spell, fireshield, hit_ok ? 1 : 0, hit_ok ? 0 : 1,
-		hit_ok ? std::max(0, dam) : 0, immunity_msg, 0, DeflectKind::None, 0, {}, 0});
+		hit_ok ? std::max(0, dam) : 0, immunity_msg, 0, 0, DeflectKind::None, 0, {}, 0});
 }
 
 /* Incantesimo d'arma fermato da una protezione: una voce per
@@ -3850,7 +3977,7 @@ void compact_record_deflect(char_data* ch, char_data* victim, int type, DeflectK
 		}
 	}
 	compact_push_entry(CompactCombatEntry{
-		ch, victim, type, true, fireshield, 0, 0, 0, nullptr, 0, kind, 1, lines, 0});
+		ch, victim, type, true, fireshield, 0, 0, 0, nullptr, 0, 0, kind, 1, lines, 0});
 }
 
 /* Schivata completa del monaco: si somma alla voce normale di mischia
@@ -3864,7 +3991,7 @@ void compact_record_dodge(char_data* ch, char_data* victim, int type) {
 		}
 	}
 	compact_push_entry(CompactCombatEntry{
-		ch, victim, type, false, false, 0, 0, 0, nullptr, 0, DeflectKind::None, 0, {}, 1});
+		ch, victim, type, false, false, 0, 0, 0, nullptr, 0, 0, DeflectKind::None, 0, {}, 1});
 }
 
 /* Rigenerazione del troll dopo un colpo gia' contato in una voce compatta
@@ -3889,6 +4016,28 @@ void compact_record_dodge(char_data* ch, char_data* victim, int type) {
 				e.weapon_spell == weapon_spell && e.fireshield == fireshield &&
 				e.deflect == DeflectKind::None) {
 			e.regen += regen;
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Leech vitale del demone dopo un colpo di mischia gia' contato in una voce
+ * compatta: si somma alla voce e la riga esce con lei al flush del turno.
+ * false = nessuna voce (fuori turno, backstab, colpo a distanza): il
+ * chiamante stampa subito ai viewer Full e Compact. */
+[[nodiscard]] bool compact_add_leech(const char_data* ch, const char_data* victim,
+									 int attacktype, int leech) {
+	if(g_compact_scope_depth <= 0 || g_compact_entries.empty()) {
+		return false;
+	}
+	if(attacktype < TYPE_HIT || attacktype >= TYPE_RANGE_WEAPON) {
+		return false;
+	}
+	for(auto& e : g_compact_entries) {
+		if(e.ch == ch && e.victim == victim && e.type == attacktype &&
+				!e.weapon_spell && !e.fireshield && e.deflect == DeflectKind::None) {
+			e.leech += leech;
 			return true;
 		}
 	}
@@ -4609,6 +4758,10 @@ DamageResult DoDamage(struct char_data* ch, struct char_data* v, int dam, int ty
 		GET_HIT(v) -=dam;
 		alter_hit(v,0);
 		update_pos(v);
+		if(dam > 0 && g_hit_applied_dam == 0 &&
+				ch == g_hit_applied_attacker && v == g_hit_applied_victim) {
+			g_hit_applied_dam = dam;
+		}
 	}
 
 	return AllLiving;
@@ -6364,6 +6517,8 @@ int LoreBackstabBonus(struct char_data* ch, struct char_data* v) {
 DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 					   int type, int w_type,damage_func dam_func, int location) {
 	DamageResult dead;
+	const HitAppliedDamGuard hit_applied_guard(ch, v);
+	int hit_type = w_type;
 
 	if(type == SKILL_BACKSTAB) {
 		int tmp;
@@ -6376,6 +6531,7 @@ DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 		}
 
 		dam *= tmp;
+		hit_type = type;
 		dead = (*dam_func)(ch, v, dam, type, location);
 
 	}
@@ -6396,39 +6552,16 @@ DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 		dead = (*dam_func)(ch, v, dam, w_type, location);
 	}
 
+	const int applied_dam = g_hit_applied_dam;
+
 	/** FLYP: if a demon do damage, it will leech vital energy */
-	if(dead == AllLiving && canLeech(ch, v) && dam > 0) {
-		int leech = 0;
-
-		leech = leechResult(ch, dam);
-		GET_HIT(ch) += leech;
-		alter_hit(ch, 0);
-
+	if(dead == AllLiving && canLeech(ch, v) && applied_dam > 0) {
+		const int leech = leechResult(ch, applied_dam);
 		if(leech > 0) {
-
-			if(leech <= 5)
-            {
-                    act("Assaggi l'energia vitale di $N.", TRUE, ch, 0, v, TO_CHAR);
-                    act("$n assaggia la tua energia vitale.", TRUE, ch, 0, v, TO_VICT);
-                    act("$n assaggia l'energia vitale di $N.", TRUE, ch, 0, v, TO_NOTVICT);
-			}
-			else if(leech > 5 && leech < 11)
-            {
-                    act("Assorbi l'energia vitale di $N.", TRUE, ch, 0, v, TO_CHAR);
-                    act("$n assorbe la tua energia vitale.", TRUE, ch, 0, v, TO_VICT);
-                    act("$n assorbe l'energia vitale di $N.", TRUE, ch, 0, v, TO_NOTVICT);
-			}
-			else
-            {
-                    act("Banchetti con l'energia vitale di $N.", TRUE, ch, 0, v, TO_CHAR);
-                    act("$n banchetta con la tua energia vitale.", TRUE, ch, 0, v, TO_VICT);
-                    act("$n banchetta con l'energia vitale di $N.", TRUE, ch, 0, v, TO_NOTVICT);
-			}
-
-			// Message for room
-            act("$N sembra piu' debole.", TRUE, ch, 0, v, TO_CHAR);
-            act("Sembri piu' debole.", TRUE, ch, 0, v, TO_VICT);
-            act("$N sembra piu' debole.", TRUE, ch, 0, v, TO_NOTVICT);
+			GET_HIT(ch) += leech;
+			alter_hit(ch, 0);
+			const bool compacted = compact_add_leech(ch, v, hit_type, leech);
+			send_leech_lines(ch, v, leech, !compacted);
 		}
 	}
 
