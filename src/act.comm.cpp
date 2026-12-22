@@ -38,6 +38,7 @@
 #include "comm.hpp"
 #include "db.hpp"
 #include "handler.hpp"
+#include "spec_procs3.hpp"
 #include "interpreter.hpp"
 #include "maximums.hpp"
 #include "multiclass.hpp"
@@ -1274,12 +1275,6 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		return false;
 	}
 
-	if(!char_is_live(ch->specials.quest_ref)) {
-		ask_quest_npc_tell(vict, ch,
-		                   ask_quest_prefixed_line(ch, "Cio' che cerchi appartiene al passato."));
-		return true;
-	}
-
 	if(!ask_quest_message_requests_hint(message) || !IsHumanoid(vict)) {
 		ask_quest_npc_tell(
 		    vict, ch,
@@ -1288,7 +1283,16 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		return true;
 	}
 
-	if(!ask_quest_refresh_target(ch)) {
+	/* Indizio: se il bersaglio e' istanziato (sei gia' nella zona) indico la
+	 * stanza esatta; altrimenti ricavo la zona bersaglio dal descrittore della
+	 * quest (caccia/salvataggio non ancora spawnati, oppure ricerca). */
+	std::string hint;
+	if(ask_quest_refresh_target(ch)) {
+		hint = ask_quest_build_location_hint(ch);
+	} else {
+		hint = QuestHintLine(ch);
+	}
+	if(hint.empty()) {
 		ask_quest_npc_tell(
 		    vict, ch,
 		    ask_quest_prefixed_line(ch, "Mi spiace, ma non ho informazioni al riguardo..."));
@@ -1311,7 +1315,7 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		send_to_char(payMsg.str().c_str(), ch);
 	}
 
-	ask_quest_npc_tell(vict, ch, ask_quest_build_location_hint(ch));
+	ask_quest_npc_tell(vict, ch, hint);
 	return true;
 }
 

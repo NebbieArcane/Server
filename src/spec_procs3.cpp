@@ -11,6 +11,7 @@
 #include <cstring>
 #include <cctype>
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <unordered_set>
 /***************************  General include ************************************/
@@ -43,6 +44,7 @@
 #include "interpreter.hpp"
 #include "magic.hpp"
 #include "magic2.hpp"
+#include "procarea_rune_fragments.hpp"
 #include "mail.hpp"
 #include "mindskills1.hpp"
 #include "mobact.hpp"
@@ -5148,6 +5150,57 @@ bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj) {
     return true;
 }
 
+static bool QuestBadAreaName(const char* nm);  /* fwd */
+
+/* Nome della zona dato il suo indice: cerca la prima stanza reale del range
+ * e ne ricava il nome con zonename_by_room. nullptr se la zona non ha stanze. */
+static const char* QuestZoneNameByIndex(int zone_idx) {
+    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+        return nullptr;
+    }
+    for(int v = zone_table[zone_idx].bottom; v <= zone_table[zone_idx].top; v++) {
+        struct room_data* rp = real_roomp(v);
+        if(rp && rp->zone == zone_idx) {
+            return zonename_by_room(v);
+        }
+    }
+    return nullptr;
+}
+
+/* Indizio derivato dal DESCRITTORE della quest (non dall'istanza del bersaglio,
+ * che per caccia/salvataggio esiste solo dentro la zona e per la ricerca non
+ * esiste affatto). Restituisce la zona bersaglio (il miglior indizio noto
+ * all'ingaggio) ed il nome del bersaglio/oggetto. Stringa vuota se non c'e'
+ * una quest valida armata. */
+std::string QuestHintLine(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return {};
+    }
+    const int qtype = QuestDescType(af->modifier);
+    const int zone_idx = QuestDescZone(af->modifier);
+    const char* zname = QuestZoneNameByIndex(zone_idx);
+    if(zname == nullptr || QuestBadAreaName(zname)) {
+        zname = "terre lontane";
+    }
+
+    std::ostringstream os;
+    if(GET_NAME(ch) != nullptr) {
+        os << GET_NAME(ch) << ' ';
+    }
+    if(qtype == 2) {
+        os << "Cio' che cerchi si troverebbe da qualche parte verso " << zname << ".";
+    } else {
+        const std::string tgt = QuestMobName(QuestSeed(QuestRealSelf(ch), af->modifier));
+        if(qtype == 1) {
+            os << tgt << "? L'ultima volta pare si trovasse verso " << zname << ".";
+        } else {
+            os << tgt << "? Pare si aggiri da qualche parte verso " << zname << ".";
+        }
+    }
+    return os.str();
+}
+
 /* Nomi di zona non validi come bersaglio quest: segnaposto "free", aree
  * speciali e l'errore di lookup. Evita ingaggi verso zone vuote/senza senso. */
 static bool QuestBadAreaName(const char* nm) {
@@ -5388,20 +5441,96 @@ void EndQuest(struct char_data* ch, bool failed) {
     }
 }
 
-/* Ricompensa per una ricerca consegnata (oro + esperienza in scala col livello). */
-static void QuestRicercaReward(struct char_data* ch) {
-    const int lv = GetMaxLevel(ch);
-    const int gold = lv * 500;
-    const int cls = std::max(1, HowManyClasses(ch));
-    GET_GOLD(ch) += gold;
-    const int xp_added = add_exp_checked(ch, (lv * lv * 50) / cls);
-    std::string m = "$c0011Ricevi " + format_thousands(gold) + " monete d'oro";
-    if(xp_added > 0) {
-        m += " e " + format_thousands(static_cast<long long>(xp_added) * cls) + " punti esperienza";
+/* Ricompensa base di una CACCIA per il questante t con affetto af (oro, xp,
+ * rune). E' il riferimento ("una caccia") su cui si scalano salvataggio (75%)
+ * e ricerca (50%). Niente aggiustamento eq_val qui: resta nella morte della
+ * caccia. */
+static void QuestComputeHuntPremio(struct char_data* t, struct affected_type* af, int premio[3]) {
+    premio[0] = premio[1] = premio[2] = 0;
+    if(t == nullptr || af == nullptr) {
+        return;
     }
-    m += " per l'incarico portato a termine!$c0007\n\r";
-    send_to_char(m.c_str(), ch);
-    save_char(ch, AUTO_RENT, 0);
+    const int x = GetMaxLevel(t) / 2;
+    premio[0] = (x * 20010) - ((x - af->duration) * 20000);
+    if(IS_PKILLER(t)) {
+        premio[1] = (x * 100000) - ((x - af->duration) * 100000);
+    }
+    if(IS_PRINCE(t) && af->duration >= x - 2) {
+        premio[2] = 1;
+    }
+}
+
+/* Paga una ricompensa base scalata a pct% (oro, xp e rune). Le rune frazionarie
+ * vengono pagate in frammenti (PROCAREA_RUNE_FRAGMENTS_PER_RUNE frammenti = 1
+ * runa): es. 75% di 1 runa = 750 frammenti. Solo le componenti positive. */
+/* Scala un valore (>=0) a pct%. Usa aritmetica unsigned per la divisione cosi'
+ * da non incorrere in -Wstrict-overflow (overflow signed assunto assente). */
+static long long QuestScalePct(long long base, int pct) {
+    if(base <= 0) {
+        return 0;
+    }
+    return static_cast<long long>(static_cast<unsigned long long>(base) *
+                                  static_cast<unsigned>(pct) / 100u);
+}
+
+static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], int pct) {
+    if(t == nullptr) {
+        return;
+    }
+    const long long gold = QuestScalePct(premio_base[0], pct);
+    const long long xp   = QuestScalePct(premio_base[1], pct);
+    const long long frag = QuestScalePct(static_cast<long long>(premio_base[2]) *
+                                         PROCAREA_RUNE_FRAGMENTS_PER_RUNE, pct);
+    const int cls = std::max(1, HowManyClasses(t));
+    bool paid = false;
+
+    if(gold > 0) {
+        GET_GOLD(t) += static_cast<int>(gold);
+        std::string r = "$c0011Ricevi " + format_thousands(static_cast<long long>(gold)) + " monete d'oro!$c0007\n\r";
+        send_to_char(r.c_str(), t);
+        paid = true;
+    }
+    if(xp > 0) {
+        const int xp_added = add_exp_checked(t, static_cast<int>(xp) / cls);
+        if(xp_added > 0) {
+            std::string r = "$c0011Ottieni " + format_thousands(static_cast<long long>(xp_added) * cls) + " punti esperienza!$c0007\n\r";
+            send_to_char(r.c_str(), t);
+            paid = true;
+        }
+    }
+    if(frag > 0) {
+        const int whole = static_cast<int>(frag / PROCAREA_RUNE_FRAGMENTS_PER_RUNE);
+        const int rem   = static_cast<int>(frag % PROCAREA_RUNE_FRAGMENTS_PER_RUNE);
+        std::string r = std::string("$c0011Vieni marchiat") + SSLF(t) + " con ";
+        if(whole > 0) {
+            GET_RUNEDEI(t) += whole;
+            r += format_thousands(whole) + (whole == 1 ? " runa" : " rune");
+            if(rem > 0) {
+                r += " e ";
+            }
+        }
+        if(rem > 0) {
+            (void)procarea_rune_fragments_add(t, rem);
+            r += format_thousands(rem) + (rem == 1 ? " frammento" : " frammenti");
+        }
+        r += " degli Dei!$c0007\n\r";
+        send_to_char(r.c_str(), t);
+        paid = true;
+    }
+
+    if(!paid) {
+        send_to_char("\n\r$c0011...non vinci un piffero. Cerca di essere piu' veloce e piu' coerente!$c0007\n\r", t);
+    } else {
+        save_char(t, AUTO_RENT, 0);
+    }
+}
+
+/* Ricompensa per una ricerca consegnata: 50% di una caccia equivalente. */
+static void QuestRicercaReward(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    int premio[3] = { 0 };
+    QuestComputeHuntPremio(ch, af, premio);
+    QuestPayScaledReward(ch, premio, 50);
 }
 
 /* Consegna di una ricerca: il questante passa l'oggetto cercato al questor con
@@ -5771,7 +5900,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     const int descriptor = QuestDescPack(1, zone_idx, off);
 
-                    durata = GetMaxLevel(ch)/4;
+                    durata = GetMaxLevel(ch)/2;  /* stesso budget tempo della caccia: premio scalato al 75% */
                     spell_quest(durata, ch, ch, 0);
                     {
                         struct affected_type* qaf = QuestAffect(ch);
@@ -5818,7 +5947,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                      * 'give' (intercettato qui su CMD_GIVE). Entrata/uscita
                      * libere, nessun lock, nessuno spawn all'ingresso. */
                     int zone_idx = -1;
-                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, true);  /* ricerca: zone basse-medie */
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, false);  /* ricerca: tutte le zone, come la caccia */
                     const int ooff = QuestPickObjOffset();
 
                     if(zone_idx < 0 || ooff < 0) {
@@ -5845,7 +5974,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     const int descriptor = QuestDescPack(2, zone_idx, ooff);
 
-                    durata = GetMaxLevel(ch)/4;
+                    durata = GetMaxLevel(ch)/2;  /* stesso budget tempo della caccia: premio scalato al 50% */
                     spell_quest(durata, ch, ch, 0);
                     {
                         struct affected_type* qaf = QuestAffect(ch);
@@ -6286,7 +6415,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
     struct affected_type* af;
     struct char_data* t;
     int premio[3] = { 0 }; /* 0.coin, 1.xp, 2.rune */
-    int x,n;
+    int x;
 
     if(!mob) {
         return FALSE;
@@ -6405,15 +6534,10 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                     return FALSE;
                                 }
 
-                                x = GetMaxLevel(t)/4;
+                                x = GetMaxLevel(t)/2;
 
-                                premio[0] = (x*10010)-((x-af->duration)*10000);
-                                if(IS_PKILLER(t)) {
-                                    premio[1] = (x*50000)-((x-af->duration)*50000);
-                                }
-                                if(IS_PRINCE(t) && af->duration >= x-2) {
-                                    premio[2] = 1;
-                                }
+                                /* premio base = una CACCIA; il salvataggio ne paga il 75% */
+                                QuestComputeHuntPremio(t, af, premio);
 
                                 const int ticks = x - af->duration;
                                 mudlog(LOG_CHECK, "%s completes %s quest in %d ticks.", GET_NAME(t), HSHR(t), ticks);
@@ -6436,43 +6560,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                 msg += "\n\r";
                                 send_to_char(msg.c_str(), t);
 
-                                if(premio[0]+premio[1]+premio[2] <= 0) {
-                                    send_to_char("\n\r$c0011...non vinci un piffero. Cerca di essere piu' veloce!$c0007\n\r", t);
-
-                                } else {
-
-                                    for(n = 0;n < 3;n++) {
-                                        if(premio[n] > 0) {
-                                            std::string reward;
-                                            switch(n) {
-                                                case 0  :
-                                                    GET_GOLD(t) += premio[0];
-                                                    reward = "$c0011Ricevi " + format_thousands(premio[0]) + " monete d'oro!$c0007\n\r";
-                                                    break;
-                                                case 1  : {
-                                                    /* add_exp_checked avvisa da se' (limite/gilda); "Ottieni" solo se entra qualcosa */
-                                                    const int xp_added = add_exp_checked(t, premio[1] / std::max(1, HowManyClasses(t)));
-                                                    if(xp_added > 0) {
-                                                        reward = "$c0011Ottieni " + format_thousands(static_cast<long long>(xp_added) * std::max(1, HowManyClasses(t))) + " punti esperienza!$c0007\n\r";
-                                                    }
-                                                    break;
-                                                }
-                                                case 2  :
-                                                    GET_RUNEDEI(t) += premio[2];
-                                                    reward = std::string("$c0011Vieni marchiat") + SSLF(t) + " con " +
-                                                             format_thousands(premio[2]) + " run" +
-                                                             (premio[2] == 1 ? "a" : "e") + " degli Dei!$c0007\n\r";
-                                                    break;
-                                                default:
-                                                    break;
-                                            }
-                                            if(!reward.empty()) {
-                                    send_to_char(reward.c_str(), t);
-                                }
-                                        }
-                                    }
-                                    save_char(t, AUTO_RENT, 0);
-                                }
+                                QuestPayScaledReward(t, premio, 75);
                                 act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, t, 0, 0, TO_ROOM);
 
                             // Quest Achievement
