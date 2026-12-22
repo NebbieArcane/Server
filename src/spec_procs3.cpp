@@ -1118,22 +1118,22 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					obj_from_room(xobj);
 					obj_to_char(xobj,lowjoe);
 
-					sprintf(buf,"%s leaps into your hands!\n\r",xobj->short_description);
+					snprintf(buf, sizeof(buf),"%s leaps into your hands!\n\r",xobj->short_description);
 					send_to_char(buf,lowjoe);
 
-					sprintf(buf,"%s jumps from the floor and leaps into %s's hands!\n\r",
+					snprintf(buf, sizeof(buf),"%s jumps from the floor and leaps into %s's hands!\n\r",
 							xobj->short_description,GET_NAME(lowjoe));
 					act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 
 					if(!EgoBladeSave(lowjoe)) {
 						if(!lowjoe->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",xobj->short_description);
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",xobj->short_description);
 							send_to_char(buf,lowjoe);
 							wear(lowjoe, xobj, 12);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attept to make you wield it.\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attept to make you wield it.\n\r",
 									xobj->short_description);
 							send_to_char(buf,lowjoe);
 							return(FALSE);
@@ -1151,10 +1151,10 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				/*held*/
 				if(holder->equipment[WIELD]) {
 					if((!EgoBladeSave(holder)) && (!EgoBladeSave(holder))) {
-						sprintf(buf,"%s gets pissed off that you are wielding another weapon!\n\r",
+						snprintf(buf, sizeof(buf),"%s gets pissed off that you are wielding another weapon!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s knocks %s out of your hands!!\n\r",xobj->short_description,
+						snprintf(buf, sizeof(buf),"%s knocks %s out of your hands!!\n\r",xobj->short_description,
 								holder->equipment[WIELD]->short_description);
 						send_to_char(buf,holder);
 						blade = unequip_char(holder,WIELD);
@@ -1162,7 +1162,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 							obj_to_room(blade,holder->in_room);
 						}
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1173,7 +1173,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				if(!EgoBladeSave(holder)) {
 					if(!EgoBladeSave(holder)) {
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you yto wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you yto wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1183,7 +1183,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				}
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1197,34 +1197,34 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				xobj = holder->equipment[WIELD];
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
 				if(holder->specials.fighting) {
-					sprintf(buf,"%s almost sings in your hand!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hand!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
-					sprintf(buf,"You can hear $n's %s almost sing with joy!",xobj->short_description);
+					snprintf(buf, sizeof(buf),"You can hear $n's %s almost sing with joy!",xobj->short_description);
 					act(buf,FALSE, holder, 0, 0, TO_ROOM);
 					if((holder == ch) && (cmd == CMD_FLEE)) {
 						if(EgoBladeSave(ch) && EgoBladeSave(ch)) {
-							sprintf(buf,"You can feel %s attempt to stay in the fight!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay in the fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"%s laughs at your attempt to flee from a fight!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt to flee from a fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 							GET_HIT(ch) -= 25;
@@ -1242,16 +1242,16 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					one_argument(arg, arg1);
 					if(strcmp(arg1,"all") == 0) {
 						if(!EgoBladeSave(ch)) {
-							sprintf(buf,"%s laughs at your attempt remove it!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt remove it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1265,7 +1265,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 							return(TRUE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
@@ -1274,16 +1274,16 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					else {
 						if(isname(arg1,xobj->name)) {
 							if(!EgoBladeSave(ch)) {
-								sprintf(buf,"%s laughs at your attempt to remove it!\n\r",
+								snprintf(buf, sizeof(buf),"%s laughs at your attempt to remove it!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s gives you a little warning...\n\r",
+								snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s twists around and smacks you!\n\r",
+								snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+								snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 										xobj->short_description);
 								act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1297,7 +1297,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 								return(TRUE);
 							}
 							else {
-								sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
+								snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
 								send_to_char(buf,ch);
 								return(FALSE);
 							}
@@ -1321,15 +1321,15 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				if(lowjoe) {
 					if(!EgoBladeSave(holder)) {
 						if(GET_POS(holder) != POSITION_STANDING) {
-							sprintf(buf,"%s yanks you yo your feet!\n\r",
+							snprintf(buf, sizeof(buf),"%s yanks you yo your feet!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							GET_POS(holder) = POSITION_STANDING;
 						}
-						sprintf(buf,"%s leaps out of control!!\n\r",
+						snprintf(buf, sizeof(buf),"%s leaps out of control!!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s jumps for $n's neck!",xobj->short_description);
+						snprintf(buf, sizeof(buf),"%s jumps for $n's neck!",xobj->short_description);
 						act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 						do_hit(holder,lowjoe->player.name, 0);
 						return(TRUE);
@@ -1339,10 +1339,10 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					}
 				}
 				if((cmd == CMD_HIT) && (holder == ch)) {
-					sprintf(buf,"%s almost sings in your hands!!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hands!!\n\r",
 							xobj->short_description);
 					send_to_char(buf,ch);
-					sprintf(buf,"You can hear $n's %s almost sing with joy!",
+					snprintf(buf, sizeof(buf),"You can hear $n's %s almost sing with joy!",
 							xobj->short_description);
 
 					act(buf,FALSE, ch, 0, 0, TO_ROOM);
@@ -1396,22 +1396,22 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					obj_from_room(xobj);
 					obj_to_char(xobj,lowjoe);
 
-					sprintf(buf,"%s leaps into your hands!\n\r",xobj->short_description);
+					snprintf(buf, sizeof(buf),"%s leaps into your hands!\n\r",xobj->short_description);
 					send_to_char(buf,lowjoe);
 
-					sprintf(buf,"%s jumps from the floor and leaps into %s's hands!\n\r",
+					snprintf(buf, sizeof(buf),"%s jumps from the floor and leaps into %s's hands!\n\r",
 							xobj->short_description,GET_NAME(lowjoe));
 					act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 
 					if(!EgoBladeSave(lowjoe)) {
 						if(!lowjoe->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",xobj->short_description);
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",xobj->short_description);
 							send_to_char(buf,lowjoe);
 							wear(lowjoe, xobj, 12);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attept to make you wield it.\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attept to make you wield it.\n\r",
 									xobj->short_description);
 							send_to_char(buf,lowjoe);
 							return(FALSE);
@@ -1429,10 +1429,10 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/*held*/
 				if(holder->equipment[WIELD]) {
 					if((!EgoBladeSave(holder)) && (!EgoBladeSave(holder))) {
-						sprintf(buf,"%s gets pissed off that you are wielding another weapon!\n\r",
+						snprintf(buf, sizeof(buf),"%s gets pissed off that you are wielding another weapon!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s knocks %s out of your hands!!\n\r",xobj->short_description,
+						snprintf(buf, sizeof(buf),"%s knocks %s out of your hands!!\n\r",xobj->short_description,
 								holder->equipment[WIELD]->short_description);
 						send_to_char(buf,holder);
 						blade = unequip_char(holder,WIELD);
@@ -1440,7 +1440,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 							obj_to_room(blade,holder->in_room);
 						}
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1451,7 +1451,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				if(!EgoBladeSave(holder)) {
 					if(!EgoBladeSave(holder)) {
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you yto wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you yto wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1461,7 +1461,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				}
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the effects of %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the effects of %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1477,7 +1477,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove charm */
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the effects of %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the effects of %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1485,7 +1485,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove blindness */
 				if(affected_by_spell(holder,SPELL_BLINDNESS)) {
 					affect_from_char(holder,SPELL_BLINDNESS);
-					sprintf(buf,"%s hums in your hands, you can see!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, you can see!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1493,7 +1493,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove chill touch */
 				if(affected_by_spell(holder,SPELL_CHILL_TOUCH)) {
 					affect_from_char(holder,SPELL_CHILL_TOUCH);
-					sprintf(buf,"%s hums in your hands, you feel warm again!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, you feel warm again!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1502,7 +1502,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove slow */
 				if(affected_by_spell(holder,SPELL_SLOW)) {
 					affect_from_char(holder,SPELL_SLOW);
-					sprintf(buf,"%s hums in your hands, you feel yourself speed back up!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, you feel yourself speed back up!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1510,7 +1510,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove poison */
 				if(affected_by_spell(holder,SPELL_POISON)) {
 					affect_from_char(holder,SPELL_POISON);
-					sprintf(buf,"%s hums in your hands, the sick feeling fades!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, the sick feeling fades!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1525,29 +1525,29 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				}
 
 				if(holder->specials.fighting) {
-					sprintf(buf,"%s almost sings in your hand!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hand!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
-					sprintf(buf,"You can hear %s almost sing with joy in $n's hands!",xobj->short_description);
+					snprintf(buf, sizeof(buf),"You can hear %s almost sing with joy in $n's hands!",xobj->short_description);
 					act(buf,FALSE, holder, 0, 0, TO_ROOM);
 					if((holder == ch) && (cmd == CMD_FLEE)) {
 						if(EgoBladeSave(ch) && EgoBladeSave(ch)) {
-							sprintf(buf,"You can feel %s attempt to stay in the fight!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay in the fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"%s laughs at your attempt to flee from a fight!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt to flee from a fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 							GET_HIT(ch) -= 10;
@@ -1565,16 +1565,16 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					one_argument(arg, arg1);
 					if(strcmp(arg1,"all") == 0) {
 						if(!EgoBladeSave(ch)) {
-							sprintf(buf,"%s laughs at your attempt remove it!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt remove it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1588,7 +1588,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 							return(TRUE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
@@ -1597,16 +1597,16 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					else {
 						if(isname(arg1,xobj->name)) {
 							if(!EgoBladeSave(ch)) {
-								sprintf(buf,"%s laughs at your attempt to remove it!\n\r",
+								snprintf(buf, sizeof(buf),"%s laughs at your attempt to remove it!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s gives you a little warning...\n\r",
+								snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s twists around and smacks you!\n\r",
+								snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+								snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 										xobj->short_description);
 								act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1620,7 +1620,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 								return(TRUE);
 							}
 							else {
-								sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
+								snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
 								send_to_char(buf,ch);
 								return(FALSE);
 							}
@@ -1644,15 +1644,15 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				if(lowjoe) {
 					if(!EgoBladeSave(holder)) {
 						if(GET_POS(holder) != POSITION_STANDING) {
-							sprintf(buf,"%s yanks you yo your feet!\n\r",
+							snprintf(buf, sizeof(buf),"%s yanks you yo your feet!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							GET_POS(holder) = POSITION_STANDING;
 						}
-						sprintf(buf,"%s leaps out of control!!\n\r",
+						snprintf(buf, sizeof(buf),"%s leaps out of control!!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s howls out for $n's neck!",xobj->short_description);
+						snprintf(buf, sizeof(buf),"%s howls out for $n's neck!",xobj->short_description);
 						act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 						do_hit(holder,lowjoe->player.name, 0);
 						return(TRUE);
@@ -1662,10 +1662,10 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					}
 				}
 				if((cmd == CMD_HIT) && (holder == ch)) {
-					sprintf(buf,"%s almost sings in your hands!!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hands!!\n\r",
 							xobj->short_description);
 					send_to_char(buf,ch);
-					sprintf(buf,"You can hear $n's %s almost sing with joy!",
+					snprintf(buf, sizeof(buf),"You can hear $n's %s almost sing with joy!",
 							xobj->short_description);
 
 					act(buf,FALSE, ch, 0, 0, TO_ROOM);
@@ -1798,7 +1798,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	   is the same as the victim....  */
 
 	if(IS_AFFECTED(ch, AFF_BLIND) && lspell > 15) {
-		sprintf(buf,"'remove blind' %s",GET_NAME(ch));
+		snprintf(buf, sizeof(buf),"'remove blind' %s",GET_NAME(ch));
 		do_cast(ch,buf,0);
 		return TRUE;
 	}
@@ -1809,14 +1809,14 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 
 	if(IS_AFFECTED(vict, AFF_SANCTUARY) && lspell > 10 &&
 			GetMaxLevel(ch) > GetMaxLevel(vict)) {
-		sprintf(buf," 'dispel magic' %s",GET_NAME(vict));
+		snprintf(buf, sizeof(buf)," 'dispel magic' %s",GET_NAME(vict));
 		do_cast(ch,buf,0);
 		return(FALSE);
 	}
 
 	if(IS_AFFECTED(vict, AFF_FIRESHIELD) && lspell > 10 &&
 			GetMaxLevel(ch) > GetMaxLevel(vict)) {
-		sprintf(buf," 'dispel magic' %s",GET_NAME(vict));
+		snprintf(buf, sizeof(buf)," 'dispel magic' %s",GET_NAME(vict));
 		do_cast(ch,buf,0);
 		return(FALSE);
 	}
@@ -1824,7 +1824,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	if(!IS_PC(ch)) {
 		if(GET_HIT(ch) < (GET_MAX_HIT(ch) / 4) && lspell > 28 &&
 				!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
-			sprintf(buf," 'teleport' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'teleport' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			return(FALSE);
 		}
@@ -1833,7 +1833,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	if(!IS_PC(ch)) {
 		if(GET_HIT(ch) < (GET_MAX_HIT(ch) / 4) && lspell > 15 &&
 				!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
-			sprintf(buf," 'teleport' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'teleport' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			return(FALSE);
 		}
@@ -1844,47 +1844,47 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 			GetMaxLevel(vict) < GetMaxLevel(ch) && number(0,1)) {
 		/*  Non-damaging case: */
 		if(((lspell>8) && (lspell<50)) && (number(0,6)==0)) {
-			sprintf(buf," 'web' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'web' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>5) && (lspell<10)) && (number(0,6)==0)) {
-			sprintf(buf," 'weakness' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'weakness' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>5) && (lspell<10)) && (number(0,7)==0)) {
-			sprintf(buf," 'armor' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'armor' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>12) && (lspell<20)) && (number(0,7)==0)) {
-			sprintf(buf," 'curse' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'curse' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>10) && (lspell < 20)) && (number(0,5)==0)) {
-			sprintf(buf," 'blind' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'blind' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(lspell>8 && lspell < 40 && number(0,5) == 0 &&
 				vict->specials.fighting != ch) {
-			sprintf(buf," 'charm monster' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'charm monster' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			if(IS_AFFECTED(vict, AFF_CHARM)) {
 				if(!vict->specials.fighting) {
-					sprintf(buf, "%s kill %s",
+					snprintf(buf, sizeof(buf), "%s kill %s",
 							GET_NAME(vict), GET_NAME(ch->specials.fighting));
 					do_order(ch, buf, 0);
 				}
 				else {
-					sprintf(buf, "%s remove all", GET_NAME(vict));
+					snprintf(buf, sizeof(buf), "%s remove all", GET_NAME(vict));
 					do_order(ch, buf, 0);
 				}
 			}
@@ -1903,7 +1903,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 8:
 		case 9:
 		case 10:
-			sprintf(buf," 'monsum one'");
+			snprintf(buf, sizeof(buf)," 'monsum one'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1911,14 +1911,14 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 11:
 		case 12:
 		case 13:
-			sprintf(buf," 'monsum two'");
+			snprintf(buf, sizeof(buf)," 'monsum two'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
 			break;
 		case 14:
 		case 15:
-			sprintf(buf," 'monsum three'");
+			snprintf(buf, sizeof(buf)," 'monsum three'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1926,7 +1926,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 16:
 		case 17:
 		case 18:
-			sprintf(buf," 'monsum four'");
+			snprintf(buf, sizeof(buf)," 'monsum four'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1935,7 +1935,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 20:
 		case 21:
 		case 22:
-			sprintf(buf," 'monsum five'");
+			snprintf(buf, sizeof(buf)," 'monsum five'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1943,14 +1943,14 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 23:
 		case 24:
 		case 25:
-			sprintf(buf," 'monsum six'");
+			snprintf(buf, sizeof(buf)," 'monsum six'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
 			break;
 		case 26:
 		default:
-			sprintf(buf," 'monsum seven'");
+			snprintf(buf, sizeof(buf)," 'monsum seven'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1962,47 +1962,47 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	switch(lspell) {
 		case 1:
 		case 2:
-			sprintf(buf," 'magic missile' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'magic missile' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 3:
 		case 4:
 		case 5:
-			sprintf(buf," 'shocking grasp' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'shocking grasp' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 6:
 		case 7:
 		case 8:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'web' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'web' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'burning hands' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'burning hands' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
 		case 9:
 		case 10:
-			sprintf(buf," 'acid blast' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'acid blast' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 11:
 		case 12:
 		case 13:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'lightning bolt' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'lightning bolt' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'ice storm' %s", GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'ice storm' %s", GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
 		case 14:
 		case 15:
-			sprintf(buf," 'teleport' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'teleport' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			break;
 		case 16:
@@ -2020,11 +2020,11 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 28:
 		case 29:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'colour spray' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'colour spray' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'cone of cold' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'cone of cold' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
@@ -2036,7 +2036,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 35:
 		case 36:
 		case 37:
-			sprintf(buf," 'fireball' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'fireball' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 38:
@@ -2044,17 +2044,17 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 40:
 		case 41:
 			if(IS_EVIL(ch)) {
-				sprintf(buf," 'energy drain' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'energy drain' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
 		default:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'meteor swarm' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'meteor swarm' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'fireball' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'fireball' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
@@ -2576,14 +2576,14 @@ MOBSPECIAL_FUNC(Paladin) {
 
 		/* well, if we in battle, do some nice things on ourself..      */
 		if(!affected_by_spell(ch, SKILL_BLESSING)) {
-			sprintf(buf, "%s", GET_NAME(ch));     /* bless myself */
+			snprintf(buf, sizeof(buf), "%s", GET_NAME(ch));     /* bless myself */
 			do_blessing(ch, buf, 0);
 			return TRUE;
 		}
 
 		if(!affected_by_spell(ch, SKILL_LAY_ON_HANDS) &&
 				GET_HIT(ch) < (GET_MAX_HIT(ch) / 2)) {
-			sprintf(buf,"%s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf),"%s",GET_NAME(ch));
 			do_lay_on_hands(ch,buf,0);
 			return(TRUE);
 		}
@@ -2617,7 +2617,7 @@ MOBSPECIAL_FUNC(Paladin) {
 		/* check our hps */
 		if(GET_HIT(ch) < GET_MAX_HIT(ch) / 2 &&
 				!affected_by_spell(ch, SKILL_LAY_ON_HANDS)) {
-			sprintf(buf,"%s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf),"%s",GET_NAME(ch));
 			do_lay_on_hands(ch,buf,0);
 			return(TRUE);
 		}
@@ -2657,7 +2657,7 @@ MOBSPECIAL_FUNC(Paladin) {
 				if(!IS_NPC(tch) && !number(0, 4)) {
 					if(GetMaxLevel(tch) > 5 && CAN_SEE(ch, tch)) {
 						if(GET_ALIGNMENT(tch) >= 900) {
-							sprintf(buf, "bow %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "bow %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							if(tch->player.sex == SEX_FEMALE) {
 								do_say(ch, "Greetings, noble m'lady!",0);
@@ -2667,28 +2667,28 @@ MOBSPECIAL_FUNC(Paladin) {
 							}
 						}
 						else if(GET_ALIGNMENT(tch) >= 350) {
-							sprintf(buf, "smile %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "smile %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "Greetings, adventurer",0);
 						}
 						else if(GET_ALIGNMENT(tch) >= -350) {
-							sprintf(buf, "wink %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "wink %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "Your doing well on your path of Neutrality", 0);
 						}
 						else if(GET_ALIGNMENT(tch) >= -750) {
-							sprintf(buf, "nod %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "nod %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "May the prophet smile upon you",0);
 						}
 						else if(GET_ALIGNMENT(tch) >= -900) {
-							sprintf(buf, "wink %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "wink %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "You falling in hands of evil, beware!", 0);
 						}
 						else {
 							/* hmm, not nice guy.. */
-							sprintf(buf, "glare %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "glare %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "I sense great evil here!", 0);
 						}
@@ -2890,10 +2890,10 @@ MOBSPECIAL_FUNC(Psionist) {
 		if(cmana <= Qmana) {
 			if((mob->points.hit>(hpcan+1))&&(mob->skills[SKILL_CANIBALIZE].learned)) {
 				if((cmana + 2*(mob->points.hit - hpcan)) >= mob->points.max_mana) {
-					sprintf(buf,"24");    /*Qmana=51>=cm, cm+(2*24) <= 99 */
+					snprintf(buf, sizeof(buf),"24");    /*Qmana=51>=cm, cm+(2*24) <= 99 */
 				}
 				else {
-					sprintf(buf,"%d",(mob->points.hit - hpcan -1));
+					snprintf(buf, sizeof(buf),"%d",(mob->points.hit - hpcan -1));
 				}
 				do_canibalize(mob,buf,1);
 				return(TRUE);
@@ -3554,7 +3554,7 @@ int ObjIsOnGround(struct char_data* ch, const char* argument) {
 		else { /* !*arg2 */
 			if(str_cmp(arg1, "all")) {
 				if(getall(arg1, arg2) == TRUE || getabunch(arg1, arg2) != 0) {
-					strcpy(arg1, arg2);
+					snprintf(arg1, sizeof(arg1), "%s", arg2);
 				}
 				if(get_obj_in_list_vis(ch, arg1,
 									   real_roomp(ch->in_room)->contents) != nullptr) {
@@ -3766,7 +3766,7 @@ MOBSPECIAL_FUNC(LegionariV) {
 				struct char_data* pMob;
 				int nNumber;
 
-				sprintf(szBuf, "$c0015%s$c0009 grida 'Legionari a me! "
+				snprintf(szBuf, sizeof(szBuf), "$c0015%s$c0009 grida 'Legionari a me! "
 						"Ho bisogno del vostro aiuto'\n\r",
 						GET_NAME_DESC(mob));
 				CAP(szBuf);
@@ -3832,7 +3832,7 @@ ROOMSPECIAL_FUNC(sTeleport) {
 		}
 		else {
 			if(!msg[0]) {
-				sprintf(msg,"Una forza oscura ti impedisce di passare");
+				snprintf(msg, sizeof(msg),"Una forza oscura ti impedisce di passare");
 			}
 
 			std::string out_msg = msg;
@@ -3867,7 +3867,7 @@ ROOMSPECIAL_FUNC(BlockWay) {
 		}
 		else {
 			if(!msg[0]) {
-				sprintf(msg,"Una forza oscura ti impedisce di passare");
+				snprintf(msg, sizeof(msg),"Una forza oscura ti impedisce di passare");
 			}
 
 			std::string out_msg = msg;
@@ -3903,7 +3903,7 @@ MOBSPECIAL_FUNC(MobBlockWay) {
 		}
 		else {
 			if(!msg[0]) {
-				sprintf(msg,"Una forza oscura ti impedisce di passare");
+				snprintf(msg, sizeof(msg),"Una forza oscura ti impedisce di passare");
 			}
 			std::string out_msg = msg;
 			out_msg += "\r\n";
@@ -3916,7 +3916,7 @@ MOBSPECIAL_FUNC(MobBlockWay) {
 }
 MOBSPECIAL_FUNC(spTest) {
 	char msg[256];
-	sprintf(msg,"Char=%s Mob=%s Arg=%s evento=%d comando=%d",
+	snprintf(msg, sizeof(msg),"Char=%s Mob=%s Arg=%s evento=%d comando=%d",
 			GET_NAME(ch),GET_NAME(mob),arg,type,cmd);
 	act(msg, FALSE, mob, 0, ch, TO_ROOM);
 	return(FALSE);
@@ -3950,7 +3950,7 @@ MOBSPECIAL_FUNC(spGeneric) {
 		return(FALSE);
 	}
 	p=GET_SPEC_PARM(mob);
-	sprintf(msg,"Char=%s Mob=%s Arg=%s evento=%d comando=%d parms=%s",
+	snprintf(msg, sizeof(msg),"Char=%s Mob=%s Arg=%s evento=%d comando=%d parms=%s",
 			GET_NAME(ch),GET_NAME(mob),arg,type,cmd,p?p:"");
 	act(msg, FALSE, mob, 0, ch, TO_ROOM);
 	return(FALSE);
@@ -4005,15 +4005,15 @@ MOBSPECIAL_FUNC(ForceMobToAction)
 					return(FALSE);
 				}
 				if(ntrg2) {
-					sprintf(buf,"%s %s",cmd2,GET_NAME(ch));
+					snprintf(buf, sizeof(buf),"%s %s",cmd2,GET_NAME(ch));
 					command_interpreter(killer,buf);
-					sprintf(buf,"%s",msg);
+					snprintf(buf, sizeof(buf),"%s",msg);
 					command_interpreter(killer,buf);
 				}
 				else {
-					sprintf(buf,"%s",msg);
+					snprintf(buf, sizeof(buf),"%s",msg);
 					command_interpreter(killer,buf);
-					sprintf(buf,"%s %s",cmd2,GET_NAME(ch));
+					snprintf(buf, sizeof(buf),"%s %s",cmd2,GET_NAME(ch));
 					command_interpreter(killer,buf);
 				}
 
@@ -4038,7 +4038,7 @@ OBJSPECIAL_FUNC(TrueDam) {
 	}
 	sscanf(obj_index[cmd].specparms," %dd%d %d",&numero,&faccie,&bonus);
 	if(IsTest()) {
-		sprintf(buf,"Applicato dam da proc: %dd%d %d\n\r",numero,faccie,bonus);
+		snprintf(buf, sizeof(buf),"Applicato dam da proc: %dd%d %d\n\r",numero,faccie,bonus);
 		act(buf, FALSE, ch, 0, 0, TO_CHAR);
 	}
 
@@ -4189,7 +4189,7 @@ OBJSPECIAL_FUNC(ModHit) {
 	}
 	sscanf(obj_index[cmd].specparms," %d ",&bonus);
 	if(IsTest()) {
-		sprintf(buf,"Applicato bonus da proc: %d\n\r",bonus);
+		snprintf(buf, sizeof(buf),"Applicato bonus da proc: %d\n\r",bonus);
 		act(buf, FALSE, ch, 0, 0, TO_CHAR);
 	}
 	return (bonus);
@@ -5579,7 +5579,7 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
     }
 
     char buf[MAX_STRING_LENGTH];
-    sprintf(buf, "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
+    snprintf(buf, sizeof(buf), "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
     do_tell(questor, buf, CMD_TELL);
     act("$n prende $p e annuisce soddisfatto.", FALSE, questor, item, ch, TO_VICT);
     QuestRicercaReward(ch);
@@ -5829,7 +5829,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
         }
 
         if(GetMaxLevel(ch) < INIZIATO) {
-            sprintf(buf,"%s Torna quando cresci.",GET_NAME(ch));
+            snprintf(buf, sizeof(buf),"%s Torna quando cresci.",GET_NAME(ch));
             do_tell(questor, buf, CMD_TELL);
             return(FALSE);
         }
@@ -5856,7 +5856,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     const int off = QuestPickVnumOffset();
 
                     if(zone_idx < 0 || off < 0) {
-                        sprintf(buf, "%s Al momento non ho cacce da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho cacce da affidarti, torna piu' tardi.", GET_NAME(ch));
                         do_tell(questor, buf, CMD_TELL);
                         return(TRUE);
                     }
@@ -5888,7 +5888,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                      * troncava): qui solo nome + "eccoti il contratto". */
                     given_contract = QuestGiveContract(ch, 0, prey_name, zonename_by_room(target_room));
 
-                    sprintf(buf, "%s Ho un contratto di caccia per te: la tua preda si chiama %s, eccoti il contratto con i dettagli. Mettiti sulle sue tracce, e buona fortuna.", GET_NAME(ch), prey_name.c_str());
+                    snprintf(buf, sizeof(buf), "%s Ho un contratto di caccia per te: la tua preda si chiama %s, eccoti il contratto con i dettagli. Mettiti sulle sue tracce, e buona fortuna.", GET_NAME(ch), prey_name.c_str());
 
                 // Quest Achievement
                     if(IS_POLY(ch))
@@ -5925,7 +5925,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     const int off = QuestPickVnumOffset();
 
                     if(zone_idx < 0 || off < 0) {
-                        sprintf(buf, "%s Al momento non ho missioni da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho missioni da affidarti, torna piu' tardi.", GET_NAME(ch));
                         do_tell(questor, buf, CMD_TELL);
                         return(TRUE);
                     }
@@ -5945,7 +5945,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     given_contract = QuestGiveContract(ch, 1, lost_name, zonename_by_room(target_room));
 
-                    sprintf(buf, "%s %s si e' smarrito da qualche parte verso %s... eccoti il contratto, trovalo!", GET_NAME(ch), lost_name.c_str(), zonename_by_room(target_room));
+                    snprintf(buf, sizeof(buf), "%s %s si e' smarrito da qualche parte verso %s... eccoti il contratto, trovalo!", GET_NAME(ch), lost_name.c_str(), zonename_by_room(target_room));
 
                 // Quest Achievement
                     if(IS_POLY(ch))
@@ -5983,7 +5983,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     const int ooff = QuestPickObjOffset();
 
                     if(zone_idx < 0 || ooff < 0) {
-                        sprintf(buf, "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
                         do_tell(questor, buf, CMD_TELL);
                         return(TRUE);
                     }
@@ -5991,7 +5991,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     const int ovnum = QUEST_ZONE + ooff;
                     struct obj_data* item = read_object(real_object(ovnum), REAL);
                     if(item == nullptr) {
-                        sprintf(buf, "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
                         do_tell(questor, buf, CMD_TELL);
                         return(TRUE);
                     }
@@ -5999,7 +5999,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     const int droom = QuestRandomRoomInZone(zone_idx);
                     if(droom < 0) {
                         extract_obj(item);
-                        sprintf(buf, "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
                         do_tell(questor, buf, CMD_TELL);
                         return(TRUE);
                     }
@@ -6033,7 +6033,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
                     /* $c0013 dopo il nome oggetto: il suo $c0007 interno resetta
                      * al colore di default, qui ripristino il colore del tell. */
-                    sprintf(buf, "%s Recupera %s$c0013 da %s e riportamelo: eccoti il contratto.", GET_NAME(ch), obj_name.c_str(), zonename_by_room(target_room));
+                    snprintf(buf, sizeof(buf), "%s Recupera %s$c0013 da %s e riportamelo: eccoti il contratto.", GET_NAME(ch), obj_name.c_str(), zonename_by_room(target_room));
 
                 // Quest Achievement
                     if(IS_POLY(ch))
@@ -6071,17 +6071,17 @@ MOBSPECIAL_FUNC(AssignQuest) {
 
             } else {
 
-                sprintf(buf, "%s Non puoi sobbarcarti di tutto il lavoro del regno, torna piu' tardi!",GET_NAME(ch));
+                snprintf(buf, sizeof(buf), "%s Non puoi sobbarcarti di tutto il lavoro del regno, torna piu' tardi!",GET_NAME(ch));
             }
 
         } else if(strstr(arg, "indizio") != nullptr) {
             if(!affected_by_spell(ch, STATUS_QUEST)) {
-                sprintf(buf, "%s Indizi? Ma di che parli che non hai alcun affare qui...",GET_NAME(ch));
+                snprintf(buf, sizeof(buf), "%s Indizi? Ma di che parli che non hai alcun affare qui...",GET_NAME(ch));
             } else {
-                sprintf(buf, "%s Affido solamente gli ingaggi. Per le informazioni e' ad orecchie di ladri, cacciatori e mercanti che devi rivolgerti.",GET_NAME(ch));
+                snprintf(buf, sizeof(buf), "%s Affido solamente gli ingaggi. Per le informazioni e' ad orecchie di ladri, cacciatori e mercanti che devi rivolgerti.",GET_NAME(ch));
             }
         } else {
-            sprintf(buf, "%s Se vuoi ho un lavoretto per te. Chiedimi una quest...",GET_NAME(ch));
+            snprintf(buf, sizeof(buf), "%s Se vuoi ho un lavoretto per te. Chiedimi una quest...",GET_NAME(ch));
         }
 
         do_tell(questor, buf, CMD_TELL);
@@ -6676,7 +6676,7 @@ ROOMSPECIAL_FUNC(MobKillInRoom) {
 
 			if(iTipo == 2) {
 				char buf[80];
-				sprintf(buf,"Complimenti hai vinto %s rune degli eroi.",premio);
+				snprintf(buf, sizeof(buf),"Complimenti hai vinto %s rune degli eroi.",premio);
 				act(buf, FALSE, ch, 0, ch, TO_ROOM);
 			}
 			else {
@@ -6712,7 +6712,7 @@ MOBSPECIAL_FUNC(ItemGiven) {
 			if(GET_OBJ_VNUM(obj) == iOggetto && (mob = get_char_room_vis(ch, mob_name))) {
 				if(iTipo == 2) {
 					char buf[80];
-					sprintf(buf,"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
+					snprintf(buf, sizeof(buf),"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
 					send_to_all(buf);
 				}
 				else {
@@ -6756,7 +6756,7 @@ OBJSPECIAL_FUNC(ItemPut) {
 					if(iTipo == 2)
 					{
 						char buf[80];
-						sprintf(buf,"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
+						snprintf(buf, sizeof(buf),"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
 						send_to_all(buf);
 					}
 					else
