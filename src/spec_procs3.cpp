@@ -6054,6 +6054,9 @@ bool QuestHuntGearLocked(struct char_data* ch) {
  * entrare/uscire da una zona (camminata, portal, astral walk, transport via
  * tree/plant, doorway, skill psioniche, goto immortale): spawn della preda
  * all'ingresso della zona bersaglio, fallimento all'uscita dall'area. */
+static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t);
+static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t);
+
 void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(ch == nullptr || !IS_PC(ch)) {
         return;
@@ -6083,6 +6086,14 @@ void QuestHuntOnEnterRoom(struct char_data* ch) {
                 EndQuest(ch, true);
             } else {
                 g_quest_leave_warned.erase(GET_NAME(ch));  /* di nuovo in zona */
+            }
+        } else {
+            /* salvataggio: percorso istantaneo, niente attesa del tick. Se porto
+             * il disperso in una stanza col receptionist consegno subito;
+             * altrimenti, se sono nella sua stanza, avvio il follow. */
+            struct char_data* dmob = ch->specials.quest_ref;
+            if(!QuestRescueTryDeliver(dmob, ch)) {
+                QuestRescueTryFollow(dmob, ch);
             }
         }
         return;
@@ -6860,11 +6871,159 @@ MOBSPECIAL_FUNC(MobCaccia) {
     return FALSE;
 }
 
-MOBSPECIAL_FUNC(MobSalvataggio) {
+/* ---- Salvataggio: percorsi condivisi tick / ingresso-stanza ----
+ * Entrambi gli helper sono invocati sia dall'EVENT_TICK di MobSalvataggio
+ * (rete di sicurezza) sia da QuestHuntOnEnterRoom (percorso istantaneo lato
+ * player, unico chokepoint char_to_room). mob = disperso, t = PC. */
+
+/* Consegna del disperso in salvo: richiede un receptionist nella stanza del
+ * player e il disperso al seguito (o gia' nella sua stanza). Paga, estrae il
+ * disperso e chiude la quest. Ritorna true se la consegna e' avvenuta.
+ * L'estrazione riguarda il disperso (mai il player): e' sicura anche durante
+ * il movimento del player, perche' stop_follower toglie il disperso da
+ * t->followers prima che MoveGroup ne iteri la lista. */
+static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t) {
     struct affected_type* af;
-    struct char_data* t;
     int premio[3] = { 0 }; /* 0.coin, 1.xp, 2.rune */
     int x;
+
+    if(!mob || !char_is_live(t)) {
+        return false;
+    }
+    if(!FindMobInRoomWithFunction(t->in_room, reinterpret_cast<genericspecial_func>(receptionist))) {
+        return false;
+    }
+    if(mob->master != t && mob->in_room != t->in_room) {
+        return false;
+    }
+
+    {
+        const std::string tell = std::string(GET_NAME(t)) + " Grazie, senza di te non ce l'avrei fatta!";
+        do_tell(mob, tell.c_str(), CMD_TELL);
+    }
+
+    if(mob->master) {
+        stop_follower(mob);
+    }
+    if(IS_AFFECTED(mob, AFF_GROUP)) {
+        REMOVE_BIT(mob->specials.affected_by, AFF_GROUP);
+    }
+    if(t->specials.bodyguarding) {
+        free(t->specials.bodyguarding);
+        t->specials.bodyguarding = nullptr;
+    }
+
+    unlink_quest_refs(mob);
+    extract_char(mob);
+
+    for(af = t->affected; af; af = af->next) {
+        if(af->type == STATUS_QUEST) {
+
+            if(GetMaxLevel(t) >= IMMORTALE) {
+                send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
+                QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
+                QuestHintMarkGiven(t);
+                QuestMarkCompleted(t);  /* immortale: quest conclusa, cooldown senza re-spawn */
+                return true;
+            }
+
+            x = GetMaxLevel(t)/2;
+
+            /* premio base = una CACCIA; il salvataggio ne paga il 75% */
+            QuestComputeHuntPremio(t, af, premio);
+
+            const int ticks = x - af->duration;
+            mudlog(LOG_CHECK, "%s completes %s quest in %d ticks.", GET_NAME(t), HSHR(t), ticks);
+
+            std::string msg = "\n\r$c0014Completi la tua missione in ";
+            if(ticks < 2) {
+                msg += "un ora";
+            } else {
+                msg += std::to_string(ticks);
+                msg += " ore";
+            }
+            msg += ", la Gilda dei Mercenari valuta la tua prestazione in maniera ";
+            if(af->duration >= x-2) {
+                msg += "eccellente! 'Estremamente veloce ed efficiente, complimenti!'.";
+            } else if(af->duration >= floor(x/2)) {
+                msg += "sufficiente. 'Ti consigliamo di allenarti ulteriormente'.";
+            } else {
+                msg += "scarsa. 'Non ci siamo proprio, ti suggeriamo di chiedere dei consigli in futuro... magari ladri e mercanti sapranno indicarti'.";
+            }
+            msg += "\n\r";
+            send_to_char(msg.c_str(), t);
+
+            QuestPayScaledReward(t, premio, 75);
+            act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, t, 0, 0, TO_ROOM);
+
+        // Quest Achievement
+            if(IS_POLY(t))
+            {
+                t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
+                t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+                if(!IS_SET(t->desc->original->specials.act,PLR_ACHIE))
+                {
+                    SET_BIT(t->desc->original->specials.act, PLR_ACHIE);
+                }
+            }
+            else
+            {
+                t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
+                t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+                if(!IS_SET(t->specials.act,PLR_ACHIE))
+                {
+                    SET_BIT(t->specials.act, PLR_ACHIE);
+                }
+            }
+            CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
+            CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
+            QuestTryRecordChest(t);  /* premio oggetto a tempo record */
+            QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+            QuestMarkCompleted(t);  /* cooldown: non re-istanziare la preda */
+            QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
+
+            return true;
+        }
+    }
+
+    return true;  /* disperso estratto: quest comunque conclusa */
+}
+
+/* Primo incontro col disperso: avvia il follow. Ritorna true se ha gestito
+ * l'incontro (player invisibile, oppure follow avviato). */
+static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t) {
+    if(!mob || !char_is_live(t)) {
+        return false;
+    }
+    if(t->in_room != mob->in_room || GET_POS(mob) != POSITION_STANDING) {
+        return false;  /* non ancora pronti: ci pensera' il tick (sveglia/alza) */
+    }
+    if(!CAN_SEE(mob, t)) {
+        do_say(mob, "Eh? Chi va la'?... Dev'essere stato il vento... o un entita' invisibile!", CMD_SAY);
+        return true;
+    }
+    if(mob->master != t) {
+        const std::string tell = std::string(GET_NAME(t)) +
+            " Speravo mandassero qualcuno a cercarmi, portami alla locanda piu' vicina e da li sapro' cavarmela da sol" +
+            SSLF(mob) + ".";
+        do_tell(mob, tell.c_str(), CMD_TELL);
+
+        send_to_char("\n\r$c0014Riporta il tuo obiettivo a casa, ma ricorda che non puo' seguirti attraverso i portali e negli stagni astrali!$c0007\n\r", t);
+
+        if(mob->master) {
+            stop_follower(mob);
+        }
+
+        add_follower(mob, t);
+
+        return true;
+    }
+    return false;
+}
+
+MOBSPECIAL_FUNC(MobSalvataggio) {
+    struct char_data* t;
 
     if(!mob) {
         return FALSE;
@@ -6952,123 +7111,10 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
 
             if(GET_POS(mob) == POSITION_STANDING) {
                 if(t->in_room == mob->in_room) {
-
-                    if(FindMobInRoomWithFunction(mob->in_room, reinterpret_cast<genericspecial_func>(receptionist))) {
-
-                        {
-                            const std::string tell = std::string(GET_NAME(t)) + " Grazie, senza di te non ce l'avrei fatta!";
-                            do_tell(mob, tell.c_str(), CMD_TELL);
-                        }
-
-                        if(mob->master) {
-                            stop_follower(mob);
-                        }
-                        if(IS_AFFECTED(mob, AFF_GROUP)) {
-                            REMOVE_BIT(mob->specials.affected_by, AFF_GROUP);
-                        }
-
-                        if(t->specials.bodyguarding) {
-                            free(t->specials.bodyguarding);
-                            t->specials.bodyguarding = nullptr;
-                        }
-
-                        unlink_quest_refs(mob);
-                        extract_char(mob);
-
-                        for(af = t->affected; af; af = af->next) {
-                            if(af->type == STATUS_QUEST) {
-
-                                if(GetMaxLevel(t) >= IMMORTALE) {
-                                    send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
-                                    QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
-                                    QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
-                                    QuestHintMarkGiven(t);
-                                    QuestMarkCompleted(t);  /* immortale: quest conclusa, cooldown senza re-spawn */
-                                    return FALSE;
-                                }
-
-                                x = GetMaxLevel(t)/2;
-
-                                /* premio base = una CACCIA; il salvataggio ne paga il 75% */
-                                QuestComputeHuntPremio(t, af, premio);
-
-                                const int ticks = x - af->duration;
-                                mudlog(LOG_CHECK, "%s completes %s quest in %d ticks.", GET_NAME(t), HSHR(t), ticks);
-
-                                std::string msg = "\n\r$c0014Completi la tua missione in ";
-                                if(ticks < 2) {
-                                    msg += "un ora";
-                                } else {
-                                    msg += std::to_string(ticks);
-                                    msg += " ore";
-                                }
-                                msg += ", la Gilda dei Mercenari valuta la tua prestazione in maniera ";
-                                if(af->duration >= x-2) {
-                                    msg += "eccellente! 'Estremamente veloce ed efficiente, complimenti!'.";
-                                } else if(af->duration >= floor(x/2)) {
-                                    msg += "sufficiente. 'Ti consigliamo di allenarti ulteriormente'.";
-                                } else {
-                                    msg += "scarsa. 'Non ci siamo proprio, ti suggeriamo di chiedere dei consigli in futuro... magari ladri e mercanti sapranno indicarti'.";
-                                }
-                                msg += "\n\r";
-                                send_to_char(msg.c_str(), t);
-
-                                QuestPayScaledReward(t, premio, 75);
-                                act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, t, 0, 0, TO_ROOM);
-
-                            // Quest Achievement
-                                if(IS_POLY(t))
-                                {
-                                    t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
-                                    t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
-                                    if(!IS_SET(t->desc->original->specials.act,PLR_ACHIE))
-                                    {
-                                        SET_BIT(t->desc->original->specials.act, PLR_ACHIE);
-                                    }
-                                }
-                                else
-                                {
-                                    t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
-                                    t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
-                                    if(!IS_SET(t->specials.act,PLR_ACHIE))
-                                    {
-                                        SET_BIT(t->specials.act, PLR_ACHIE);
-                                    }
-                                }
-                                CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
-                                CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
-                                QuestTryRecordChest(t);  /* premio oggetto a tempo record */
-                                QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
-                                QuestMarkCompleted(t);  /* cooldown: non re-istanziare la preda */
-                                QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
-
-                                return TRUE;
-                            }
-                        }
+                    if(QuestRescueTryDeliver(mob, t)) {
+                        return TRUE;
                     }
-
-                    if(!CAN_SEE(mob, t)) {
-                        do_say(mob, "Eh? Chi va la'?... Dev'essere stato il vento... o un entita' invisibile!", CMD_SAY);
-                        return(FALSE);
-                    }
-
-                    if(mob->master != t) {
-                        const std::string tell = std::string(GET_NAME(t)) +
-                            " Speravo mandassero qualcuno a cercarmi, portami alla locanda piu' vicina e da li sapro' cavarmela da sol" +
-                            SSLF(mob) + ".";
-                        do_tell(mob, tell.c_str(), CMD_TELL);
-
-                        send_to_char("\n\r$c0014Riporta il tuo obiettivo a casa, ma ricorda che non puo' seguirti attraverso i portali e negli stagni astrali!$c0007\n\r", t);
-
-                        if(mob->master) {
-                            stop_follower(mob);
-                        }
-
-                        add_follower(mob, t);
-
-                        return FALSE;
-                    }
-
+                    QuestRescueTryFollow(mob, t);
                 }
             }
 
