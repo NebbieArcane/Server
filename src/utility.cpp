@@ -66,6 +66,7 @@
 #include "weather.hpp"
 #include "procarea.hpp"
 #include "zone_slots.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -7228,28 +7229,12 @@ char RandomChar() {
 
 char RemColorString(char * buffer)
 {
-    for(char* car = buffer; *car != '\0'; car++)
-    {
-        if(*car == '$' && toupper(*(car + 1)) == 'C')
-        {
-            char* next = car;
-            while (*next != '\0')
-            {
-                *next = *(next + 6);
-                next++;
-            }
-        }
-        else if(*car == '$' && *(car + 1) == '$' && toupper(*(car + 2)) == 'C')
-        {
-            char* next = car;
-            while (*next != '\0')
-            {
-                *next = *(next + 7);
-                next++;
-            }
-        }
-    }
-    return *buffer;
+	if(buffer == nullptr) {
+		return '\0';
+	}
+	const std::string stripped = strip_mud_colors(buffer);
+	std::memcpy(buffer, stripped.c_str(), stripped.size() + 1);
+	return *buffer;
 }
 std::string format_thousands(long long value) {
 	const bool neg = value < 0;

@@ -30,6 +30,7 @@
 /***************************  Local    include ************************************/
 #include "act.move.hpp"
 #include "str_ci.hpp"        // str_istarts_with
+#include "mud_color.hpp"     // split_mud_color_edges, capitalize_mud_text
 #include "act.info.hpp"
 #include "act.off.hpp"       // for clearpath_move
 #include "act.other.hpp"
@@ -311,9 +312,13 @@ std::string move_pluralize_phrase(const std::string& phrase, bool italianName = 
 
 /** Es. total=4, "un avventuriero perduto" -> "Quattro avventurieri perduti". */
 std::string move_group_counted_label(struct char_data* ch, int total) {
-	const std::string base = move_strip_leading_article(move_actor_label(ch));
+	/* i codici colore ai bordi ("$c0008un pipistrello$c0007") vanno tolti prima
+	 * di guardare articolo e plurale, poi riattaccati attorno al risultato */
+	const MudColorEdges edges = split_mud_color_edges(move_actor_label(ch));
+	const std::string core(edges.core);
+	const std::string base = move_strip_leading_article(core.c_str());
 	if(total <= 1) {
-		return base;
+		return std::string(edges.prefix) + base + std::string(edges.suffix);
 	}
 	std::ostringstream os;
 	std::string countPart;
@@ -330,7 +335,8 @@ std::string move_group_counted_label(struct char_data* ch, int total) {
 		const char* const color = (total >= 4) ? "$c0009" : "$c0011";
 		countPart = std::string(color) + countPart + "$c0007";
 	}
-	os << countPart << ' ' << move_pluralize_phrase(base, move_has_italian_article(move_actor_label(ch)));
+	os << countPart << ' ' << edges.prefix
+	   << move_pluralize_phrase(base, move_has_italian_article(core.c_str())) << edges.suffix;
 	return os.str();
 }
 
@@ -342,21 +348,21 @@ std::string move_npc_subject_label(struct char_data* ch) {
 	if(!IS_NPC(ch)) {
 		return (ch->player.name != nullptr) ? ch->player.name : "?";
 	}
-	const char* const label = move_actor_label(ch);
-	std::string out;
-	if(move_has_italian_article(label)) {
+	const MudColorEdges edges = split_mud_color_edges(move_actor_label(ch));
+	const std::string core(edges.core);
+	std::string out(edges.prefix);
+	if(move_has_italian_article(core.c_str())) {
 		/* articolo gia' giusto nello short_descr ("una lucertola"): non usare
 		 * UNUNA, che dipende dal sesso del mob e darebbe "Un lucertola" */
-		out = label;
+		out += core;
 	}
 	else {
 		std::ostringstream os;
-		os << UNUNA(ch) << ' ' << move_strip_leading_article(label);
-		out = os.str();
+		os << UNUNA(ch) << ' ' << move_strip_leading_article(core.c_str());
+		out += os.str();
 	}
-	if(!out.empty()) {
-		out[0] = static_cast<char>(UPPER(out[0]));
-	}
+	out += edges.suffix;
+	capitalize_mud_text(out);
 	return out;
 }
 
@@ -374,19 +380,7 @@ std::string move_npc_pers_label(struct char_data* ch, struct char_data* observer
 }
 
 void move_capitalize_message(std::string& msg) {
-	if(msg.size() > 1 && msg[1] == '$') {
-		if(msg.size() > 7) {
-			msg[7] = static_cast<char>(UPPER(msg[7]));
-		}
-	}
-	else if(!msg.empty() && msg[0] == '$') {
-		if(msg.size() > 6) {
-			msg[6] = static_cast<char>(UPPER(msg[6]));
-		}
-	}
-	else if(!msg.empty()) {
-		msg[0] = static_cast<char>(UPPER(msg[0]));
-	}
+	capitalize_mud_text(msg);
 }
 
 std::string move_format_departure(struct char_data* ch, int dir, int total) {

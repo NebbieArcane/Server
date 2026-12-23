@@ -75,6 +75,7 @@
 #include "version.hpp"
 #include "utility.hpp"
 #include "vt100c.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -190,12 +191,7 @@ bool info_cstr_nonempty_equal(const char* a, const char* b) {
 }
 
 void CapitalizeGameLabel(std::string& text) {
-	if(text.size() > 7 && text[1] == '$') {
-		text[7] = UPPER(text[7]);
-	}
-	else if(!text.empty()) {
-		text[0] = UPPER(text[0]);
-	}
+	capitalize_mud_text(text);
 }
 
 std::string BuildAuraDisplayName(struct char_data* ch) {
@@ -994,14 +990,7 @@ void show_char_to_char(struct char_data* i, struct char_data* ch, int mode) {
 	else if(mode == 1) {
 		if(i->player.description) {
 			std::string description = i->player.description;
-			if(description.size() > 1 && description[1] == '$') {
-				if(description.size() > 7) {
-					description[7] = UPPER(description[7]);
-				}
-			}
-			else if(!description.empty()) {
-				description[0] = UPPER(description[0]);
-			}
+			capitalize_mud_text(description);
 			send_to_char(description.c_str(), ch);
 		}
 		else {
@@ -1183,12 +1172,7 @@ void show_mult_char_to_char(struct char_data* i, struct char_data* ch,
 			}
 			else {
 				line = i->player.short_descr ? i->player.short_descr : "";
-				if(line.size() > 7 && line[1] == '$') {
-					line[7] = UPPER(line[7]);
-				}
-				else if(!line.empty()) {
-					line[0] = UPPER(line[0]);
-				}
+				capitalize_mud_text(line);
 			}
 			if(IS_AFFECTED(i, AFF_INVISIBLE)) {
 				line += "$c0011 (invisibile)";

@@ -60,6 +60,7 @@
 #include "spec_mount_olymp.hpp"
 #include "spell_parser.hpp"
 #include "toon_migration.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -3302,18 +3303,19 @@ constexpr std::array<CompactTier, 13> compact_tiers{{
 	while(!body.empty() && (body.back() == ' ' || body.back() == '\n' || body.back() == '\r')) {
 		body.pop_back();
 	}
+	/* copie possedute: le view di edges puntano dentro body, che viene riscritto sotto */
+	const MudColorEdges edges = split_mud_color_edges(body);
 	std::string tail;
-	auto ends_with_color = [](const std::string& s) {
-		const std::size_t n = s.size();
-		return n >= 6 && s[n - 6] == '$' && (s[n - 5] == 'c' || s[n - 5] == 'C') &&
-			   std::isdigit(static_cast<unsigned char>(s[n - 4])) &&
-			   std::isdigit(static_cast<unsigned char>(s[n - 3])) &&
-			   std::isdigit(static_cast<unsigned char>(s[n - 2])) &&
-			   std::isdigit(static_cast<unsigned char>(s[n - 1]));
-	};
-	while(ends_with_color(body)) {
-		tail.insert(0, body, body.size() - 6, 6);
-		body.resize(body.size() - 6);
+	if(edges.core.empty()) {
+		/* solo codici colore: sono codici di chiusura */
+		tail = body;
+		body.clear();
+	}
+	else {
+		tail.assign(edges.suffix);
+		std::string head(edges.prefix);
+		head.append(edges.core);
+		body = std::move(head);
 	}
 	std::string punct;
 	while(!body.empty() && (body.back() == '.' || body.back() == '!' || body.back() == '?')) {

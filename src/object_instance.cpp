@@ -27,6 +27,7 @@
 #include "toon_migration.hpp"
 #include "reception.hpp"
 #include "modify.hpp"
+#include "mud_color.hpp"
 #include "edit_pool.hpp"
 #include "edit_listino.hpp"
 #include "obj_value.hpp"
@@ -3007,39 +3008,8 @@ void append_bit_names_filtered(std::ostringstream& out, unsigned long bits,
 	}
 }
 
-/* Toglie $cNNNN e $$cNNNN solo se dopo la c ci sono 4 cifre.
- * color_code_at / ParseAnsiColors non richiedono le cifre, quindi
- * un helper locale: evito di mangiare testi tipo $corazza$. */
-std::string strip_color_codes(const std::string& s) {
-	std::string out;
-	out.reserve(s.size());
-	for(std::size_t i = 0; i < s.size();) {
-		if(s[i] == '$') {
-			std::size_t digits = 0;
-			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
-				digits = i + 2;
-			}
-			else if(i + 2 < s.size() && s[i + 1] == '$' &&
-					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
-				digits = i + 3;
-			}
-			if(digits != 0 && digits + 3 < s.size() &&
-			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
-				i = digits + 4;
-				continue;
-			}
-		}
-		out.push_back(s[i]);
-		++i;
-	}
-	return out;
-}
-
 std::string short_label(const std::string& short_desc) {
-	std::string s = strip_color_codes(short_desc);
+	std::string s = strip_mud_colors(short_desc);
 	while(!s.empty() && s.front() == ' ') {
 		s.erase(s.begin());
 	}
@@ -3486,7 +3456,7 @@ void append_edits_wrapped(std::ostringstream& out, std::string_view label,
 	std::string w;
 	bool first = true;
 	while(in >> w) {
-		const std::size_t vis = strip_color_codes(w).size();
+		const std::size_t vis = strip_mud_colors(w).size();
 		if(!first && x + 1 + vis > kEditsWidth - 2) {
 			out << "\n\r" << std::string(lead, ' ');
 			x = lead;
@@ -3886,7 +3856,7 @@ void send_edit_totals_page(struct char_data* ch, const std::string& text) {
 			continue;
 		}
 		++shown;
-		std::string title = strip_color_codes(p.short_desc);
+		std::string title = strip_mud_colors(p.short_desc);
 		while(!title.empty() && title.front() == ' ') {
 			title.erase(title.begin());
 		}
@@ -5714,34 +5684,6 @@ std::string object_instance_strip_ed_tokens(const char* keywords) {
 
 namespace {
 
-[[nodiscard]] std::string edit_desc_strip_colors(const std::string& s) {
-	std::string out;
-	out.reserve(s.size());
-	for(std::size_t i = 0; i < s.size();) {
-		if(s[i] == '$') {
-			std::size_t digits = 0;
-			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
-				digits = i + 2;
-			}
-			else if(i + 2 < s.size() && s[i + 1] == '$' &&
-					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
-				digits = i + 3;
-			}
-			if(digits != 0 && digits + 3 < s.size() &&
-			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
-				i = digits + 4;
-				continue;
-			}
-		}
-		out.push_back(s[i]);
-		++i;
-	}
-	return out;
-}
-
 [[nodiscard]] std::vector<std::string> edit_desc_words(std::string_view plain) {
 	std::vector<std::string> words;
 	std::string cur;
@@ -5796,32 +5738,6 @@ namespace {
 	return false;
 }
 
-void edit_desc_capitalize_first_visible(std::string& text) {
-	std::size_t i = 0;
-	while(i < text.size()) {
-		if(text[i] == '$') {
-			std::size_t j = i + 1;
-			if(j < text.size() && text[j] == '$') {
-				++j;
-			}
-			if(j < text.size() && (text[j] == 'c' || text[j] == 'C') &&
-			   j + 5 <= text.size()) {
-				i = j + 5;
-				continue;
-			}
-		}
-		const unsigned char uc = static_cast<unsigned char>(text[i]);
-		if(std::isalpha(uc)) {
-			text[i] = static_cast<char>(std::toupper(uc));
-			return;
-		}
-		if(!std::isspace(uc)) {
-			return;
-		}
-		++i;
-	}
-}
-
 } // namespace
 
 bool object_edit_keywords_valid_chars(std::string_view in) {
@@ -5839,10 +5755,10 @@ bool object_edit_keywords_valid_chars(std::string_view in) {
 std::string object_edit_finalize_description(const std::string& body,
 											 std::string_view plain) {
 	std::string out = body;
-	edit_desc_capitalize_first_visible(out);
+	capitalize_mud_text(out);
 	std::string plain_buf;
 	if(plain.empty()) {
-		plain_buf = edit_desc_strip_colors(body);
+		plain_buf = strip_mud_colors(body);
 		plain = plain_buf;
 	}
 	while(!plain.empty() &&

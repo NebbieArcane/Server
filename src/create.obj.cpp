@@ -43,6 +43,7 @@
 #include "edit_listino.hpp"
 #include "obj_value.hpp"
 #include "vt_screen.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -397,24 +398,6 @@ const char** ObjValueBits(int type_flag, int idx) {
 	return ObjValueBitNames(type_flag, idx);
 }
 
-/** text senza i codici colore "$cNNNN" (le colonne dei menu li contano). */
-std::string ObjStripColourCodes(const char* text) {
-	const std::string_view in = text != nullptr ? text : "";
-	std::string out;
-	out.reserve(in.size());
-	for(std::size_t i = 0; i < in.size();) {
-		if(in[i] == '$' && i + 6 <= in.size() && in[i + 1] == 'c' &&
-				std::isdigit(static_cast<unsigned char>(in[i + 2])) &&
-				std::isdigit(static_cast<unsigned char>(in[i + 3])) &&
-				std::isdigit(static_cast<unsigned char>(in[i + 4])) &&
-				std::isdigit(static_cast<unsigned char>(in[i + 5]))) {
-			i += 6;
-			continue;
-		}
-		out += in[i++];
-	}
-	return out;
-}
 
 /** Voci di una scelta, nell'ordine della tabella (names: numero = indice).
  *  labels tiene le etichette senza colori; items le referenzia: tenerli vivi
@@ -426,13 +409,13 @@ void ObjValueChoiceItems(const ObjValueSpec& spec, std::vector<std::string>& lab
 		const int n = EditorCountNames(spec.names);
 		for(int i = 0; i < n; i++) {
 			numbers.push_back(i);
-			labels.push_back(ObjStripColourCodes(spec.names[i]));
+			labels.push_back(strip_mud_colors(spec.names[i] != nullptr ? spec.names[i] : ""));
 		}
 	}
 	else if(spec.items != nullptr) {
 		for(int i = 0; i < spec.nitems; i++) {
 			numbers.push_back(spec.items[i].number);
-			labels.push_back(ObjStripColourCodes(spec.items[i].label));
+			labels.push_back(strip_mud_colors(spec.items[i].label != nullptr ? spec.items[i].label : ""));
 		}
 	}
 	items.reserve(numbers.size());
