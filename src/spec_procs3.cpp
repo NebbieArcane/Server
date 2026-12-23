@@ -5760,15 +5760,17 @@ static void QuestTryRecordChest(struct char_data* t) {
     if(af == nullptr) {
         return;
     }
-    /* record = al piu' QUEST_RECORD_MAX_TICKS tick trascorsi sullo spell quest */
-    const int x = GetMaxLevel(t) / 2;
-    if(af->duration < x - QUEST_RECORD_MAX_TICKS) {
-        return;  /* non e' tempo record */
-    }
-
     const int lvl   = GetMaxLevel(t);
     const int qtype = QuestDescValid(af->modifier) ? QuestDescType(af->modifier) : 0;
     const bool hint = QuestHintAlreadyGiven(t);
+
+    /* tempo record (tick trascorsi sullo spell quest, 1 tick = 75s): caccia 2,
+     * ricerca 3, salvataggio 4. */
+    const int max_ticks = (qtype == 1) ? 4 : (qtype == 2) ? 3 : QUEST_RECORD_MAX_TICKS;
+    const int x = GetMaxLevel(t) / 2;
+    if(af->duration < x - max_ticks) {
+        return;  /* non e' tempo record */
+    }
 
     /* pozioni (tutti i livelli) e gemma (solo >= 51), stessa tabella d100 */
     int gem_vnum = -1;
@@ -5956,10 +5958,12 @@ static void QuestSpawnTarget(struct char_data* ch) {
     }
 
     int dest = QuestRandomRoomInZone(zone_idx);
+    const bool dest_fallback = (dest < 0);
     if(dest < 0) {
         dest = ch->in_room;  /* fallback: stanza del questante */
     }
     char_to_room(quest_tgt, dest);
+    mudlog(LOG_CHECK, "%s quest spawn: zona %d mob %d in room %d%s", GET_NAME(ch), zone_idx, vnum, dest, dest_fallback ? " (fallback stanza PG)" : "");
 
     /* identita' deterministica: stesso vnum/nome/descrizione ad ogni respawn */
     const std::string gen = QuestMobName(QuestSeed(QuestRealSelf(ch), af->modifier));
@@ -5981,6 +5985,9 @@ static void QuestSpawnTarget(struct char_data* ch) {
     REMOVE_BIT(quest_tgt->specials.act, ACT_AGGRESSIVE);
     REMOVE_BIT(quest_tgt->specials.act, ACT_META_AGG);
     REMOVE_BIT(quest_tgt->specials.act, ACT_HATEFUL);
+
+    /* fly + water breath: il bersaglio non resta bloccato su acqua/vuoto */
+    SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING | AFF_WATERBREATH);
 
     if(rescue) {
         QuestScaleRescueTarget(ch, quest_tgt);

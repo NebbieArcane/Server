@@ -121,8 +121,8 @@ const char* zonename_by_room(int room) {
         "Vecchia Thalos",                   /*  43 Old Thalos */
         "la Grande Piramide",               /*  44 La grande piramide */
         "una Pista Battuta",                /*  45 pista battuta */
-        "un Acquitrino",                    /*  46 acquitrino */
-        "il Villaggio Pigmeo",              /*  47 Villaggio dei pigmei */
+        "il Villaggio Pigmeo",              /*  46 acquitrino (aree/acq: villaggio pigmeo) */
+        "le Rovine Tolteche",               /*  47 Villaggio dei pigmei (aree/ama-3: Labirinto Tolteco) */
         "il Deserto Dipinto",               /*  48 Il deserto dipinto */
         "le Colline di Brea",               /*  49 Le Colline di Brea */
         "la Palude di Bloslum",             /*  50 Palude di Bloslum */
