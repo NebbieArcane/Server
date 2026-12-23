@@ -5116,9 +5116,9 @@ static int QuestPickVnumOffset() {
 static int QuestPickObjOffset() {
     int cand[99];
     int n = 0;
-    /* off < 98: esclude 98 (pagina atlante 9798, solo per indizi) e 99
+    /* off < 97: esclude 97 (sacca del mercenario 9797), 98 (pagina atlante 9798) e 99
      * (contratto 9799). Gli oggetti ricerca validi sono i questitem sotto. */
-    for(int off = 0; off < 98; off++) {
+    for(int off = 0; off < 97; off++) {
         if(real_object(QUEST_ZONE + off) >= 0) {
             cand[n++] = off;
         }
@@ -5691,6 +5691,90 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
 }
 
 /* Ricompensa per una ricerca consegnata: 50% di una caccia equivalente. */
+/* vnum della "sacca del mercenario": container del premio extra a tempo record,
+ * definito nella zona QuestFisse (Aree). Escluso dal pool oggetti-ricerca
+ * (QuestPickObjOffset, off < 97) e non usato come premio altrove. */
+static constexpr int QUEST_CHEST_VNUM = QUEST_ZONE + 97;  /* 9797 */
+
+/* Premio extra "sacca del mercenario". Condizioni: PG di livello >= 51 che
+ * conclude la quest in tempo RECORD (af->duration >= x-2, x = GetMaxLevel/2).
+ * E' indipendente da oro/xp/rune: viene consegnato anche agli immortali (serve
+ * per i test), al contrario della paga. Tira 1d100:
+ *   - senza indizio: 10% una gemma, 40% tre pozioni, 50% nulla;
+ *   - con indizio chiesto: 50% nulla, 50% una pozione (mai gemma).
+ * Gemma e pozioni sono gli stessi oggetti degli achievement. Finiscono nella
+ * sacca; se la sacca non si istanzia, l'oggetto singolo va al PG. */
+static void QuestTryRecordChest(struct char_data* t) {
+    if(t == nullptr || GetMaxLevel(t) < 51) {
+        return;
+    }
+    struct affected_type* af = QuestAffect(t);
+    if(af == nullptr) {
+        return;
+    }
+    const int x = GetMaxLevel(t) / 2;
+    if(af->duration < x - 2) {
+        return;  /* non e' tempo record */
+    }
+
+    int gem_vnum = -1;
+    int n_pot = 0;
+    const int roll = number(1, 100);
+    if(QuestHintAlreadyGiven(t)) {
+        if(roll <= 50) {
+            n_pot = 1;  /* indizio: 50% nulla, 50% una sola pozione */
+        }
+    } else if(roll <= 10) {
+        /* gemme achievement, escluse granato (19533) e diamante (19537) */
+        static const int gems[] = {
+            19509, 19510, 19511, 19512, 19513, 19514, 19515, 19516, 19517, 19518,
+            19519, 19520, 19521, 19522, 19523, 19524, 19525, 19526, 19527, 19528,
+            19529, 19530, 19531, 19532, 19534, 19535, 19536
+        };
+        gem_vnum = gems[number(0, static_cast<int>(sizeof(gems) / sizeof(gems[0])) - 1)];
+    } else if(roll <= 50) {
+        n_pot = 3;  /* 40% tre pozioni */
+    }
+
+    if(gem_vnum < 0 && n_pot == 0) {
+        return;  /* nulla */
+    }
+
+    struct obj_data* chest = nullptr;
+    const int crn = real_object(QUEST_CHEST_VNUM);
+    if(crn >= 0) {
+        chest = read_object(crn, REAL);
+    }
+
+    if(gem_vnum >= 0) {
+        const int grn = real_object(gem_vnum);
+        if(grn >= 0) {
+            struct obj_data* gem = read_object(grn, REAL);
+            if(gem) {
+                if(chest) { obj_to_obj(gem, chest); } else { obj_to_char(gem, t); }
+            }
+        }
+    }
+    for(int i = 0; i < n_pot; i++) {
+        const int pv  = POT_REWARD_STAFF_BASE + number(0, POT_REWARD_STAFF_COUNT - 1);
+        const int prn = real_object(pv);
+        if(prn >= 0) {
+            struct obj_data* pot = read_object(prn, REAL);
+            if(pot) {
+                if(chest) { obj_to_obj(pot, chest); } else { obj_to_char(pot, t); }
+            }
+        }
+    }
+    if(chest) {
+        obj_to_char(chest, t);
+    }
+
+    send_to_char("\n\r$c0014Per la tua prestazione da record, la Gilda ti lascia una sacca del mercenario.$c0007\n\r", t);
+    act("$c0014La Gilda dei Mercenari lascia a $n una sacca del mercenario.$c0007", FALSE, t, 0, 0, TO_ROOM);
+    mudlog(LOG_PLAYERS, "%s earns a mercenary's pouch (record quest).", GET_NAME(t));
+    save_char(t, AUTO_RENT, 0);
+}
+
 static void QuestRicercaReward(struct char_data* ch) {
     struct affected_type* af = QuestAffect(ch);
     int premio[3] = { 0 };
@@ -5756,6 +5840,7 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
      * resta sul PG e scade da se', facendo da cooldown prima di poterne chiedere
      * un'altra (EndQuest, che lo toglie, e' per morte/fallimento). Consumo
      * contratto e pagine dell'atlante. */
+    QuestTryRecordChest(ch);  /* premio oggetto a tempo record: consegnato anche agli immortali */
     QuestDustCarriedPapers(ch);
     QuestHintMarkGiven(ch);  /* quest conclusa: niente altri indizi nel cooldown */
     g_quest_leave_warned.erase(GET_NAME(ch));
@@ -6366,6 +6451,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                     if(GetMaxLevel(t) >= IMMORTALE) {
                         send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                        QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
                         QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
                         QuestHintMarkGiven(t);
                         return FALSE;
@@ -6502,6 +6588,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 }
                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                 CheckAchie(t, ACHIE_QUEST_HUNT_COMPLETE, OTHER_ACHIE);
+                QuestTryRecordChest(t);  /* premio oggetto a tempo record */
                 QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
                 QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
@@ -6727,6 +6814,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
 
                                 if(GetMaxLevel(t) >= IMMORTALE) {
                                     send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                                    QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
                                     QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
                                     QuestHintMarkGiven(t);
                                     return FALSE;
@@ -6782,6 +6870,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                 }
                                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                                 CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
+                                QuestTryRecordChest(t);  /* premio oggetto a tempo record */
                                 QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
                                 QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
