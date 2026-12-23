@@ -5790,10 +5790,11 @@ static void QuestTryRecordChest(struct char_data* t) {
         n_pot = 3;  /* 40% tre pozioni */
     }
 
-    /* equip: tiro a parte, solo pkiller; 50% (25% se chiesto l'indizio). Oggetto
-     * come una dimensione effimera solo (vedi procarea_mint_quest_reward). */
+    /* equip: tiro a parte, pkiller (immortali inclusi per i test); 50% (25% se
+     * chiesto l'indizio). Oggetto     * come una dimensione effimera solo (vedi procarea_mint_quest_reward). */
     struct obj_data* equip = nullptr;
-    if(IS_PKILLER(t)) {
+    /* pkiller; oppure immortale, per poter testare il premio equip */
+    if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
         if(number(1, 100) <= (hint ? 25 : 50)) {
             equip = procarea_mint_quest_reward(t, qtype);
         }
