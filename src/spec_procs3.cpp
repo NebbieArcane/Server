@@ -6100,6 +6100,50 @@ bool QuestHuntWalkBlocked(struct char_data* ch, long new_room) {
     return false;      /* gia' avvisato: lascia uscire */
 }
 
+/* DEBUG immortali: forza il completamento con successo della quest attiva, con lo
+ * STESSO esito del completamento naturale per un immortale (niente paga, ma sacca
+ * a tempo record, contratto/mappa consumati, bersaglio/oggetto rimosso,
+ * STATUS_QUEST lasciato come cooldown). true se gestito. */
+static bool QuestImmoForceComplete(struct char_data* ch, struct char_data* questor) {
+    if(ch == nullptr || !IS_PC(ch) || GetMaxLevel(ch) < IMMORTALE) {
+        return false;  /* solo immortali */
+    }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        if(questor != nullptr) {
+            do_tell(questor, "Non risulti avere un incarico in corso.", CMD_TELL);
+        }
+        return true;
+    }
+    if(QuestIsCompleted(ch)) {
+        if(questor != nullptr) {
+            do_tell(questor, "Hai gia' concluso il tuo incarico.", CMD_TELL);
+        }
+        return true;
+    }
+    const long modifier = af->modifier;
+
+    /* stesso esito del ramo immortale naturale (caccia/salvataggio/ricerca) */
+    send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", ch);
+    QuestTryRecordChest(ch);
+    QuestDustCarriedPapers(ch);
+    QuestHintMarkGiven(ch);
+    QuestMarkCompleted(ch);
+
+    /* rimuovo il bersaglio gia' istanziato (caccia/salvataggio) e l'oggetto di
+     * una ricerca ovunque sia. */
+    struct char_data* mob = ch->specials.quest_ref;
+    unlink_quest_refs(ch);
+    if(char_is_live(mob)) {
+        extract_char(mob);
+    }
+    QuestRemovePlacedObject(ch, modifier);
+
+    act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, ch, 0, 0, TO_ROOM);
+    g_quest_leave_warned.erase(GET_NAME(ch));
+    return true;
+}
+
 MOBSPECIAL_FUNC(AssignQuest) {
 	char buf[MAX_STRING_LENGTH];
 	struct char_data* questor;
@@ -6112,6 +6156,17 @@ MOBSPECIAL_FUNC(AssignQuest) {
 	if(!questor) {
 		return(FALSE);
 	}
+
+    /* DEBUG immortali: 'say completa' (o ''completa') a un mercenario risolve la
+     * quest attiva con lo stesso esito del completamento naturale. */
+    if(type == EVENT_COMMAND && (cmd == CMD_SAY || cmd == CMD_SAY_APICE)
+       && IS_PC(ch) && IS_IMMORTALE(ch)) {
+        char said[MAX_INPUT_LENGTH];
+        one_argument(arg, said);
+        if(!str_cmp(said, "completa")) {
+            return QuestImmoForceComplete(ch, questor) ? TRUE : FALSE;
+        }
+    }
 
     /* Consegna di una ricerca: il questante fa 'give <oggetto> <questor>'. */
     if(type == EVENT_COMMAND && cmd == CMD_GIVE && IS_PC(ch)) {
