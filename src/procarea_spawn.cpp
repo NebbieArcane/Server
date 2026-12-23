@@ -4916,14 +4916,16 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype) {
     }
     const int lvl = GetMaxLevel(ch);
 
+    /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 6-7, max banda 7);
+     * ricerca (qtype 2) arriva fino a fucsia (banda 9). */
+    const int max_band = (qtype == 1) ? 7 : (PROCAREA_TEMPLATE_BANDS - 1);
     int base_band;
     int crystal_idx;
     if(qtype == 0) {
         base_band = effective_band_from_power(ProcAreaPowerIndex(ch));
         crystal_idx = static_cast<int>(ProcCrystalTier::Orange);
     } else {
-        base_band = std::clamp(((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0,
-                               PROCAREA_TEMPLATE_BANDS - 1);
+        base_band = std::clamp(((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0, max_band);
         crystal_idx = std::clamp(base_band / 2, 0, PROCAREA_CRYSTAL_COUNT - 1);
     }
 
@@ -4937,7 +4939,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype) {
             band_shift = 1;
         }
     }
-    const int band = std::clamp(base_band + band_shift, 0, PROCAREA_TEMPLATE_BANDS - 1);
+    const int band = std::clamp(base_band + band_shift, 0, max_band);
 
     bool is_shield = false;
     ProcRewardGearSlot slot = ProcRewardGearSlot::Light;
