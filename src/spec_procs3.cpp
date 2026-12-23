@@ -5270,6 +5270,28 @@ void QuestHintResetGiven(struct char_data* ch) {
     if(k != nullptr) { g_quest_hint_used.erase(k); }
 }
 
+/* PG che hanno gia' COMPLETATO (con successo) la quest in corso. STATUS_QUEST
+ * resta come cooldown, ma la preda NON va piu' re-istanziata rientrando in zona
+ * (altrimenti ricompaiono i messaggi d'ingresso e il mob sarebbe ri-uccidibile
+ * e ri-pagabile). Transiente (per nome reale), azzerato all'ingaggio e a fine
+ * quest, come g_quest_hint_used. */
+static std::unordered_set<std::string> g_quest_completed;
+static bool QuestIsCompleted(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_completed.count(k) > 0;
+}
+static void QuestMarkCompleted(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_completed.insert(k); }
+}
+static void QuestClearCompleted(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_completed.erase(k); }
+}
+
 /* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
  * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
  * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
@@ -5577,6 +5599,7 @@ void EndQuest(struct char_data* ch, bool failed) {
 
     g_quest_leave_warned.erase(GET_NAME(ch));
     QuestHintResetGiven(ch);
+    QuestClearCompleted(ch);
 
     struct char_data* mob = ch->specials.quest_ref;
     unlink_quest_refs(ch);
@@ -5843,6 +5866,7 @@ static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* quest
     QuestTryRecordChest(ch);  /* premio oggetto a tempo record: consegnato anche agli immortali */
     QuestDustCarriedPapers(ch);
     QuestHintMarkGiven(ch);  /* quest conclusa: niente altri indizi nel cooldown */
+    QuestMarkCompleted(ch);  /* cooldown: non re-istanziare */
     g_quest_leave_warned.erase(GET_NAME(ch));
     unlink_quest_refs(ch);
     return true;
@@ -5967,6 +5991,9 @@ void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(QuestDescType(af->modifier) == 2) {
         return;  /* ricerca: l'oggetto e' piazzato all'ingaggio, nessuno spawn qui */
     }
+    if(QuestIsCompleted(ch)) {
+        return;  /* quest gia' conclusa con successo: STATUS_QUEST e' solo cooldown */
+    }
     struct room_data* prp = real_roomp(ch->in_room);
     if(prp == nullptr) {
         return;
@@ -6076,7 +6103,8 @@ MOBSPECIAL_FUNC(AssignQuest) {
              * switch per razza + messaggio fuorviante: il tipo veniva comunque
              * sovrascritto subito dopo). Consegna (3) scartata. */
             quest_type = number(0,2);
-            QuestHintResetGiven(ch);  /* nuovo ingaggio: un indizio disponibile */
+            QuestHintResetGiven(ch);
+            QuestClearCompleted(ch);  /* nuovo ingaggio: un indizio disponibile */
 
             switch(quest_type) {
 
@@ -6454,6 +6482,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
                         QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
                         QuestHintMarkGiven(t);
+                        QuestMarkCompleted(t);  /* immortale: quest conclusa, cooldown senza re-spawn */
                         return FALSE;
                     }
 
@@ -6590,6 +6619,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 CheckAchie(t, ACHIE_QUEST_HUNT_COMPLETE, OTHER_ACHIE);
                 QuestTryRecordChest(t);  /* premio oggetto a tempo record */
                 QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+                QuestMarkCompleted(t);  /* cooldown: non re-istanziare la preda */
                 QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
                 return TRUE;
@@ -6817,6 +6847,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                     QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
                                     QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
                                     QuestHintMarkGiven(t);
+                                    QuestMarkCompleted(t);  /* immortale: quest conclusa, cooldown senza re-spawn */
                                     return FALSE;
                                 }
 
@@ -6872,6 +6903,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                                 CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
                                 QuestTryRecordChest(t);  /* premio oggetto a tempo record */
                                 QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+                                QuestMarkCompleted(t);  /* cooldown: non re-istanziare la preda */
                                 QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
                                 return TRUE;
