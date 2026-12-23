@@ -5299,7 +5299,8 @@ static void QuestClearCompleted(struct char_data* ch) {
  * l'oggetto consegnato (per il gesto di consegna) o nullptr se l'oggetto base
  * non e' nel mondo (Aree non aggiornate): in tal caso la quest resta valida. */
 static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
-                                          const std::string& subject, const std::string& area) {
+                                          const std::string& subject, const std::string& area,
+                                          const std::string& room = "") {
     const int rnum = real_object(QUEST_CONTRACT_VNUM);
     if(rnum < 0) {
         return nullptr;
@@ -5339,7 +5340,12 @@ static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
             kind_short = "un $c0003contratto di ricerca$c0007 per " + subject;
             body += "La Gilda ti affida una missione di recupero.\n\r\n\r";
             body += "  $c0011Da recuperare:$c0007 " + subject + "\n\r";
-            body += "  $c0011Si troverebbe a:$c0007 " + area + "\n\r\n\r";
+            if(!room.empty()) {
+                body += "  $c0011Zona:$c0007 " + area + "\n\r";
+                body += "  $c0011Stanza:$c0007 " + room + "\n\r\n\r";
+            } else {
+                body += "  $c0011Si troverebbe a:$c0007 " + area + "\n\r\n\r";
+            }
             body += "Solo tu puoi raccogliere cio' che cerchi: nessun altro potra'\n\r";
             body += "metterci le mani. Recuperalo e riportamelo consegnandomelo in\n\r";
             body += "mano, e la ricompensa sara' tua.\n\r\n\r";
@@ -6446,7 +6452,13 @@ MOBSPECIAL_FUNC(AssignQuest) {
                     const std::string obj_name = (item->short_description && *item->short_description)
                                                  ? std::string(item->short_description) : std::string("l'oggetto cercato");
 
-                    given_contract = QuestGiveContract(ch, 2, obj_name, zonename_by_room(target_room));
+                    std::string droom_name;
+                    if(struct room_data* drp = real_roomp(droom)) {
+                        if(drp->name) {
+                            droom_name = drp->name;
+                        }
+                    }
+                    given_contract = QuestGiveContract(ch, 2, obj_name, zonename_by_room(target_room), droom_name);
 
                     /* $c0013 dopo il nome oggetto: il suo $c0007 interno resetta
                      * al colore di default, qui ripristino il colore del tell. */
