@@ -5958,12 +5958,10 @@ static void QuestSpawnTarget(struct char_data* ch) {
     }
 
     int dest = QuestRandomRoomInZone(zone_idx);
-    const bool dest_fallback = (dest < 0);
     if(dest < 0) {
         dest = ch->in_room;  /* fallback: stanza del questante */
     }
     char_to_room(quest_tgt, dest);
-    mudlog(LOG_CHECK, "%s quest spawn: zona %d mob %d in room %d%s", GET_NAME(ch), zone_idx, vnum, dest, dest_fallback ? " (fallback stanza PG)" : "");
 
     /* identita' deterministica: stesso vnum/nome/descrizione ad ogni respawn */
     const std::string gen = QuestMobName(QuestSeed(QuestRealSelf(ch), af->modifier));
