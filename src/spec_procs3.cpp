@@ -14,8 +14,6 @@
 #include <sstream>
 #include <string>
 #include <unordered_set>
-#include <unordered_map>
-#include <ctime>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -5294,28 +5292,6 @@ static void QuestClearCompleted(struct char_data* ch) {
     if(k != nullptr) { g_quest_completed.erase(k); }
 }
 
-/* Istante reale dell'ingaggio, per valutare il premio extra "a tempo record" al
- * secondo: i tick da 75s sono grossolani e sfasati rispetto all'inizio della
- * quest. Transiente per nome reale, scritto all'ingaggio. Dopo un reboot
- * l'istante e' ignoto e il premio record non scatta finche' non si prende una
- * nuova quest (conservativo). */
-static constexpr long QUEST_RECORD_SECONDS = 90;  /* < 1.5 minuti */
-static std::unordered_map<std::string, std::time_t> g_quest_start;
-static void QuestMarkStart(struct char_data* ch) {
-    if(ch == nullptr) { return; }
-    const char* k = QuestHintKey(ch);
-    if(k != nullptr) { g_quest_start[k] = std::time(nullptr); }
-}
-/* Secondi reali dall'ingaggio, -1 se ignoto (es. dopo un reboot). */
-static long QuestElapsedSeconds(struct char_data* ch) {
-    if(ch == nullptr) { return -1; }
-    const char* k = QuestHintKey(ch);
-    if(k == nullptr) { return -1; }
-    auto it = g_quest_start.find(k);
-    if(it == g_quest_start.end()) { return -1; }
-    return static_cast<long>(std::time(nullptr) - it->second);
-}
-
 /* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
  * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
  * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
@@ -5742,9 +5718,13 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
  * definito nella zona QuestFisse (Aree). Escluso dal pool oggetti-ricerca
  * (QuestPickObjOffset, off < 97) e non usato come premio altrove. */
 static constexpr int QUEST_CHEST_VNUM = QUEST_ZONE + 97;  /* 9797 */
+/* Tempo massimo per il premio 'a tempo record': tick trascorsi sullo spell
+ * STATUS_QUEST (1 tick = 75s; cadenza globale, quindi ~75s di tolleranza).
+ * 1 => ~1-1.5 min; alza il valore per renderlo piu' generoso. */
+static constexpr int QUEST_RECORD_MAX_TICKS = 1;
 
 /* Premio extra "sacca del mercenario". Condizioni: PG di livello >= 51 che
- * conclude la quest in tempo RECORD (meno di 90s reali dall'ingaggio).
+ * conclude la quest in tempo RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell).
  * E' indipendente da oro/xp/rune: viene consegnato anche agli immortali (serve
  * per i test), al contrario della paga. Tira 1d100:
  *   - senza indizio: 10% una gemma, 40% tre pozioni, 50% nulla;
@@ -5759,9 +5739,10 @@ static void QuestTryRecordChest(struct char_data* t) {
     if(af == nullptr) {
         return;
     }
-    const long elapsed = QuestElapsedSeconds(t);
-    if(elapsed < 0 || elapsed >= QUEST_RECORD_SECONDS) {
-        return;  /* non e' tempo record (o ingaggio ignoto dopo un reboot) */
+    /* record = al piu' QUEST_RECORD_MAX_TICKS tick trascorsi sullo spell quest */
+    const int x = GetMaxLevel(t) / 2;
+    if(af->duration < x - QUEST_RECORD_MAX_TICKS) {
+        return;  /* non e' tempo record */
     }
 
     int gem_vnum = -1;
@@ -6129,7 +6110,6 @@ MOBSPECIAL_FUNC(AssignQuest) {
             quest_type = number(0,2);
             QuestHintResetGiven(ch);
             QuestClearCompleted(ch);  /* nuovo ingaggio: un indizio disponibile */
-            QuestMarkStart(ch);  /* avvia il cronometro per il premio a tempo record */
 
             switch(quest_type) {
 
