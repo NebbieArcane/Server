@@ -5720,8 +5720,8 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
 static constexpr int QUEST_CHEST_VNUM = QUEST_ZONE + 97;  /* 9797 */
 /* Tempo massimo per il premio 'a tempo record': tick trascorsi sullo spell
  * STATUS_QUEST (1 tick = 75s; cadenza globale, quindi ~75s di tolleranza).
- * 1 => ~1-1.5 min; alza il valore per renderlo piu' generoso. */
-static constexpr int QUEST_RECORD_MAX_TICKS = 1;
+ * 2 => ~2-2.5 min; alza o abbassa il valore per regolare la finestra. */
+static constexpr int QUEST_RECORD_MAX_TICKS = 2;
 
 /* Premio extra "sacca del mercenario". Condizioni: PG di livello >= 51 che
  * conclude la quest in tempo RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell).
