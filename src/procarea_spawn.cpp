@@ -4909,7 +4909,7 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
  * scalato sul potere). qtype 1/2 (salvataggio/ricerca): il potere non conta, la
  * banda la da' il livello, colore verde->fucsia. Riusa il tiro statistiche reale
  * del drop; il naming e' generico della Gilda. nullptr se fallisce. */
-struct obj_data* mint_quest_reward(struct char_data* ch, int qtype) {
+struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus) {
     ch = procarea_real_pc(ch);
     if(ch == nullptr) {
         return nullptr;
@@ -4939,7 +4939,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype) {
             band_shift = 1;
         }
     }
-    const int band = std::clamp(base_band + band_shift, 0, max_band);
+    const int band = std::clamp(base_band + band_shift - band_malus, 0, max_band);
 
     bool is_shield = false;
     ProcRewardGearSlot slot = ProcRewardGearSlot::Light;

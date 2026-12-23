@@ -505,6 +505,56 @@ const char* QuestAtlasRoute(int zone_idx) {
     return nullptr;
 }
 
+/* Malus di banda al premio equip per zona bersaglio: zone vicine al Crocevia e di
+ * bassa difficolta' danno un tier piu' basso (distanza + max-livello combinati,
+ * baked offline). Zone non elencate: 0. */
+struct QuestBandMalus { int zone; int malus; };
+static const QuestBandMalus quest_band_malus[] = {
+    {   2, 2 },  /* Le strade di Myst */
+    {  12, 2 },  /* Contea */
+    {  15, 1 },  /* Scacchiera */
+    {  18, 2 },  /* Circo */
+    {  19, 1 },  /* Jungle Chult */
+    {  20, 1 },  /* Jungle Pyramid Top */
+    {  24, 1 },  /* Emerald */
+    {  32, 2 },  /* Moria 1-2 */
+    {  37, 1 },  /* Rocca Quainor */
+    {  39, 2 },  /* Foresta Gwyldan */
+    {  49, 2 },  /* Colline Brea */
+    {  51, 1 },  /* Lorien */
+    {  53, 1 },  /* Oscura Boscaglia */
+    {  57, 1 },  /* Avamposto Dannati */
+    {  58, 1 },  /* Arctica */
+    {  60, 1 },  /* Fogne */
+    {  62, 1 },  /* Labirinto fogne */
+    {  63, 1 },  /* Tunnels */
+    {  70, 1 },  /* Bosco Cet 1 */
+    {  79, 1 },  /* Hill Giant Smial */
+    {  82, 1 },  /* Foresta Ragni */
+    {  84, 1 },  /* Citta Brea */
+    {  87, 2 },  /* Castle Python */
+    {  91, 1 },  /* Labors Hercules */
+    {  92, 1 },  /* Spooky Forest */
+    { 104, 1 },  /* Eastern Mountains */
+    { 105, 1 },  /* Tzigano */
+    { 112, 1 },  /* Licantropia */
+    { 113, 1 },  /* White Plume Mtn */
+    { 118, 1 },  /* Mordilnia */
+    { 122, 2 },  /* Scala di Seta */
+    { 135, 1 },  /* Arachnos */
+    { 157, 1 },  /* Droll Gleinas */
+};
+
+int QuestZoneBandMalus(int zone_idx) {
+    const int NR = static_cast<int>(sizeof(quest_band_malus) / sizeof(quest_band_malus[0]));
+    for(int i = 0; i < NR; i++) {
+        if(quest_band_malus[i].zone == zone_idx) {
+            return quest_band_malus[i].malus;
+        }
+    }
+    return 0;
+}
+
 extern void store_mail(char* to, char* from, char* message_pointer);
 
 void mail_to_god(struct char_data* ch, const char* god, const char* message)
