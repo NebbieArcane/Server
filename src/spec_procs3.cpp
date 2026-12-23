@@ -5460,44 +5460,64 @@ static void QuestDustCarriedPapers(struct char_data* ch) {
 
 /* Bilanciamento della preda sulle potenzialita' del cacciatore. */
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
-    if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
-                CLASS_BARBARIAN | CLASS_MONK)) {
-        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = GetMaxLevel(ch);
-        quest_tgt->specials.damsizedice = GetMaxLevel(ch)/17;
-        quest_tgt->specials.damnodice = GetMaxLevel(ch)/5;
+    const int lvl = GetMaxLevel(ch);
+    const bool caster = OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
+                                  CLASS_PSI | CLASS_SORCERER);
 
-        if(!IS_SET(quest_tgt->specials.act, ACT_MAGIC_USER) && !IS_SET(quest_tgt->specials.act, ACT_DRUID) && !IS_SET(quest_tgt->specials.act, ACT_CLERIC) && !IS_SET(quest_tgt->specials.act, ACT_PSI)) {
-            quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
-        }
-    }
+    /* --- profilo "sudata ma vinta" (manopole, ritoccabili in gioco) --- */
+    const float HIT     = 0.55f;                  /* tasso con cui il mob colpisce il PG */
+    const int   ROUNDS  = caster ? 7 : 10;        /* durata target del combattimento */
+    const float SURVIVE = caster ? 0.45f : 0.35f; /* HP residui del PG a vittoria */
+    const float HPFACT  = caster ? 0.60f : 1.0f;  /* correzione HP mob per profilo */
+    const float PG_HIT  = 0.80f;                   /* tasso-colpire stimato del PG sul mob */
 
-    if(OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
-                CLASS_PSI | CLASS_SORCERER)) {
-        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = floor(GetMaxLevel(ch)/2);
-        quest_tgt->specials.damsizedice = floor(quest_tgt->specials.damsizedice/2);
-        quest_tgt->specials.damnodice = floor(GetMaxLevel(ch))/2;
-    }
+    GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = lvl;
 
-    if(HasClass(ch, CLASS_MONK)) {
-        quest_tgt->points.max_hit = GET_MAX_HIT(ch)*2;
-    } else if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
-                       CLASS_BARBARIAN | CLASS_THIEF)) {
-        quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
+    /* 1) HITROLL dall'AC del PG. Il to-hit richiede d20 >= (20 - hitroll_mob) - AC/10,
+     *    quindi per P(hit)=HIT: hitroll_mob = (20*HIT - 1) - AC/10. */
+    const int ac10 = GET_AC(ch) / 10;  /* basso = buona difesa */
+    quest_tgt->points.hitroll =
+        std::clamp(static_cast<int>(20.0f * HIT) - 1 - ac10, 0, 30);
+
+    /* 2) DANNO per colpo dall'HP del PG: portarlo a SURVIVE in ROUNDS a tasso HIT.
+     *    Il grosso dai dadi, una quota dal damroll. */
+    const float dmg_hit = static_cast<float>(GET_MAX_HIT(ch)) * (1.0f - SURVIVE) /
+                          (static_cast<float>(ROUNDS) * HIT);
+    const int dsize = std::clamp(lvl / 8, 4, 12);
+    const int dnum  = std::clamp(
+        static_cast<int>(dmg_hit * 0.75f / ((dsize + 1) / 2.0f)), 1, 50);
+    quest_tgt->specials.damnodice   = dnum;
+    quest_tgt->specials.damsizedice = std::clamp(dsize, 1, 127);
+    quest_tgt->points.damroll       = std::clamp(static_cast<int>(dmg_hit * 0.25f), 0, 80);
+
+    /* AC del mob: neutra (facile da colpire: la sfida sta in HP/danno, non nello schivare) */
+    quest_tgt->points.armor = 0;
+
+    /* 3) HP del mob: durata ~ROUNDS contro l'offesa del PG. Per i melee stimo il DPS
+     *    (arma + damroll) * attacchi * PG_HIT; i caster feriscono con le spell (non
+     *    stimabili qui), quindi uso una base sul livello. */
+    int hp_mob;
+    if(caster) {
+        hp_mob = static_cast<int>(lvl * 22 * HPFACT);
     } else {
-        /* era un no-op (GET_MAX_HIT(ch);): default sensato sul pg */
-        quest_tgt->points.max_hit = GET_MAX_HIT(ch);
+        int weap_avg = 0;
+        if(WIELDING(ch)) {
+            const struct obj_data* w = WIELDING(ch);
+            weap_avg = w->obj_flags.value[1] * (w->obj_flags.value[2] + 1) / 2;
+        }
+        const int   pg_dmg_hit = std::max(1, weap_avg + GET_DAMROLL(ch));
+        const int   attacks    = std::clamp(1 + lvl / 20, 1, 4);  /* stima attacchi/round */
+        const float pg_dps     = PG_HIT * static_cast<float>(pg_dmg_hit) * static_cast<float>(attacks);
+        hp_mob = static_cast<int>(pg_dps * ROUNDS * HPFACT);
     }
-
+    quest_tgt->points.max_hit = std::max(1, hp_mob);
     GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+
     quest_tgt->points.max_move = NewMobMov(quest_tgt);
     GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
-    quest_tgt->points.hitroll = (GetMaxLevel(ch)/2)+ch->points.hitroll;
-    quest_tgt->points.damroll = (GetMaxLevel(ch)/10)+ch->points.damroll;
 
-    /* Monaco: la preda e' leggermente piu' dura, bilanciata come i boss finali
-     * ARANCIONI delle dimensioni effimere. Applico il loro combat_ratio (il
-     * mob_mult del tier Arancione, default 1.20) con la stessa distribuzione
-     * del boss procarea: HP e damroll * ratio, dadi di danno e hitroll * sqrt(ratio). */
+    /* Monaco: preda piu' dura, come i boss ARANCIONI delle dimensioni effimere
+     * (combat_ratio: HP e damroll * ratio, dadi e hitroll * sqrt(ratio)). */
     if(HasClass(ch, CLASS_MONK)) {
         const float ratio = procarea_rewards_config().crystal[3].mob_mult;  /* 3 = Arancione */
         if(ratio > 1.0f) {
@@ -5506,9 +5526,9 @@ static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_t
                 std::max(1, static_cast<int>(quest_tgt->points.max_hit * ratio));
             GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
             quest_tgt->points.damroll =
-                std::clamp(static_cast<int>(quest_tgt->points.damroll * ratio), -30, 40);
+                std::clamp(static_cast<int>(quest_tgt->points.damroll * ratio), -30, 80);
             quest_tgt->points.hitroll =
-                std::clamp(static_cast<int>(quest_tgt->points.hitroll * root), -50, 50);
+                std::clamp(static_cast<int>(quest_tgt->points.hitroll * root), 0, 50);
             if(quest_tgt->specials.damnodice > 0) {
                 quest_tgt->specials.damnodice =
                     std::clamp(static_cast<int>(quest_tgt->specials.damnodice * root), 1, 50);
