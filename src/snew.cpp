@@ -582,6 +582,16 @@ struct char_data* CloneChar(struct char_data* ch, long nroom) {
 	mob->immune = ch->immune;
 	mob->M_immune = ch->M_immune;
 	mob->susc = ch->susc;
+	/* L'ombra e' NPC: SyncImmunities (eq clone, SetRacialStuff) rilegge solo
+	 * base_resistance e non somma gli edit del PG. Porta in base le resistenze
+	 * comprate dal PG; razza, classe ed eq li riapplica Sync. */
+	if(IS_PC(ch)) {
+		for(std::size_t i = 0; i < mob->base_resistance.size(); ++i) {
+			const int edits = static_cast<int>(ch->edit_resistance[i]) +
+				static_cast<int>(ch->overedit_resistance[i]);
+			SetMobBaseResistance(mob, static_cast<int>(i), static_cast<short>(edits));
+		}
+	}
 	mob->player.time = ch->player.time;
 
 	for(i = 0; i < 3; i++) {
