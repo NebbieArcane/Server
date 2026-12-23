@@ -5832,12 +5832,17 @@ static void QuestTryRecordChest(struct char_data* t) {
     if(equip != nullptr) {
         if(chest) { obj_to_obj(equip, chest); } else { obj_to_char(equip, t); }
     }
+    /* standard: il premio (equip, gemma o pozioni) sta sempre in una sacca, cosi' il
+     * testo e' sempre coerente. Il ramo sciolto scatta solo se la sacca non si
+     * istanzia (deploy mancante dell'obj 9797), e li' il messaggio non la nomina. */
     if(chest) {
         obj_to_char(chest, t);
+        send_to_char("\n\r$c0014Per la tua prestazione da record, la Gilda ti lascia una sacca del mercenario.$c0007\n\r", t);
+        act("$c0014La Gilda dei Mercenari lascia a $n una sacca del mercenario.$c0007", FALSE, t, 0, 0, TO_ROOM);
+    } else {
+        send_to_char("\n\r$c0014Per la tua prestazione da record, la Gilda ti lascia una ricompensa.$c0007\n\r", t);
+        act("$c0014La Gilda dei Mercenari ricompensa $n per la sua prestazione.$c0007", FALSE, t, 0, 0, TO_ROOM);
     }
-
-    send_to_char("\n\r$c0014Per la tua prestazione da record, la Gilda ti lascia una sacca del mercenario.$c0007\n\r", t);
-    act("$c0014La Gilda dei Mercenari lascia a $n una sacca del mercenario.$c0007", FALSE, t, 0, 0, TO_ROOM);
     mudlog(LOG_PLAYERS, "%s earns a mercenary's pouch (record quest).", GET_NAME(t));
     save_char(t, AUTO_RENT, 0);
 }
