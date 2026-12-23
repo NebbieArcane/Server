@@ -5653,9 +5653,28 @@ static long long QuestScalePct(long long base, int pct) {
                                   static_cast<unsigned>(pct) / 100u);
 }
 
+/* true se l'area bersaglio della quest ha una rotta d'atlante TRONCATA
+ * ("...la mappa si interrompe"): mete piu' ardue da raggiungere, per cui la
+ * Gilda raddoppia oro/xp/rune. */
+static bool QuestMapTruncated(struct char_data* t) {
+    struct affected_type* af = QuestAffect(t);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return false;
+    }
+    const char* route = QuestAtlasRoute(QuestDescZone(af->modifier));
+    return route != nullptr && strstr(route, "la mappa si interrompe") != nullptr;
+}
+
 static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], int pct) {
     if(t == nullptr) {
         return;
+    }
+    int base[3] = { premio_base[0], premio_base[1], premio_base[2] };
+    if(QuestMapTruncated(t)) {
+        base[0] *= 2;
+        base[1] *= 2;
+        base[2] *= 2;
+        send_to_char("\n\r$c0014La meta era ardua da raggiungere: la Gilda raddoppia la ricompensa.$c0007\n\r", t);
     }
     /* malus indizio: se il PG ha chiesto l'indizio per questa quest, il premio
      * finale e' ulteriormente dimezzato (oltre al frazionamento per tipo). Il
@@ -5665,9 +5684,9 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
         pct /= 2;
         send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
     }
-    const long long gold = QuestScalePct(premio_base[0], pct);
-    const long long xp   = QuestScalePct(premio_base[1], pct);
-    const long long frag = QuestScalePct(static_cast<long long>(premio_base[2]) *
+    const long long gold = QuestScalePct(base[0], pct);
+    const long long xp   = QuestScalePct(base[1], pct);
+    const long long frag = QuestScalePct(static_cast<long long>(base[2]) *
                                          PROCAREA_RUNE_FRAGMENTS_PER_RUNE, pct);
     const int cls = std::max(1, HowManyClasses(t));
     bool paid = false;
@@ -6554,6 +6573,13 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                     ch->specials.eq_val_idx = 0;
 
+                    /* mappa troncata: meta ardua da raggiungere, premio doppio */
+                    if(QuestMapTruncated(t)) {
+                        premio[0] *= 2;
+                        premio[1] *= 2;
+                        premio[2] *= 2;
+                        send_to_char("\n\r$c0014La meta era ardua da raggiungere: la Gilda raddoppia la ricompensa.$c0007\n\r", t);
+                    }
                     /* malus indizio: dimezza il premio finale della caccia */
                     if(QuestHintAlreadyGiven(t)) {
                         premio[0] /= 2;

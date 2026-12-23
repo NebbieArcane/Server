@@ -140,7 +140,7 @@ const char* zonename_by_room(int room) {
         "il Labirinto nelle Fogne",         /*  62 Labirinto nelle fogne */
         "i Tunnels",                        /*  63 I tunnels */
         "la Scogliera",                     /*  64 la scogliera */
-        "il Regno dei Norreno",             /*  65 Nastrond */
+        "il Regno dei Norreni",             /*  65 Nastrond */
         "Utgard",                           /*  66 Utgard */
         "dove tutto ha Inizio",             /*  67 Accademia */
         "la Tenuta dei Redferne",           /*  68 Redferne's Residence */
