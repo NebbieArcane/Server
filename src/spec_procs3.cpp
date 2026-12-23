@@ -46,6 +46,7 @@
 #include "magic2.hpp"
 #include "procarea_rune_fragments.hpp"
 #include "procarea_balance.hpp"
+#include "procarea.hpp"
 #include "mail.hpp"
 #include "mindskills1.hpp"
 #include "mobact.hpp"
@@ -5742,16 +5743,17 @@ static constexpr int QUEST_CHEST_VNUM = QUEST_ZONE + 97;  /* 9797 */
  * 2 => ~2-2.5 min; alza o abbassa il valore per regolare la finestra. */
 static constexpr int QUEST_RECORD_MAX_TICKS = 2;
 
-/* Premio extra "sacca del mercenario". Condizioni: PG di livello >= 51 che
- * conclude la quest in tempo RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell).
- * E' indipendente da oro/xp/rune: viene consegnato anche agli immortali (serve
- * per i test), al contrario della paga. Tira 1d100:
- *   - senza indizio: 10% una gemma, 40% tre pozioni, 50% nulla;
- *   - con indizio chiesto: 50% nulla, 50% una pozione (mai gemma).
- * Gemma e pozioni sono gli stessi oggetti degli achievement. Finiscono nella
- * sacca; se la sacca non si istanzia, l'oggetto singolo va al PG. */
+/* Premio extra "sacca del mercenario", per chi conclude la quest in tempo
+ * RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell). Indipendente da oro/
+ * xp/rune: va anche agli immortali (per i test). Contenuto cumulativo:
+ *   - POZIONI (tutti i livelli): senza indizio 40% tre pozioni; con indizio 50%
+ *     una pozione (altrimenti nulla);
+ *   - GEMMA (solo >= 51, senza indizio): 10% (achievement, no granato/diamante);
+ *   - EQUIP (solo pkiller): tiro a parte 50% (25% con indizio), un oggetto come
+ *     una dimensione effimera solo (procarea_mint_quest_reward).
+ * La sacca si istanzia se esce qualcosa; altrimenti i singoli vanno al PG. */
 static void QuestTryRecordChest(struct char_data* t) {
-    if(t == nullptr || GetMaxLevel(t) < 51) {
+    if(t == nullptr) {
         return;
     }
     struct affected_type* af = QuestAffect(t);
@@ -5764,15 +5766,20 @@ static void QuestTryRecordChest(struct char_data* t) {
         return;  /* non e' tempo record */
     }
 
+    const int lvl   = GetMaxLevel(t);
+    const int qtype = QuestDescValid(af->modifier) ? QuestDescType(af->modifier) : 0;
+    const bool hint = QuestHintAlreadyGiven(t);
+
+    /* pozioni (tutti i livelli) e gemma (solo >= 51), stessa tabella d100 */
     int gem_vnum = -1;
     int n_pot = 0;
     const int roll = number(1, 100);
-    if(QuestHintAlreadyGiven(t)) {
+    if(hint) {
         if(roll <= 50) {
             n_pot = 1;  /* indizio: 50% nulla, 50% una sola pozione */
         }
-    } else if(roll <= 10) {
-        /* gemme achievement, escluse granato (19533) e diamante (19537) */
+    } else if(roll <= 10 && lvl >= 51) {
+        /* gemma solo >= 51; gemme achievement escluse granato (19533) e diamante (19537) */
         static const int gems[] = {
             19509, 19510, 19511, 19512, 19513, 19514, 19515, 19516, 19517, 19518,
             19519, 19520, 19521, 19522, 19523, 19524, 19525, 19526, 19527, 19528,
@@ -5783,7 +5790,16 @@ static void QuestTryRecordChest(struct char_data* t) {
         n_pot = 3;  /* 40% tre pozioni */
     }
 
-    if(gem_vnum < 0 && n_pot == 0) {
+    /* equip: tiro a parte, solo pkiller; 50% (25% se chiesto l'indizio). Oggetto
+     * come una dimensione effimera solo (vedi procarea_mint_quest_reward). */
+    struct obj_data* equip = nullptr;
+    if(IS_PKILLER(t)) {
+        if(number(1, 100) <= (hint ? 25 : 50)) {
+            equip = procarea_mint_quest_reward(t, qtype);
+        }
+    }
+
+    if(gem_vnum < 0 && n_pot == 0 && equip == nullptr) {
         return;  /* nulla */
     }
 
@@ -5811,6 +5827,9 @@ static void QuestTryRecordChest(struct char_data* t) {
                 if(chest) { obj_to_obj(pot, chest); } else { obj_to_char(pot, t); }
             }
         }
+    }
+    if(equip != nullptr) {
+        if(chest) { obj_to_obj(equip, chest); } else { obj_to_char(equip, t); }
     }
     if(chest) {
         obj_to_char(chest, t);

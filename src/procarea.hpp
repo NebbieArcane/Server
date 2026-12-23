@@ -163,6 +163,10 @@ enum class ProcRewardGearSlot : int {
 /** Vnum prototipo premio gear per slot, banda (0-9) e sotto-variante (lato doppio o tipo danno). */
 long procarea_reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant = 0);
 
+/** Premio equip "come una dimensione effimera solo" per le quest fisse (vedi
+ *  procarea_internal::mint_quest_reward). nullptr se non riesce. */
+struct obj_data* procarea_mint_quest_reward(struct char_data* ch, int qtype);
+
 /** Roll bonus/proc su copia runtime di un'arma premio (band effettiva >= 7: slay e cause). */
 void procarea_roll_reward_weapon(struct obj_data* obj, int template_band,
 								 bool instance_has_ranger = false);
