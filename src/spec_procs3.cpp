@@ -5357,7 +5357,7 @@ static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
 
     obj_replace_dup_cstr(contract->name, "contratto " + kind_kw + " pergamena " + subject);
     obj_replace_dup_cstr(contract->short_description, kind_short);
-    obj_replace_dup_cstr(contract->description, "Un contratto della Gilda dei Mercenari giace qui.");
+    obj_replace_dup_cstr(contract->description, "Un contratto della Gilda dei Mercenari giace qui. $c0015[$c0009quest$c0015]$c0007");
     obj_replace_dup_cstr(contract->action_description, body);
 
     obj_to_char(contract, ch);
@@ -6011,6 +6011,20 @@ static void QuestSpawnTarget(struct char_data* ch) {
         QuestScaleRescueTarget(ch, quest_tgt);
         /* niente pin/volo e niente print: il player entra/esce liberamente */
         spell_quest(GetMaxLevel(ch)/4, quest_tgt, quest_tgt, 0);
+        /* true sight permanente (livello >= 52): il disperso vede sempre il
+         * player, anche invisibile, cosi' il follow e la consegna non restano
+         * bloccati su un CAN_SEE fallito. Serve l'affect, non il solo flag:
+         * su player invisibile CAN_SEE usa il modifier dell'affect
+         * SPELL_TRUE_SIGHT per bucare l'invisibilita'. */
+        {
+            struct affected_type taf;
+            taf.type      = SPELL_TRUE_SIGHT;
+            taf.duration  = -1;                             /* permanente */
+            taf.modifier  = MAX(52, GetMaxLevel(ch)) + 10;  /* buca qualunque invis */
+            taf.location  = APPLY_NONE;
+            taf.bitvector = AFF_TRUE_SIGHT;
+            affect_to_char(quest_tgt, &taf);
+        }
     } else {
         QuestScaleHuntTarget(ch, quest_tgt);
         /* preda pinnata nella zona: non deve uscire dall'area */
