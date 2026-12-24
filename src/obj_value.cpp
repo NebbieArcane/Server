@@ -1511,7 +1511,7 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 	}
 
 	report.changes = DescribeStructuralDiff(obj, baseline);
-	report.listino_flags = edit_listino_obj_step_flags(obj);
+	report.listino_flags = edit_listino_obj_step_flags(obj, baseline);
 	report.has_edit = IsMarkedEdited(obj) || DiffHasValue(report.diff) ||
 					  !report.changes.empty();
 	return report;

@@ -25,14 +25,13 @@
  * Delta combat: canali effective vs proto (ComputeObjCombatChannelDeltas, come
  * stat/listino). Residui anche dopo merge portale HR→HITNDAM (solo +DAM).
  * Es. proto HITROLL+2, pezzo HITNDAM+2 → trasferibile DAMROLL+2.
- * Tetti pezzo destinazione (edit e broker separati, sommati una sola volta ciascuno):
- * - HR effective (HITROLL+HITNDAM+HITNSP): edit <= +2, broker <= +2
- * - DAM effective (DAMROLL+HITNDAM):       edit <= +2, broker <= +2
- * - SP effective (SPELLPOWER+HITNSP):      edit <= +2, broker <= +2
- * - STR/DEX/INT/WIS/CHR:                   edit <= +3, broker <= +3
+ * Tetti pezzo destinazione (edit_caps: edit e broker separati, stesso limite):
+ * - HR effective (HITROLL+HITNDAM+HITNSP):          edit <= +2, broker <= +2
+ * - DAM+SP (DAMROLL+SPELLPOWER+HITNDAM+HITNSP):     edit <= +2, broker <= +2
+ * - STR/DEX/INT/WIS/CHR (ognuna per se'):           edit <= +3, broker <= +3
  * - ARMOR: edit <= -40, broker <= -40 (delta sempre negativo; totale fino a -80)
- * Toon-wide: DAM+SP edit <= 30 (HITNDAM→dam, HITNSP→sp); ok se projected <= before
- * anche oltre 30. Armi/slayer/eat → staff.
+ * Toon-wide (edit + broker): DAM+SP <= 30, HR <= 42; ok se projected <= before
+ * anche oltre il tetto. Armi/slayer/eat → staff.
  *
  * Config trasferimenti: src/edit_broker_whitelist.inc (Enable/Disable per
  * location e per bit). BrokerBitClass = insieme di accorpamento (famiglie
@@ -96,6 +95,7 @@
 #include "magic.hpp"
 #include "multiclass.hpp"
 #include "obj_value.hpp"
+#include "edit_caps.hpp"
 #include "edit_listino.hpp"
 #include "object_instance.hpp"
 #include "procarea.hpp"
@@ -2457,10 +2457,6 @@ struct AffectPick {
 		   is_staff_only_broker_location(loc);
 }
 
-constexpr int kBrokerPieceCombatCap = 2;
-constexpr int kBrokerPieceStatCap = 3;
-constexpr int kBrokerPieceArmorCap = 40;
-
 [[nodiscard]] unsigned or_affect_bits_on_obj(const struct obj_data* obj, int loc);
 
 [[nodiscard]] unsigned long broker_allowed_bits_for(int loc) noexcept {
@@ -2795,56 +2791,6 @@ struct CombatEffective {
 										static_cast<int>(sp));
 }
 
-[[nodiscard]] int broker_delta_clamped(unsigned long long iid, int loc, int total_delta) {
-	const long raw = object_instance_sum_broker_delta(iid, loc);
-	if(loc == APPLY_AC) {
-		/* total_delta e broker sono negativi se miglioramento. */
-		if(total_delta >= 0) {
-			return 0;
-		}
-		return static_cast<int>(std::max(static_cast<long>(total_delta),
-										 std::min(0L, raw)));
-	}
-	if(total_delta <= 0) {
-		return 0;
-	}
-	return static_cast<int>(std::max(0L, std::min(static_cast<long>(total_delta), raw)));
-}
-
-struct PieceCombatBreakdown {
-	int hr_total{};
-	int dam_total{};
-	int sp_total{};
-	int hr_broker{};
-	int dam_broker{};
-	int sp_broker{};
-};
-
-[[nodiscard]] PieceCombatBreakdown piece_combat_breakdown(const struct obj_data* obj,
-														  const struct obj_data* proto) {
-	PieceCombatBreakdown b {};
-	if(!obj || !proto) {
-		return b;
-	}
-	const unsigned long long iid = obj->db_instance_id;
-	const CombatEffective d = combat_effective_delta(obj, proto);
-	b.hr_total = static_cast<int>(d.hr);
-	b.dam_total = static_cast<int>(d.dam);
-	b.sp_total = static_cast<int>(d.sp);
-	/* Quota broker per canale: somma history location, clamp al delta effective. */
-	const int br_hr = broker_delta_clamped(iid, APPLY_HITROLL, b.hr_total);
-	const int br_dam = broker_delta_clamped(iid, APPLY_DAMROLL, b.dam_total);
-	const int br_sp = broker_delta_clamped(iid, APPLY_SPELLPOWER, b.sp_total);
-	const int br_hd = broker_delta_clamped(iid, APPLY_HITNDAM,
-										   std::min(b.hr_total, b.dam_total));
-	const int br_hs = broker_delta_clamped(iid, APPLY_HITNSP,
-										   std::min(b.hr_total, b.sp_total));
-	b.hr_broker = std::min(b.hr_total, br_hr + br_hd + br_hs);
-	b.dam_broker = std::min(b.dam_total, br_dam + br_hd);
-	b.sp_broker = std::min(b.sp_total, br_sp + br_hs);
-	return b;
-}
-
 [[nodiscard]] unsigned or_affect_bits_on_obj(const struct obj_data* obj, int loc) {
 	unsigned bits = 0;
 	if(!obj) {
@@ -2885,6 +2831,126 @@ struct PieceCombatBreakdown {
 		}
 	}
 	return -1;
+}
+
+/**
+ * Canali combat presenti su B come slot non nulli (modifier != 0).
+ * Serve alle regole di compatibilita' del trasferimento Soraya.
+ */
+struct BrokerCombatPresence {
+	bool hr{false};
+	bool dam{false};
+	bool sp{false};
+	bool hnd{false};
+	bool hns{false};
+
+	[[nodiscard]] bool any() const noexcept {
+		return hr || dam || sp || hnd || hns;
+	}
+};
+
+[[nodiscard]] BrokerCombatPresence broker_combat_presence(const struct obj_data* obj) {
+	BrokerCombatPresence p {};
+	if(!obj) {
+		return p;
+	}
+	p.hr = has_affect_location(obj, APPLY_HITROLL);
+	p.dam = has_affect_location(obj, APPLY_DAMROLL);
+	p.sp = has_affect_location(obj, APPLY_SPELLPOWER);
+	p.hnd = has_affect_location(obj, APPLY_HITNDAM);
+	p.hns = has_affect_location(obj, APPLY_HITNSP);
+	return p;
+}
+
+/**
+ * Compatibilita' dei canali combat sul pezzo di destinazione.
+ * - B senza combat: tutti e 5 ammessi.
+ * - HIT-N-DAM solo su B vuoto o con solo HIT-N-DAM (idem HIT-N-SP).
+ * - DAMROLL non su SPELLPOWER / HIT-N-*; SPELLPOWER non su DAMROLL / HIT-N-*.
+ * - HITROLL non su HIT-N-* ne' su DAMROLL+SPELLPOWER insieme.
+ * Ritorna nullptr se ammesso, altrimenti il motivo (per il messaggio).
+ */
+[[nodiscard]] const char* broker_combat_incompat_reason(int loc,
+													   const BrokerCombatPresence& p) noexcept {
+	if(!p.any()) {
+		return nullptr;
+	}
+	switch(loc) {
+	case APPLY_HITNDAM:
+		if(p.hnd && !p.hr && !p.dam && !p.sp && !p.hns) {
+			return nullptr;
+		}
+		return "HIT-N-DAM si puo' mettere solo su un pezzo senza effetti combat "
+			   "oppure che ha gia' solo HIT-N-DAM.";
+	case APPLY_HITNSP:
+		if(p.hns && !p.hr && !p.dam && !p.sp && !p.hnd) {
+			return nullptr;
+		}
+		return "HIT-N-SP si puo' mettere solo su un pezzo senza effetti combat "
+			   "oppure che ha gia' solo HIT-N-SP.";
+	case APPLY_DAMROLL:
+		if(!p.hnd && !p.hns && !p.sp) {
+			return nullptr;
+		}
+		return "non mescolo DAMROLL con SPELLPOWER o con HIT-N-DAM / HIT-N-SP "
+			   "gia' presenti sul pezzo.";
+	case APPLY_SPELLPOWER:
+		if(!p.hnd && !p.hns && !p.dam) {
+			return nullptr;
+		}
+		return "non mescolo SPELLPOWER con DAMROLL o con HIT-N-DAM / HIT-N-SP "
+			   "gia' presenti sul pezzo.";
+	case APPLY_HITROLL:
+		if(!p.hnd && !p.hns && !(p.dam && p.sp)) {
+			return nullptr;
+		}
+		return "non aggiungo HITROLL dove c'e' gia' HIT-N-DAM / HIT-N-SP, "
+			   "ne' dove DAMROLL e SPELLPOWER sono insieme.";
+	default:
+		return nullptr;
+	}
+}
+
+/** Slot occupati (modifier != 0) che non sono canali combat. */
+[[nodiscard]] int broker_non_combat_slot_count(const struct obj_data* obj) noexcept {
+	if(!obj) {
+		return 0;
+	}
+	int n = 0;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		const int loc = obj->affected[i].location;
+		if(obj->affected[i].modifier == 0 || loc == APPLY_NONE || loc == APPLY_SKIP ||
+		   is_combat_channel_location(loc)) {
+			continue;
+		}
+		++n;
+	}
+	return n;
+}
+
+/**
+ * Slot combat che rewrite_broker_combat_totals scriverebbe per questi totali
+ * (stessa logica di accorpamento: HIT-N-DAM se hr == dam, HIT-N-SP se
+ * hr == sp e dam == 0, altrimenti slot separati).
+ */
+[[nodiscard]] int broker_combat_slots_needed(int hitroll, int damroll,
+											 int spellpower) noexcept {
+	int hr = std::max(0, hitroll);
+	int dr = std::max(0, damroll);
+	int sp = std::max(0, spellpower);
+	int needed = 0;
+	if(hr > 0 && hr == dr) {
+		++needed;
+		hr = 0;
+		dr = 0;
+	}
+	if(hr > 0 && hr == sp && dr == 0) {
+		++needed;
+		hr = 0;
+		sp = 0;
+	}
+	needed += (hr > 0 ? 1 : 0) + (dr > 0 ? 1 : 0) + (sp > 0 ? 1 : 0);
+	return needed;
 }
 
 /**
@@ -4536,7 +4602,10 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 			return false;
 		}
 	}
-	else if(!has_affect_location(obj_b, pick.location) &&
+	/* Combat: compatibilita' canali e slot dopo la riscrittura, controllati
+	 * piu' sotto, dopo che i tetti hanno eventualmente ridotto pick.delta. */
+	else if(!is_combat_channel_location(pick.location) &&
+			!has_affect_location(obj_b, pick.location) &&
 			find_free_affect_slot(obj_b) < 0) {
 		tell_from_jeweler(ch, mob,
 						  "Il pezzo di destinazione non ha gia' lo stesso effetto ne' uno "
@@ -4550,7 +4619,7 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 
 	/*
 	 * Tetti pezzo: edit e broker separati (una sola somma ciascuno).
-	 * Combat effective come show edits; stats +3/+3; armor -40/-40.
+	 * Canali e limiti da edit_caps: dam e spellpower dividono lo stesso tetto.
 	 */
 	int existing_cap = 0;
 	int transfer_cap = 0;
@@ -4577,7 +4646,8 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 			return false;
 		}
 		had_stack_cap = true;
-		const unsigned long long iid_b = obj_b->db_instance_id;
+		const EditCapLimits limits = edit_cap_limits();
+		const EditCapPieceState caps_b = edit_cap_piece_state(obj_b, proto_b);
 
 		auto apply_positive_broker_cap = [&](int edit_cap, int broker_cap, int total_now,
 											int broker_now, int want, const char* what,
@@ -4609,45 +4679,48 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 		};
 
 		if(pick.location == APPLY_AC) {
-			existing_cap = kBrokerPieceArmorCap;
-			transfer_cap = kBrokerPieceArmorCap;
-			total_cap = kBrokerPieceArmorCap * 2;
-			const int total_delta = obj_delta_vs_proto(obj_b, proto_b, APPLY_AC);
-			const int broker_delta = broker_delta_clamped(iid_b, APPLY_AC, total_delta);
-			const int total_improve = std::max(0, -total_delta);
-			const int broker_improve = std::max(0, -broker_delta);
-			const int edit_improve = std::max(0, total_improve - broker_improve);
+			const int armor_cap = limits.piece_armor;
+			existing_cap = armor_cap;
+			transfer_cap = armor_cap;
+			total_cap = armor_cap * 2;
+			const int broker_improve = static_cast<int>(caps_b.transfer.armor);
+			const int edit_improve =
+				static_cast<int>(std::max(0L, caps_b.delta.armor));
 			b_prior_edit_delta = -edit_improve;
-			if(edit_improve > kBrokerPieceArmorCap) {
+			if(edit_improve > armor_cap) {
 				extract_obj(proto_b);
 				return refuse_cap(
 					"Quel pezzo e' gia' troppo carico di $c0011armor$c0007 rispetto "
-					"alla sua essenza (oltre -40 da edit). Non posso vincolarne ancora.");
+					"alla sua essenza (oltre -" + std::to_string(armor_cap) +
+					" da edit). Non posso vincolarne ancora.");
 			}
 			const int want = pick.delta < 0 ? -pick.delta : 0;
-			const int room = kBrokerPieceArmorCap - broker_improve;
+			const int room = armor_cap - broker_improve;
 			const int take = std::min(want, room);
 			if(take <= 0) {
 				extract_obj(proto_b);
 				return refuse_cap(
 					"Quel pezzo non regge altro $c0011armor$c0007: ha gia' esaurito "
-					"il budget da edit e da trasferimento (-40 / -40).");
+					"il budget da trasferimento (-" + std::to_string(armor_cap) +
+					" da edit / -" + std::to_string(armor_cap) + " da trasferimento).");
 			}
 			pick.delta = -take;
 			pick.label = apply_display_name(pick.location) + " by " +
 						 std::to_string(pick.delta);
 		}
-		else if(pick.location == APPLY_STR || pick.location == APPLY_DEX ||
-				pick.location == APPLY_INT || pick.location == APPLY_WIS ||
-				pick.location == APPLY_CHR) {
-			const int total_now = obj_delta_vs_proto(obj_b, proto_b, pick.location);
-			const int broker_now =
-				broker_delta_clamped(iid_b, pick.location, total_now);
+		else if(edit_cap_is_stat_location(pick.location)) {
+			std::size_t idx = 0;
+			while(idx + 1 < kEditCapStatCount &&
+				  edit_cap_stat_location(idx) != pick.location) {
+				++idx;
+			}
+			const int stat_cap = limits.piece_stat[idx];
+			const int total_now = static_cast<int>(caps_b.total.stat[idx]);
+			const int broker_now = static_cast<int>(caps_b.transfer.stat[idx]);
 			b_prior_edit_delta = std::max(0, total_now - broker_now);
 			const int want = pick.delta > 0 ? pick.delta : 0;
 			int take = 0;
-			if(!apply_positive_broker_cap(kBrokerPieceStatCap, kBrokerPieceStatCap,
-										 total_now, broker_now, want,
+			if(!apply_positive_broker_cap(stat_cap, stat_cap, total_now, broker_now, want,
 										 apply_display_name(pick.location).c_str(),
 										 take)) {
 				extract_obj(proto_b);
@@ -4658,79 +4731,45 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 						 std::to_string(pick.delta);
 		}
 		else {
-			/* Combat: HITROLL / DAMROLL / SPELLPOWER / HITNDAM / HITNSP. */
-			const PieceCombatBreakdown cb = piece_combat_breakdown(obj_b, proto_b);
-			const int want = pick.delta > 0 ? pick.delta : 0;
-			int take = want;
-			existing_cap = kBrokerPieceCombatCap;
-			transfer_cap = kBrokerPieceCombatCap;
-			total_cap = kBrokerPieceCombatCap * 2;
-
-			auto clamp_channel = [&](int total_now, int broker_now, const char* what,
-									 int& take_io) -> bool {
-				int t = 0;
-				if(!apply_positive_broker_cap(kBrokerPieceCombatCap, kBrokerPieceCombatCap,
-											 total_now, broker_now, take_io, what, t)) {
-					return false;
-				}
-				take_io = t;
-				return true;
-			};
-
-			if(pick.location == APPLY_HITROLL) {
-				b_prior_edit_delta = std::max(0, cb.hr_total - cb.hr_broker);
-				if(!clamp_channel(cb.hr_total, cb.hr_broker,
-								  "hitroll (HITROLL+HIT-N-DAM+HIT-N-SP)", take)) {
-					extract_obj(proto_b);
-					return false;
-				}
-			}
-			else if(pick.location == APPLY_DAMROLL) {
-				b_prior_edit_delta = std::max(0, cb.dam_total - cb.dam_broker);
-				if(!clamp_channel(cb.dam_total, cb.dam_broker,
-								  "damroll (DAMROLL+HIT-N-DAM)", take)) {
-					extract_obj(proto_b);
-					return false;
-				}
-			}
-			else if(pick.location == APPLY_SPELLPOWER) {
-				b_prior_edit_delta = std::max(0, cb.sp_total - cb.sp_broker);
-				if(!clamp_channel(cb.sp_total, cb.sp_broker,
-								  "spellpower (SPELLPOWER+HIT-N-SP)", take)) {
-					extract_obj(proto_b);
-					return false;
-				}
-			}
-			else if(pick.location == APPLY_HITNDAM) {
-				b_prior_edit_delta = std::max(0, cb.dam_total - cb.dam_broker);
-				int t_hr = take;
-				int t_dam = take;
-				if(!clamp_channel(cb.hr_total, cb.hr_broker,
-								  "hitroll (via HIT-N-DAM)", t_hr) ||
-				   !clamp_channel(cb.dam_total, cb.dam_broker,
-								  "damroll (via HIT-N-DAM)", t_dam)) {
-					extract_obj(proto_b);
-					return false;
-				}
-				take = std::min(t_hr, t_dam);
-			}
-			else if(pick.location == APPLY_HITNSP) {
-				b_prior_edit_delta = std::max(0, cb.sp_total - cb.sp_broker);
-				int t_hr = take;
-				int t_sp = take;
-				if(!clamp_channel(cb.hr_total, cb.hr_broker,
-								  "hitroll (via HIT-N-SP)", t_hr) ||
-				   !clamp_channel(cb.sp_total, cb.sp_broker,
-								  "spellpower (via HIT-N-SP)", t_sp)) {
-					extract_obj(proto_b);
-					return false;
-				}
-				take = std::min(t_hr, t_sp);
-			}
-			else {
+			/* Combat: HITROLL / DAMROLL / SPELLPOWER / HITNDAM / HITNSP.
+			 * I compound devono stare sia nel tetto hitroll sia in quello dam+sp. */
+			const bool touches_hr = pick.location == APPLY_HITROLL ||
+									pick.location == APPLY_HITNDAM ||
+									pick.location == APPLY_HITNSP;
+			const bool touches_dam_sp = pick.location == APPLY_DAMROLL ||
+										pick.location == APPLY_SPELLPOWER ||
+										pick.location == APPLY_HITNDAM ||
+										pick.location == APPLY_HITNSP;
+			if(!touches_hr && !touches_dam_sp) {
 				extract_obj(proto_b);
 				return refuse_cap(
 					"Questa essenza numerica non si lascia spostare dalle mie mani.");
+			}
+			int take = pick.delta > 0 ? pick.delta : 0;
+
+			auto clamp_channel = [&](int cap, long edit_now, long broker_now,
+									 const char* what) -> bool {
+				const int edit_i = static_cast<int>(std::max(0L, edit_now));
+				const int broker_i = static_cast<int>(broker_now);
+				int t = 0;
+				if(!apply_positive_broker_cap(cap, cap, edit_i + broker_i, broker_i, take,
+											 what, t)) {
+					return false;
+				}
+				b_prior_edit_delta = edit_i;
+				take = t;
+				return true;
+			};
+
+			if((touches_hr &&
+				!clamp_channel(limits.piece_hitroll, caps_b.delta.hr, caps_b.transfer.hr,
+							   "hitroll (HITROLL+HIT-N-DAM+HIT-N-SP)")) ||
+			   (touches_dam_sp &&
+				!clamp_channel(limits.piece_dam_sp, caps_b.delta.dam_sp(),
+							   caps_b.transfer.dam_sp(),
+							   "damroll+spellpower (DAMROLL+SPELLPOWER+HIT-N-DAM+HIT-N-SP)"))) {
+				extract_obj(proto_b);
+				return false;
 			}
 			if(take <= 0) {
 				extract_obj(proto_b);
@@ -4745,69 +4784,142 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 		extract_obj(proto_b);
 	}
 
-	/* Tetto toon-wide DAM+SP <= 30 (net -A +B). Fail-closed se DB non risponde. */
+	/* Tetti toon-wide DAM+SP e hitroll (net -A +B, edit + trasferimento).
+	 * Fail-closed se DB non risponde. */
 	{
 		const int loc = pick.location;
 		const bool touches_dam =
 			loc == APPLY_DAMROLL || loc == APPLY_HITNDAM;
 		const bool touches_sp =
 			loc == APPLY_SPELLPOWER || loc == APPLY_HITNSP;
-		if(touches_dam || touches_sp) {
-			ObjInstDamSpTotals cur {};
+		const bool touches_hr =
+			loc == APPLY_HITROLL || loc == APPLY_HITNDAM || loc == APPLY_HITNSP;
+		if(touches_dam || touches_sp || touches_hr) {
+			ToonCombatTotals cur {};
 			const char* owner = GET_NAME(ch);
-			if(!object_instance_owner_dam_sp_totals(owner, cur)) {
+			if(!edit_cap_owner_combat_totals(owner, cur)) {
 				tell_from_jeweler(ch, mob,
 								  "Le scritture dell'ombra non mi rispondono: non posso "
-								  "pesare il tuo DAM+SP adesso. Riprova tra poco.");
+								  "pesare il tuo DAM+SP e hitroll adesso. Riprova tra poco.");
 				std::ostringstream log;
 				log << "EditAffectBroker transfer denied "
 					<< (GET_NAME(ch) ? GET_NAME(ch) : "?")
-					<< ": DAM+SP totals unavailable";
+					<< ": combat totals unavailable";
 				editor_mudlog(LOG_SYSERR, log.str());
 				return false;
 			}
-			long long add_dam = 0;
-			long long add_sp = 0;
+			const long long moved = pick.delta;
+			/* Quanto togliamo da A: delta effective del canale, non lo slot grezzo. */
+			long long rem_hr = 0;
 			long long rem_dam = 0;
 			long long rem_sp = 0;
-			if(loc == APPLY_DAMROLL || loc == APPLY_HITNDAM) {
-				add_dam = pick.delta;
-			}
-			if(loc == APPLY_SPELLPOWER || loc == APPLY_HITNSP) {
-				add_sp = pick.delta;
-			}
-			/* Quanto togliamo da A: delta effective del canale, non lo slot grezzo. */
 			struct obj_data* proto_a = load_broker_prototype(obj_a);
 			if(proto_a) {
 				const CombatEffective dA = combat_effective_delta(obj_a, proto_a);
-				if(loc == APPLY_DAMROLL || loc == APPLY_HITNDAM) {
-					rem_dam = std::min(static_cast<long long>(pick.delta),
-									   static_cast<long long>(dA.dam));
+				if(touches_hr) {
+					rem_hr = std::min(moved, static_cast<long long>(dA.hr));
 				}
-				if(loc == APPLY_SPELLPOWER || loc == APPLY_HITNSP) {
-					rem_sp = std::min(static_cast<long long>(pick.delta),
-									  static_cast<long long>(dA.sp));
+				if(touches_dam) {
+					rem_dam = std::min(moved, static_cast<long long>(dA.dam));
+				}
+				if(touches_sp) {
+					rem_sp = std::min(moved, static_cast<long long>(dA.sp));
 				}
 				extract_obj(proto_a);
 			}
-			const long long before = cur.dam + cur.sp;
-			const long long projected =
-				before - rem_dam - rem_sp + add_dam + add_sp;
-			/* Gia' oltre 30: ok se non peggiora (redistribuzione / net-zero). */
-			if(projected > kObjInstListinoMaxDamSp && projected > before) {
+			const EditCapLimits limits = edit_cap_limits();
+			/* Gia' oltre il tetto: ok se non peggiora (redistribuzione / net-zero). */
+			auto refuse_toon = [&](const char* what, long long before, long long projected,
+								   int cap, const char* note) {
 				std::ostringstream os;
-				os << "Il tuo spirito non reggerebbe tanta potenza: DAM+SP "
-				   << "passerebbe a $c0011" << static_cast<long>(projected)
-				   << "$c0007 (massimo $c001130$c0007). Hit-n-dam conta come danno, "
-				   << "hit-n-sp come spellpower.";
+				os << "Il tuo spirito non reggerebbe tanta potenza: " << what
+				   << " passerebbe a $c0011" << projected << "$c0007 (massimo $c0011"
+				   << cap << "$c0007). " << note;
 				tell_from_jeweler(ch, mob, os.str());
 				std::ostringstream log;
 				log << "EditAffectBroker transfer denied "
-					<< (GET_NAME(ch) ? GET_NAME(ch) : "?") << ": DAM+SP toon "
-					<< static_cast<long>(before) << "->" << static_cast<long>(projected);
+					<< (GET_NAME(ch) ? GET_NAME(ch) : "?") << ": " << what << " toon "
+					<< before << "->" << projected;
 				editor_mudlog(LOG_PLAYERS, log.str());
 				return false;
+			};
+			if(touches_dam || touches_sp) {
+				const long long before = cur.dam + cur.sp;
+				const long long projected = before - rem_dam - rem_sp +
+											(touches_dam ? moved : 0) +
+											(touches_sp ? moved : 0);
+				if(edit_cap_toon_exceeded(before, projected, limits.pc_dam_sp)) {
+					return refuse_toon("DAM+SP", before, projected, limits.pc_dam_sp,
+									   "Hit-n-dam conta come danno, hit-n-sp come "
+									   "spellpower.");
+				}
 			}
+			if(touches_hr) {
+				const long long before = cur.hr;
+				const long long projected = before - rem_hr + moved;
+				if(edit_cap_toon_exceeded(before, projected, limits.pc_hitroll)) {
+					return refuse_toon("hitroll", before, projected, limits.pc_hitroll,
+									   "Contano anche hit-n-dam e hit-n-sp.");
+				}
+			}
+		}
+	}
+
+	/* Combat su B: compatibilita' canali e slot necessari dopo la riscrittura
+	 * (con pick.delta gia' ridotto dai tetti), prima di chiedere conferma. */
+	if(is_combat_channel_location(pick.location)) {
+		const BrokerCombatPresence pres_b = broker_combat_presence(obj_b);
+		if(const char* why =
+			   broker_combat_incompat_reason(pick.location, pres_b)) {
+			std::ostringstream os;
+			os << "Non posso spostare " << pick.label << " su "
+			   << obj_shortn(obj_b) << ": " << why;
+			tell_from_jeweler(ch, mob, os.str());
+			std::ostringstream log;
+			log << "EditAffectBroker transfer denied " << actor_name
+				<< ": combat channel incompatible on B " << pick.label;
+			editor_mudlog(LOG_PLAYERS, log.str());
+			return false;
+		}
+		const CombatEffective cur_b = combat_effective_sums(obj_b);
+		long hr_after = cur_b.hr;
+		long dam_after = cur_b.dam;
+		long sp_after = cur_b.sp;
+		switch(pick.location) {
+		case APPLY_HITROLL:
+			hr_after += pick.delta;
+			break;
+		case APPLY_DAMROLL:
+			dam_after += pick.delta;
+			break;
+		case APPLY_SPELLPOWER:
+			sp_after += pick.delta;
+			break;
+		case APPLY_HITNDAM:
+			hr_after += pick.delta;
+			dam_after += pick.delta;
+			break;
+		case APPLY_HITNSP:
+			hr_after += pick.delta;
+			sp_after += pick.delta;
+			break;
+		default:
+			break;
+		}
+		const int needed = broker_combat_slots_needed(
+			static_cast<int>(hr_after), static_cast<int>(dam_after),
+			static_cast<int>(sp_after));
+		const int non_combat = broker_non_combat_slot_count(obj_b);
+		if(non_combat + needed > MAX_OBJ_AFFECT) {
+			tell_from_jeweler(ch, mob,
+							  "Il pezzo di destinazione non ha abbastanza slot liberi "
+							  "per ospitare questo effetto combat.");
+			std::ostringstream log;
+			log << "EditAffectBroker transfer denied " << actor_name
+				<< ": combat slots on B non_combat=" << non_combat
+				<< " needed=" << needed << " " << pick.label;
+			editor_mudlog(LOG_PLAYERS, log.str());
+			return false;
 		}
 	}
 

@@ -12,6 +12,7 @@
 #include "autoenums.hpp"
 #include "constants.hpp"
 #include "db.hpp"
+#include "edit_caps.hpp"
 #include "edit_pool.hpp"
 #include "edit_system_config.hpp"
 #include "flags.hpp"
@@ -513,30 +514,32 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 	const int abs_step = std::abs(spec.step) > 0 ? std::abs(spec.step) : 1;
 
 	/*
-	 * Cap pezzo: per AC/spellfail (min_total < 0) il tetto edit e' un extra
-	 * oltre proto (es. AC −40 di delta → proto −5 puo' arrivare a −45).
-	 * Per stats/combat a segno + resta un tetto assoluto max_total, con soft
-	 * combat. Non si puo' peggiorare rispetto al proto.
+	 * Cap pezzo sul solo [delta] vs baseline: il [trasferimento] ha un budget
+	 * suo, quindi alza il massimo raggiungibile invece di consumarlo.
+	 * AC −40 di delta → baseline −5 e −10 da trasferimento puo' arrivare a −55.
+	 * Stats: baseline + 3 + trasferimento (malus di baseline esclusi, si pagano a
+	 * parte). Non si puo' peggiorare rispetto alla baseline.
 	 */
+	const int transfer_quota =
+		static_cast<int>(edit_cap_transfer_quota(obj->db_instance_id, spec.location));
 	if(spec.min_total < 0) {
-		/* Armor/spellfail: pavimento = proto + min_total (extra max |min|). */
-		const int abs_floor = proto_val + spec.min_total;
+		/* Armor/spellfail: pavimento = baseline + min_total − trasferimento. */
+		const int abs_floor = proto_val + spec.min_total - transfer_quota;
 		if(target_modifier < abs_floor || target_modifier > proto_val) {
 			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
 				  + std::to_string(abs_floor) + "…" + std::to_string(proto_val)
 				  + " = proto " + std::to_string(proto_val) + " + extra "
-				  + std::to_string(spec.min_total) + "; richiesto "
+				  + std::to_string(spec.min_total) + " + trasferimento "
+				  + std::to_string(-transfer_quota) + "; richiesto "
 				  + std::to_string(target_modifier) + ")";
 			return false;
 		}
 	}
 	else {
 		/*
-		 * Stats / combat a segno +: non peggiorare sotto proto; tetto assoluto
-		 * listino max_total (es. stats +3). Combat: soft-max 2× per margine
-		 * broker, e comunque proto+max_total per premi con baseline create alta
-		 * (es. hit-n-dam create +4 puo' salire a +6 = +2 edit). I tetti edit
-		 * effettivi restano in enforce_piece_combat_wiz_caps (delta vs baseline).
+		 * Stats / combat a segno +: non peggiorare sotto baseline. Combat: tetto
+		 * largo, i limiti effettivi (canali combinati) restano in
+		 * enforce_piece_combat_wiz_caps. Altri scalari: tetto assoluto max_total.
 		 */
 		const bool combat = spec.location == APPLY_HITROLL ||
 							spec.location == APPLY_DAMROLL ||
@@ -546,15 +549,21 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 		int abs_hi = spec.max_total;
 		if(combat) {
 			const int soft_broker = spec.max_total * 2;
-			const int edit_headroom = proto_val + spec.max_total;
+			const int edit_headroom = proto_val + spec.max_total + transfer_quota;
 			abs_hi = std::max(soft_broker, edit_headroom);
+		}
+		else if(edit_cap_is_stat_location(spec.location)) {
+			abs_hi = std::max(0, proto_val) + spec.max_total + transfer_quota;
 		}
 		const int abs_lo = std::min(proto_val, spec.min_total);
 		if(target_modifier > abs_hi || target_modifier < abs_lo) {
 			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
 				  + std::to_string(abs_lo) + "…" + std::to_string(abs_hi)
 				  + " assoluti" +
-				  (combat ? (", cap edit " + std::to_string(spec.max_total)) : "") +
+				  (abs_hi != spec.max_total
+					   ? (", cap edit " + std::to_string(spec.max_total) +
+						  ", trasferimento " + std::to_string(transfer_quota))
+					   : std::string()) +
 				  ", proto " + std::to_string(proto_val) + "; richiesto " +
 				  std::to_string(target_modifier) + ")";
 			return false;
@@ -862,10 +871,7 @@ static void wipe_affect_slot(struct obj_data* obj, int slot) noexcept {
 
 /** AC, spellfail e saving: piu' basso = meglio (come in handler). */
 [[nodiscard]] static bool listino_lower_is_better(int location) noexcept {
-	return location == APPLY_AC || location == APPLY_SPELLFAIL ||
-		   location == APPLY_SAVE_ALL || location == APPLY_SAVING_PARA ||
-		   location == APPLY_SAVING_ROD || location == APPLY_SAVING_PETRI ||
-		   location == APPLY_SAVING_BREATH || location == APPLY_SAVING_SPELL;
+	return edit_cap_lower_is_better(location);
 }
 
 bool object_edit_is_saving_apply(int location) noexcept {
@@ -1453,8 +1459,12 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["label"] = spec.label;
 		j["location"] = spec.location;
 		j["step"] = spec.step;
-		j["min"] = spec.min_total;
-		j["max"] = spec.max_total;
+		/* Il trasferimento non consuma il budget edit: sposta il fondo scala. */
+		const int transfer_quota = static_cast<int>(
+			edit_cap_transfer_quota(obj->db_instance_id, spec.location));
+		j["min"] = spec.min_total < 0 ? spec.min_total - transfer_quota : spec.min_total;
+		j["max"] = spec.max_total > 0 ? spec.max_total + transfer_quota : spec.max_total;
+		j["transfer_quota"] = transfer_quota;
 		j["proto"] = proto_total;
 		j["proto_effective"] = listino_proto_base_for_delta(obj, spec.location);
 		j["relative"] = relative;
@@ -1829,6 +1839,11 @@ bool object_edit_location_affects_spellpower(int location) noexcept {
 	return location == APPLY_SPELLPOWER || location == APPLY_HITNSP;
 }
 
+bool object_edit_location_affects_hitroll(int location) noexcept {
+	return location == APPLY_HITROLL || location == APPLY_HITNDAM ||
+		   location == APPLY_HITNSP;
+}
+
 bool object_edit_location_affects_spellfail(int location) noexcept {
 	return location == APPLY_SPELLFAIL;
 }
@@ -1972,88 +1987,20 @@ bool object_edit_counts_toward_combat_budget(const struct obj_data* obj,
 	return !ed.empty() && strcasecmp(ed.c_str(), toon_name) == 0;
 }
 
-[[nodiscard]] static int broker_delta_clamped_for_piece(unsigned long long iid, int loc,
-													   int total_delta) noexcept {
-	if(iid == 0 || total_delta <= 0) {
-		return 0;
-	}
-	const long raw = object_instance_sum_broker_delta(iid, loc);
-	return static_cast<int>(
-		std::max(0L, std::min(static_cast<long>(total_delta), raw)));
-}
-
-/**
- * Quota [delta] wiz vs [trasferimento] broker sui canali combat (come
- * EditAffectBroker / AppendAffectDeltaLines). I trasferimenti non consumano
- * i tetti pezzo del portale.
- */
-struct PieceCombatWizBreakdown {
-	int hr_total = 0;
-	int dam_total = 0;
-	int sp_total = 0;
-	int hr_broker = 0;
-	int dam_broker = 0;
-	int sp_broker = 0;
-
-	[[nodiscard]] int hr_wiz() const noexcept {
-		return std::max(0, hr_total - hr_broker);
-	}
-	[[nodiscard]] int dam_wiz() const noexcept {
-		return std::max(0, dam_total - dam_broker);
-	}
-	[[nodiscard]] int sp_wiz() const noexcept {
-		return std::max(0, sp_total - sp_broker);
-	}
-};
-
-[[nodiscard]] static PieceCombatWizBreakdown piece_combat_wiz_breakdown(
-	const struct obj_data* obj, const struct obj_data* frozen_baseline = nullptr) {
-	PieceCombatWizBreakdown b {};
-	if(!obj) {
-		return b;
-	}
-	struct obj_data* owned_baseline = nullptr;
-	const struct obj_data* baseline = frozen_baseline;
-	if(!baseline) {
-		owned_baseline = object_edit_load_baseline(obj);
-		baseline = owned_baseline;
-	}
-	if(!baseline) {
-		return b;
-	}
-	b.hr_total =
-		std::max(0, combat_hitroll_total(obj) - combat_hitroll_total(baseline));
-	b.dam_total =
-		std::max(0, combat_damroll_total(obj) - combat_damroll_total(baseline));
-	b.sp_total =
-		std::max(0, combat_spellpower_total(obj) - combat_spellpower_total(baseline));
-	if(owned_baseline) {
-		extract_obj(owned_baseline);
-	}
-
-	const unsigned long long iid = obj->db_instance_id;
-	const int br_hr = broker_delta_clamped_for_piece(iid, APPLY_HITROLL, b.hr_total);
-	const int br_dam = broker_delta_clamped_for_piece(iid, APPLY_DAMROLL, b.dam_total);
-	const int br_sp = broker_delta_clamped_for_piece(iid, APPLY_SPELLPOWER, b.sp_total);
-	const int br_hd = broker_delta_clamped_for_piece(
-		iid, APPLY_HITNDAM, std::min(b.hr_total, b.dam_total));
-	const int br_hs = broker_delta_clamped_for_piece(
-		iid, APPLY_HITNSP, std::min(b.hr_total, b.sp_total));
-	b.hr_broker = std::min(b.hr_total, br_hr + br_hd + br_hs);
-	b.dam_broker = std::min(b.dam_total, br_dam + br_hd);
-	b.sp_broker = std::min(b.sp_total, br_sp + br_hs);
-	return b;
-}
-
 ObjEditCombatWizCaps object_edit_combat_wiz_caps(const struct obj_data* obj) noexcept {
-	const PieceCombatWizBreakdown b = piece_combat_wiz_breakdown(obj, nullptr);
 	ObjEditCombatWizCaps out {};
-	out.hr_full = b.hr_total;
-	out.dam_full = b.dam_total;
-	out.sp_full = b.sp_total;
-	out.hr_broker = b.hr_broker;
-	out.dam_broker = b.dam_broker;
-	out.sp_broker = b.sp_broker;
+	struct obj_data* baseline = edit_cap_load_baseline(obj);
+	if(!baseline) {
+		return out;
+	}
+	const EditCapPieceState s = edit_cap_piece_state(obj, baseline);
+	extract_obj(baseline);
+	out.hr_full = static_cast<int>(std::max(0L, s.total.hr));
+	out.dam_full = static_cast<int>(std::max(0L, s.total.dam));
+	out.sp_full = static_cast<int>(std::max(0L, s.total.sp));
+	out.hr_broker = static_cast<int>(s.transfer.hr);
+	out.dam_broker = static_cast<int>(s.transfer.dam);
+	out.sp_broker = static_cast<int>(s.transfer.sp);
 	return out;
 }
 
@@ -2064,32 +2011,35 @@ ObjEditCombatWizCaps object_edit_combat_wiz_caps(const struct obj_data* obj) noe
 }
 
 /**
- * Tetti pezzo sul solo [delta] wiz: HR<=2, dam+sp<=2.
+ * Tetti pezzo combat sul solo [delta] (hitroll e dam+sp, edit_caps).
  * I [trasferimento] broker restano fuori (budget separato).
  */
 [[nodiscard]] static bool enforce_piece_combat_wiz_caps(
 	const struct obj_data* after_obj, std::string& err,
-	const struct obj_data* frozen_baseline = nullptr) {
-	if(!after_obj) {
+	const struct obj_data* baseline) {
+	if(!after_obj || !baseline) {
 		return true;
 	}
-	const PieceCombatWizBreakdown b =
-		piece_combat_wiz_breakdown(after_obj, frozen_baseline);
-	if(b.hr_wiz() > kObjEditMaxHitrollPerPiece) {
-		err = "tetto hitroll delta per pezzo superato (" + std::to_string(b.hr_wiz()) +
-			  "/" + std::to_string(kObjEditMaxHitrollPerPiece)
-			  + "; esclusi trasferimenti broker +" + std::to_string(b.hr_broker) + ")";
-		return false;
-	}
-	const int dam_sp_wiz = b.dam_wiz() + b.sp_wiz();
-	if(dam_sp_wiz > kObjEditMaxDamSpPerPiece) {
-		err = "tetto dam+spellpower delta per pezzo superato (" +
-			  std::to_string(dam_sp_wiz) + "/" + std::to_string(kObjEditMaxDamSpPerPiece)
-			  + "; dam delta +" + std::to_string(b.dam_wiz()) + " sp delta +"
-			  + std::to_string(b.sp_wiz()) + "; esclusi trasferimenti broker dam +"
-			  + std::to_string(b.dam_broker) + " sp +" + std::to_string(b.sp_broker)
-			  + ")";
-		return false;
+	const EditCapPieceState s = edit_cap_piece_state(after_obj, baseline);
+	for(const EditCapBreach& b :
+		edit_cap_piece_breaches(s, EditCapBudget::Delta, edit_cap_limits())) {
+		if(b.channel == EditCapChannel::Hitroll) {
+			err = "tetto hitroll delta per pezzo superato (" + std::to_string(b.value) +
+				  "/" + std::to_string(b.limit) + "; esclusi trasferimenti broker +" +
+				  std::to_string(s.transfer.hr) + ")";
+			return false;
+		}
+		if(b.channel == EditCapChannel::DamSp) {
+			err = "tetto dam+spellpower delta per pezzo superato (" +
+				  std::to_string(b.value) + "/" + std::to_string(b.limit) +
+				  "; dam delta +" + std::to_string(std::max(0L, s.delta.dam)) +
+				  " sp delta +" + std::to_string(std::max(0L, s.delta.sp)) +
+				  "; esclusi trasferimenti broker dam +" +
+				  std::to_string(s.transfer.dam) + " sp +" +
+				  std::to_string(s.transfer.sp) + ")";
+			return false;
+		}
+		/* Armor e stats: gia' limitati da listino_target_allowed. */
 	}
 	return true;
 }
@@ -2119,12 +2069,39 @@ ObjEditCombatWizCaps object_edit_combat_wiz_caps(const struct obj_data* obj) noe
 		piece_sp = object_edit_spellpower_edited_delta(after_obj);
 	}
 	const int total = od + os + piece_dam + piece_sp;
-	if(total > kObjEditMaxDamSpEditableTotal) {
+	const int cap = edit_cap_limits().pc_dam_sp;
+	if(total > cap) {
 		err = "tetto DAM+SP personaggio superato (" + std::to_string(total) + "/"
-			  + std::to_string(kObjEditMaxDamSpEditableTotal) + "; altri pezzi dam +"
+			  + std::to_string(cap) + "; altri pezzi dam +"
 			  + std::to_string(od) + " sp +" + std::to_string(os) + ", questo pezzo dam +"
 			  + std::to_string(piece_dam) + " sp +" + std::to_string(piece_sp)
 			  + " vs baseline; hit-n-dam conta come dam, hit-n-sp come spellpower)";
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Tetto personaggio hitroll (delta + trasferimento, come EditAffectBroker).
+ * Blocca solo se l'edit alza l'hitroll: chi e' gia' oltre puo' ancora toccare
+ * il pezzo (es. hit-n-dam al posto di hitroll) senza peggiorare.
+ */
+[[nodiscard]] static bool enforce_char_hitroll_budget(
+	const struct obj_data* before_obj, const struct obj_data* after_obj,
+	int other_edited_hr, std::string& err, const struct obj_data* baseline) {
+	if(other_edited_hr < 0 || !before_obj || !after_obj || !baseline) {
+		return true;
+	}
+	const int base = combat_hitroll_total(baseline);
+	const int piece_before = std::max(0, combat_hitroll_total(before_obj) - base);
+	const int piece_after = std::max(0, combat_hitroll_total(after_obj) - base);
+	const int total = other_edited_hr + piece_after;
+	const int cap = edit_cap_limits().pc_hitroll;
+	if(edit_cap_toon_exceeded(other_edited_hr + piece_before, total, cap)) {
+		err = "tetto hitroll personaggio superato (" + std::to_string(total) + "/" +
+			  std::to_string(cap) + "; altri pezzi +" + std::to_string(other_edited_hr) +
+			  ", questo pezzo +" + std::to_string(piece_after) +
+			  " vs baseline; contano anche hit-n-dam e hit-n-sp)";
 		return false;
 	}
 	return true;
@@ -2153,7 +2130,8 @@ bool object_quote_affect_target(struct obj_data* obj, int location, int target_m
 								long& xp_raw, int& pq, std::string& err,
 								int other_worn_edited_dam, int other_worn_edited_sp,
 								bool clear_slot, int other_owned_edited_spellfail,
-								bool allow_combat_merge, ObjEditMalusSplit* split_out) {
+								bool allow_combat_merge, ObjEditMalusSplit* split_out,
+								int other_owned_edited_hr) {
 	if(split_out) {
 		*split_out = {};
 	}
@@ -2218,6 +2196,13 @@ bool object_quote_affect_target(struct obj_data* obj, int location, int target_m
 		|| object_edit_location_affects_spellpower(location))
 	   && !enforce_char_dam_sp_budget(clone, other_worn_edited_dam,
 									  other_worn_edited_sp, err, frozen_baseline)) {
+		extract_obj(clone);
+		extract_obj(frozen_baseline);
+		return false;
+	}
+	if(object_edit_location_affects_hitroll(location)
+	   && !enforce_char_hitroll_budget(obj, clone, other_owned_edited_hr, err,
+									   frozen_baseline)) {
 		extract_obj(clone);
 		extract_obj(frozen_baseline);
 		return false;
@@ -2313,7 +2298,7 @@ bool object_apply_affect_target(struct obj_data* obj, int location, int target_m
 								std::string& err, int other_worn_edited_dam,
 								int other_worn_edited_sp, bool clear_slot,
 								int other_owned_edited_spellfail,
-								bool allow_combat_merge) {
+								bool allow_combat_merge, int other_owned_edited_hr) {
 	if(!obj) {
 		err = "oggetto null";
 		return false;
@@ -2339,6 +2324,11 @@ bool object_apply_affect_target(struct obj_data* obj, int location, int target_m
 			err = "impossibile clonare oggetto";
 			return false;
 		}
+		/* Come in quote: un malus recuperato non deve consumare il tetto qui e
+		 * bloccare un edit gia' pagato. */
+		if(recovers_malus) {
+			portal_force_paid_malus(clone);
+		}
 		if(!apply_target_modifier(clone, location, target_modifier, err, clear_slot,
 								  allow_combat_merge)) {
 			extract_obj(clone);
@@ -2356,6 +2346,13 @@ bool object_apply_affect_target(struct obj_data* obj, int location, int target_m
 		   && !enforce_char_dam_sp_budget(clone, other_worn_edited_dam,
 										  other_worn_edited_sp, err,
 										  frozen_baseline)) {
+			extract_obj(clone);
+			extract_obj(frozen_baseline);
+			return false;
+		}
+		if(object_edit_location_affects_hitroll(location)
+		   && !enforce_char_hitroll_budget(obj, clone, other_owned_edited_hr, err,
+										   frozen_baseline)) {
 			extract_obj(clone);
 			extract_obj(frozen_baseline);
 			return false;

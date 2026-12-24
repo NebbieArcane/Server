@@ -93,10 +93,9 @@ std::string object_instance_extract_ed_owner(const char* keywords);
 /** Rimuove token EDxxx dalle keyword. */
 std::string object_instance_strip_ed_tokens(const char* keywords);
 
-/** Tetto listino toon-wide DAM+SP (come Cap DAM+SP in show edits). */
-inline constexpr long long kObjInstListinoMaxDamSp = 30;
-
-struct ObjInstDamSpTotals {
+/** Totali edit combat di un PG (tetti in edit_caps.hpp). */
+struct ObjInstCombatTotals {
+	long long hr{};
 	long long dam{};
 	long long sp{};
 };
@@ -180,15 +179,17 @@ void object_instance_show_edit_totals(char_data* ch, const char* name,
 void object_instance_show_own_edits(char_data* ch, bool with_list = false);
 
 /**
- * Somma delta edit DAM+SP del PG (HITNDAM→dam, HITNSP→sp), come show edits.
- * false se MySQL assente; out azzerato.
+ * Somma delta edit HR / DAM / SP del PG (HITNDAM→hr+dam, HITNSP→hr+sp), come
+ * show edits: netto vs baseline, quindi [delta] + [trasferimento].
+ * false se MySQL assente; out azzerato. Usare via edit_cap_owner_combat_totals.
  */
-[[nodiscard]] bool object_instance_owner_dam_sp_totals(const char* owner_name,
-													  ObjInstDamSpTotals& out);
+[[nodiscard]] bool object_instance_owner_combat_totals(const char* owner_name,
+													   ObjInstCombatTotals& out);
 
 /**
- * Somma broker_delta dagli event affect_transfer / trasferimento ADD sull'istanza
- * per la location indicata (AC: valori negativi). 0 se assente o non MySQL.
+ * Saldo [trasferimento] dell'istanza per la location indicata: event di
+ * trasferimento ADD / REMOVE in ordine cronologico, senza mai passare lo zero
+ * (edit_cap_transfer_step). AC: valori negativi. 0 se assente o non MySQL.
  */
 [[nodiscard]] long object_instance_sum_broker_delta(unsigned long long instance_id,
 													int location);
@@ -353,7 +354,7 @@ inline obj_data* object_edit_load_baseline(const obj_data*) {
 inline void object_instance_show_list(char_data*, const char*, bool = false) {}
 inline void object_instance_show_edit_totals(char_data*, const char*, bool = false) {}
 inline void object_instance_show_own_edits(char_data*, bool = false) {}
-inline bool object_instance_owner_dam_sp_totals(const char*, ObjInstDamSpTotals& out) {
+inline bool object_instance_owner_combat_totals(const char*, ObjInstCombatTotals& out) {
 	out = {};
 	return false;
 }
