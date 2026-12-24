@@ -2922,6 +2922,11 @@ struct CompactCombatEntry {
 std::vector<CompactCombatEntry> g_compact_entries;
 int g_compact_scope_depth = 0;
 
+/* Caster che hanno gia' mostrato "non succede nulla di nuovo" (incantesimo
+ * d'arma, vista Mine compatta) nello scope compatto corrente: le ripetizioni
+ * dello stesso round vengono soppresse. Solo confronto di puntatori. */
+std::vector<const char_data*> g_no_new_effect_shown;
+
 /* Chi sta lanciando l'incantesimo della propria arma (WeaponSpell), o
  * nullptr. Solo confronto di puntatori, mai dereferenziato. */
 const char_data* g_weapon_spell_caster = nullptr;
@@ -3909,12 +3914,15 @@ CompactCombatScope::~CompactCombatScope() {
 	g_compact_scope_depth = 0;
 	compact_flush_all();
 	compact_print_summaries();
+	g_no_new_effect_shown.clear();
 }
 
 void compact_combat_forget(struct char_data* ch) {
 	if(ch == nullptr) {
 		return;
 	}
+	g_no_new_effect_shown.erase(std::remove(g_no_new_effect_shown.begin(),
+			g_no_new_effect_shown.end(), ch), g_no_new_effect_shown.end());
 	if(!g_compact_entries.empty()) {
 		compact_flush_char(ch);
 	}
@@ -3925,6 +3933,26 @@ void compact_combat_forget(struct char_data* ch) {
 											 return t.viewer == ch;
 										 }),
 						  g_group_summary.end());
+}
+
+/* Incantesimo d'arma che non aggiunge nulla (bersaglio gia' afflitto): in
+ * vista "Mine" compatta il messaggio "non succede nulla di nuovo" esce una
+ * sola volta per round, non a ogni colpo. true = va mostrato. */
+bool CombatCompactShouldShowNoNewEffect(struct char_data* ch) {
+	if(ch == nullptr || g_weapon_spell_caster != ch || g_compact_scope_depth <= 0) {
+		return true;  /* lancio manuale o fuori round: comportamento normale */
+	}
+	const char_data* who = (ch->desc && ch->desc->original) ? ch->desc->original : ch;
+	if(combat_view::mode(who->player.combat_view, combat_view::Category::Mine)
+			!= combat_view::Mode::Compact) {
+		return true;  /* vista completa: ogni colpo */
+	}
+	if(std::find(g_no_new_effect_shown.begin(), g_no_new_effect_shown.end(), ch)
+			!= g_no_new_effect_shown.end()) {
+		return false;  /* gia' mostrato in questo round */
+	}
+	g_no_new_effect_shown.push_back(ch);
+	return true;
 }
 
 void dam_message(int dam, char_data* ch, char_data* victim,
