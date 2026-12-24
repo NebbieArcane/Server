@@ -2713,6 +2713,12 @@ void spell_teleport_wo_error(byte level, struct char_data* ch,
 	/* replaces the current functionality of astral walk */
 	assert(ch && victim);
 
+	/* REQUIEM 2026: un bersaglio-quest (preda caccia / disperso salvataggio) non
+	 * puo' teletrasportarsi ne' usare l'astrale per sfuggire alla quest. */
+	if(IS_NPC(ch) && ch->specials.quest_ref != nullptr) {
+		return;
+	}
+
 	location = victim->in_room;
 	rp = real_roomp(location);
 

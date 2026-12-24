@@ -964,6 +964,12 @@ void spell_astral_walk(byte level, struct char_data* ch,
 	struct char_data* tmp, *tmp2;
 	struct room_data* rp;
 
+	/* REQUIEM 2026: un bersaglio-quest (preda caccia / disperso salvataggio) non
+	 * puo' teletrasportarsi ne' usare l'astrale per sfuggire alla quest. */
+	if(IS_NPC(ch) && ch->specials.quest_ref != nullptr) {
+		return;
+	}
+
 	if(IS_SET(SystemFlags, SYS_NOASTRAL)) {
 		send_to_char("$c0012I piani astrali sono in movimento, non puoi raggiungerli!\n",ch);
 		return;
@@ -1016,6 +1022,12 @@ void spell_teleport(byte level, struct char_data* ch,
 	struct room_data* room;
 
 	assert(ch && victim);
+
+	/* REQUIEM 2026: un bersaglio-quest (preda caccia / disperso salvataggio) non
+	 * puo' teletrasportarsi ne' usare l'astrale per sfuggire alla quest. */
+	if(IS_NPC(ch) && ch->specials.quest_ref != nullptr) {
+		return;
+	}
 
 	if(victim != ch) {
 		if(saves_spell(victim,SAVING_SPELL)) {
