@@ -2059,6 +2059,41 @@ void edit_pool_boot_migrate() {
 	catch(const odb::exception& e) {
 		mudlog(LOG_SYSERR, "edit_pool_boot_migrate: heal migrated: %s", e.what());
 	}
+
+	/*
+	 * Legacy drain/poison/charm: vecchie immunita' salvate come edit_value=100,
+	 * overedit_value=0. Sposta l'eccesso oltre cap_pc (50) in overedit_value,
+	 * come edit_pool_normalize_resist_edit_over al login. Idempotente.
+	 */
+	try {
+		odb::connection_ptr cp(db->connection());
+		auto& mc = static_cast<odb::mysql::connection&>(*cp);
+		MYSQL* h = mc.handle();
+		std::ostringstream legacy_sql;
+		legacy_sql << "UPDATE character_resistance SET "
+					  "overedit_value = LEAST(50, overedit_value + (edit_value - 50)), "
+					  "edit_value = 50 WHERE damage_type IN ("
+				   << IMM_POISON << ", " << IMM_DRAIN << ", " << IMM_CHARM
+				   << ") AND edit_value > 50";
+		if(mysql_query(h, legacy_sql.str().c_str()) != 0) {
+			mudlog(LOG_SYSERR,
+				   "edit_pool_boot_migrate: legacy drain/poison/charm normalize failed: %s",
+				   mysql_error(h));
+		} else {
+			const my_ulonglong n = mysql_affected_rows(h);
+			if(n > 0) {
+				mudlog(LOG_CHECK,
+					   "edit_pool_boot_migrate: normalized %llu legacy drain/poison/charm "
+					   "resistance row(s) with edit_value > 50",
+					   static_cast<unsigned long long>(n));
+			}
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR,
+			   "edit_pool_boot_migrate: legacy drain/poison/charm normalize: %s",
+			   e.what());
+	}
 #endif
 }
 

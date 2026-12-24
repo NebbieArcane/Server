@@ -1894,6 +1894,8 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 			over_out = row[1] ? std::atoi(row[1]) : 0;
 		}
 		mysql_free_result(res);
+		/* Legacy drain/poison/charm 100/0 -> 50/50, come in gioco. */
+		edit_pool_normalize_resist_edit_over(edit_out, over_out, bit);
 		return true;
 	}
 	catch(...) {
@@ -2911,9 +2913,14 @@ struct ToonInventoryEditScan {
 							while((row = mysql_fetch_row(res))) {
 								Json r;
 								const int dt = row[0] ? std::atoi(row[0]) : 0;
+								int raw_edit = row[1] ? std::atoi(row[1]) : 0;
+								int raw_over = row[2] ? std::atoi(row[2]) : 0;
+								/* Legacy drain/poison/charm 100/0 -> 50/50. */
+								edit_pool_normalize_resist_edit_over(
+									raw_edit, raw_over, static_cast<unsigned>(dt));
 								r["damage_type"] = dt;
-								r["edit_value"] = row[1] ? std::atoi(row[1]) : 0;
-								r["overedit_value"] = row[2] ? std::atoi(row[2]) : 0;
+								r["edit_value"] = raw_edit;
+								r["overedit_value"] = raw_over;
 								resistances.push_back(r);
 							}
 							mysql_free_result(res);
@@ -3030,10 +3037,12 @@ struct ToonInventoryEditScan {
 
 			int current = 0;
 			int cap = 0;
+			int normal_edit_now = 0;
 			if(res_rt != nullptr) {
 				int edit_v = 0;
 				int over_v = 0;
 				(void)load_resist_edit_over(toon_id, res_rt->bit, edit_v, over_v);
+				normal_edit_now = edit_v;
 				current = on_over ? over_v : edit_v;
 				cap = on_over ? edit_listino_over_cap(portal_pool_listino_code(pool_field))
 							  : edit_pool_field_cap(pool_field);
@@ -3060,6 +3069,7 @@ struct ToonInventoryEditScan {
 					current = pool_field_current(pool, pool_field, sf);
 					cap = edit_pool_field_cap(pool_field);
 				}
+				normal_edit_now = pool_field_current(pool, pool_field, sf);
 			}
 
 			const int requested = req.find("new_value") != req.end()
@@ -3072,6 +3082,24 @@ struct ToonInventoryEditScan {
 			}
 			const int target = std::min(requested, cap);
 			const int delta = target - current;
+			if(delta < 0) {
+				return json_error(
+					"non puoi ridurre il pool edit (solo aumentare rispetto all'attuale)",
+					400);
+			}
+			/* Over: prima l'edit normale al cap (cap_pc > 0; dispel_bonus = 0 libero). */
+			if(on_over && delta > 0) {
+				const int normal_cap =
+					edit_listino_cap_pc(portal_pool_listino_code(pool_field));
+				if(normal_cap > 0 && normal_edit_now < normal_cap) {
+					return json_error(
+						(std::string("Prima devi completare l'edit normale (") +
+							std::to_string(normal_cap) + "/" +
+							std::to_string(normal_cap) +
+							") prima di acquistare l'overedit.").c_str(),
+						400);
+				}
+			}
 			const int overflow = std::max(0, requested - target);
 			const int n_classes = class_count_for_toon(toon_id);
 			const int max_level = max_level_for_toon(toon_id);
@@ -3096,8 +3124,11 @@ struct ToonInventoryEditScan {
 			d["class_mult"] = portal_pool_class_mult(n_classes);
 			d["free_edit"] = free_edit ? 1 : 0;
 			d["payment_model"] = "editpool";
-			/* overedit: costo fisso xp + rune + oro, nessuno split XP/rune */
-			d["fixed_payment"] = (on_over && !free_edit) ? 1 : 0;
+			/* overedit: costo fisso xp + rune + oro, nessuno split XP/rune;
+			 * eccezione drain/poison/charm: xp, rune o misto come edit normale */
+			const bool flexible_over =
+				res_rt != nullptr && edit_pool_over_is_flexible(res_rt->bit);
+			d["fixed_payment"] = (on_over && !free_edit && !flexible_over) ? 1 : 0;
 			if(overflow > 0) {
 				d["note"] = on_over
 								? "Cap over listino: eccesso scartato"
@@ -4229,12 +4260,33 @@ struct ToonInventoryEditScan {
 			}
 			const int target = std::min(requested, cap);
 			const int delta = target - current;
+			if(delta < 0) {
+				return fail_apply(
+					"non puoi ridurre il pool edit (solo aumentare rispetto all'attuale)",
+					400);
+			}
 			if(delta == 0) {
 				return fail_apply(
 					requested > current
 						? "listino gia' al cap: nessuna unita' applicabile"
 						: "nessuna modifica al pool",
 					400);
+			}
+			/* Over: prima l'edit normale al cap (cap_pc > 0; dispel_bonus = 0 libero). */
+			if(on_over) {
+				const int normal_cap =
+					edit_listino_cap_pc(portal_pool_listino_code(pool_field));
+				const int normal_edit_now =
+					res_rt != nullptr
+						? resist_edit
+						: static_cast<int>(pool_field_current(pool, pool_field, sf));
+				if(normal_cap > 0 && normal_edit_now < normal_cap) {
+					const std::string need_normal =
+						"Prima devi completare l'edit normale (" +
+						std::to_string(normal_cap) + "/" + std::to_string(normal_cap) +
+						") prima di acquistare l'overedit.";
+					return fail_apply(need_normal.c_str(), 400);
+				}
 			}
 
 			const int max_level = max_level_for_toon(target_toon_id);
@@ -4251,7 +4303,9 @@ struct ToonInventoryEditScan {
 			int rune_cost = 0;
 			long long gold_cost = 0;
 			std::string pay_cover_err;
-			if(!free_edit && on_over) {
+			const bool flexible_over =
+				res_rt != nullptr && edit_pool_over_is_flexible(res_rt->bit);
+			if(!free_edit && on_over && !flexible_over) {
 				/* overedit: costo fisso di listino, pay_xp/pay_rune ignorati */
 				if(quote.xp_raw > static_cast<long>(std::numeric_limits<int>::max())) {
 					return fail_apply("[portal:pay] costo xp over troppo alto: riduci il target",
@@ -4310,7 +4364,7 @@ struct ToonInventoryEditScan {
 				d["paid_xp"] = xp_cost;
 				d["paid_rune"] = rune_cost;
 				d["paid_gold"] = gold_cost;
-				d["fixed_payment"] = on_over ? 1 : 0;
+				d["fixed_payment"] = (on_over && !free_edit && !flexible_over) ? 1 : 0;
 				d["delta"] = delta;
 				d["free_edit"] = free_edit ? 1 : 0;
 				return ok_apply(d);

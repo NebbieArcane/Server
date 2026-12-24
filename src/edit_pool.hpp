@@ -187,6 +187,12 @@ inline constexpr int kEditPoolResistFieldBase = 100;
 	return (bit & (IMM_DRAIN | IMM_POISON | IMM_CHARM)) != 0u ? 100 : 50;
 }
 
+/** Overedit drain/poison/charm: si paga come un edit normale (xp, rune o
+ *  misto). Tutti gli altri overedit restano a costo fisso xp + rune + oro. */
+[[nodiscard]] inline constexpr bool edit_pool_over_is_flexible(unsigned bit) {
+	return (bit & (IMM_DRAIN | IMM_POISON | IMM_CHARM)) != 0u;
+}
+
 /** Tipi non editabili sul PG: plus1..4 sono binari (0 o 100), sleep e nonmag
  *  non sono in vendita. Esclusi da editpool (show, acquisto, cap 0). */
 inline constexpr unsigned long kEditPoolResistNotEditable =
@@ -207,6 +213,13 @@ void edit_pool_normalize_resist_edit_over(int& edit, int& over, unsigned bit);
 
 /** Tipo resistenza del campo, nullptr se il campo non e' una resistenza. */
 [[nodiscard]] const EditPoolResistType* edit_pool_resist_type(EditPoolField field);
+
+/** Come edit_pool_over_is_flexible(bit), per campo editpool:
+ *  false se il campo non e' una resistenza. */
+[[nodiscard]] inline bool edit_pool_over_is_flexible(EditPoolField field) {
+	const EditPoolResistType* rt = edit_pool_resist_type(field);
+	return rt != nullptr && edit_pool_over_is_flexible(rt->bit);
+}
 
 /** Slot in resistance[]/edit_resistance[] per un bit IMM_*, -1 se non valido. */
 [[nodiscard]] int edit_pool_resist_slot(unsigned bit);
