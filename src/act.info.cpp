@@ -2270,7 +2270,7 @@ ACTION_FUNC(do_score) {
 	ageMsg += " ";
 	ageMsg += (my_birth.year > 0) ? "dopo Nebbie" : "avanti Nebbie";
 	ageMsg += ".";
-	ageMsg += "\n\rHai $c0015";
+	ageMsg += "\n\r$c0005Hai $c0015";
 	ageMsg += std::to_string(static_cast<int>(my_age.ayear));
 	ageMsg += "$c0005 anni.";
 	if(my_age.year != my_age.ayear) {
