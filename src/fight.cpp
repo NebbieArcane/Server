@@ -6901,15 +6901,34 @@ void PCAttacks(char_data* pChar) {
 		else {
 			if(!HasClass(pChar, CLASS_RANGER) ||
 					number(1, 20) > GET_DEX(pChar)) {
+				const bool keep_in_inventory =
+					IS_PC(pChar) && procarea_is_generated_room(pChar->in_room);
 				pTmp = unequip_char(pChar, HOLD);
-				obj_to_room(pTmp, pChar->in_room);
-				act("$p ti cade dalle mani", 0, pChar, pTmp, pTmp, TO_CHAR);
-				act("$p cade dalle mani di $n", 0, pChar, pTmp, pTmp, TO_ROOM);
+				if(keep_in_inventory) {
+					obj_to_char(pTmp, pChar);
+					act("$p ti sfugge dalle mani, ma le rune del luogo non la lasciano cadere.",
+						0, pChar, pTmp, pTmp, TO_CHAR);
+					act("$p sfugge dalle mani di $n, ma non cade a terra.",
+						0, pChar, pTmp, pTmp, TO_ROOM);
+				}
+				else {
+					obj_to_room(pTmp, pChar->in_room);
+					act("$p ti cade dalle mani", 0, pChar, pTmp, pTmp, TO_CHAR);
+					act("$p cade dalle mani di $n", 0, pChar, pTmp, pTmp, TO_ROOM);
+				}
 				if(number(1, 20) > GET_DEX(pChar)) {
 					pTmp = unequip_char(pChar, WIELD);
-					obj_to_room(pTmp, pChar->in_room);
-					act("e ti casca anche $p!", 0, pChar, pTmp, pTmp, TO_CHAR);
-					act("e $d casca anche $p!", 0, pChar, pTmp, pTmp, TO_ROOM);
+					if(keep_in_inventory) {
+						obj_to_char(pTmp, pChar);
+						act("e ti sfugge anche $p, finendo al sicuro nello zaino!",
+							0, pChar, pTmp, pTmp, TO_CHAR);
+						act("e $d sfugge anche $p!", 0, pChar, pTmp, pTmp, TO_ROOM);
+					}
+					else {
+						obj_to_room(pTmp, pChar->in_room);
+						act("e ti casca anche $p!", 0, pChar, pTmp, pTmp, TO_CHAR);
+						act("e $d casca anche $p!", 0, pChar, pTmp, pTmp, TO_ROOM);
+					}
 					if(HasClass(pChar, CLASS_RANGER)) {
 						LearnFromMistake(pChar, SKILL_DUAL_WIELD, FALSE, 95);
 					}
