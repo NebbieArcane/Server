@@ -3426,14 +3426,25 @@ void spell_identify(byte level, struct char_data* ch,
 			send_spell(value[3]);
 			break;
 
-		case ITEM_WEAPON :
+		case ITEM_WEAPON : {
 			send(col1 + "Dado di danno: '" + col2 + num(value[1]) + col1 + "d" +
 				 col2 + num(value[2]) + col1 + "'\n\r");
-			send(col1 + "Tipo di danno: '" + col2 + format_type_name(value[3], aszWeaponType) + col1 + "'\n\r");
+			const unsigned dmg_bit = DamageTypeImmunityBit(Getw_type(obj));
+			const std::string subtype = format_type_name(value[3], aszWeaponType);
+			if(dmg_bit != 0) {
+				const std::string dmg_label = format_bit_names(dmg_bit, immunity_names_for(ch));
+				send(col1 + "Tipo di danno: '" + col2 + dmg_label + col1 + "' (" +
+					 col2 + subtype + col1 + ")\n\r");
+			}
+			else {
+				send(col1 + "Tipo di danno: '" + col2 + subtype + col1 + "'\n\r");
+			}
 			break;
+		}
 
 		case ITEM_ARMOR :
-			send(col1 + "AC-apply di " + col2 + num(value[0]) + col1 + ".\n\r");
+			send(col1 + (wants_italian_labels(ch) ? "Classe Armatura: " : "AC-apply di ") +
+				 col2 + num(value[0]) + col1 + ".\n\r");
 			break;
 
 		default:
@@ -3450,11 +3461,8 @@ void spell_identify(byte level, struct char_data* ch,
 				send(col1 + "Caratteristiche: \n\r");
 				found = true;
 			}
-			send("    " + col1 + "Ti puo' dare : " + col2 +
-				 format_type_name(aff.location, apply_types_for(ch)) + col1 +
-				 (wants_italian_labels(ch) ? " di " : " by "));
-
 			std::string amount;
+			bool is_numeric = false;
 			switch(aff.location) {
 			case APPLY_M_IMMUNE:
 			case APPLY_IMMUNE:
@@ -3462,10 +3470,16 @@ void spell_identify(byte level, struct char_data* ch,
 				amount = format_bit_names(static_cast<unsigned long>(aff.modifier),
 										 immunity_names_for(ch));
 				break;
-			case APPLY_ATTACKS:
+			case APPLY_ATTACKS: {
 				/* il modificatore e' in decimi di attacco */
-				amount = std::to_string(aff.modifier / 10.0);
+				is_numeric = true;
+				const long abs_mod = aff.modifier < 0 ? -aff.modifier : aff.modifier;
+				amount = (aff.modifier < 0 ? "-" : "") + std::to_string(abs_mod / 10);
+				if(abs_mod % 10 != 0) {
+					amount += "." + std::to_string(abs_mod % 10);
+				}
 				break;
+			}
 			case APPLY_WEAPON_SPELL:
 			case APPLY_EAT_SPELL:
 				amount = format_type_name(aff.modifier - 1, spells_for(ch));
@@ -3485,10 +3499,14 @@ void spell_identify(byte level, struct char_data* ch,
 				amount = format_bit_names(static_cast<unsigned>(aff.modifier), gaszAlignSlayerBits);
 				break;
 			default:
+				is_numeric = true;
 				amount = num(aff.modifier);
 				break;
 			}
-			send(col2 + amount + "\n\r");
+			const char* const sep = is_numeric ? (wants_italian_labels(ch) ? " di " : " by ") : ": ";
+			send("    " + col1 + "Ti puo' dare : " + col2 +
+				 format_type_name(aff.location, apply_types_for(ch)) + col1 + sep +
+				 col2 + amount + "\n\r");
 		}
 	}
 	else if(!IS_NPC(victim)) {
@@ -3496,7 +3514,7 @@ void spell_identify(byte level, struct char_data* ch,
 		age3(victim, &ma);
 		send(col2 + num(ma.year) + col1 + " Anni,  " + col2 + num(ma.month) + col1 + " Mesi,  " +
 			 col2 + num(ma.day) + col1 + " Giorni,  " + col2 + num(ma.hours) + col1 +
-			 " Or" + (ma.hours > 1 ? "e" : "a") + " di vita.\n\r");
+			 " Or" + (ma.hours == 1 ? "a" : "e") + " di vita.\n\r");
 
 		send(col1 + "Altezza " + col2 + num(GET_HEIGHT(victim)) + col1 + " cm  Peso " +
 			 col2 + num(static_cast<int>(GET_WEIGHT(victim) * 0.4536)) + col1 + " kg.\n\r");
@@ -3519,7 +3537,7 @@ void spell_identify(byte level, struct char_data* ch,
 	if(GetMaxLevel(ch) < LOW_IMMORTAL && !in_room_with(MobIdent) && !in_room_with(quest_item_shop)) {
 		if(!in_room_with(RentEditor)) {
 			act("Vieni sopraffatt$b da un'ondata di stanchezza.", false, ch, nullptr, nullptr, TO_CHAR);
-			act("$c0008$n$c0008 cade a terra privo di sensi.", false, ch, nullptr, nullptr, TO_ROOM);
+			act("$c0008$n$c0008 cade a terra priv$b di sensi.", false, ch, nullptr, nullptr, TO_ROOM);
 		}
 		WAIT_STATE(ch, PULSE_VIOLENCE * 2); // identify
 	}
