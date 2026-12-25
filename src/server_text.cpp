@@ -14,6 +14,7 @@
 #include "utils.hpp"
 /***************************  Local    include ************************************/
 #include "server_text.hpp"
+#include "mud_color.hpp"
 #include "act.info.hpp"
 #include "comm.hpp"
 #include "db.hpp"
@@ -274,9 +275,14 @@ bool st_iequals_prefix(const char* text, const char* word, std::size_t len) {
   return true;
 }
 
+/* Salta i codici colore "$cNNNN"/"$$cNNNN" iniziali e gli spazi che li seguono
+ * (come prima, gli spazi vengono saltati solo dopo un codice colore). */
 void st_skip_ansi_codes(const char*& p) {
-  while(p && *p == '$' && p[1] == 'c') {
-    p += 6;
+  if(p == nullptr) {
+    return;
+  }
+  while(const std::size_t n = mud_color_code_len(p, 0)) {
+    p += n;
     while(*p == ' ') {
       ++p;
     }
@@ -811,29 +817,11 @@ void st_copy_truncated(char* dest, const std::string& src) {
   }
 }
 
-/** Rimuove sequenze $cNNNN dal testo (headline sporche / legacy). */
-std::string st_strip_dollar_c(const std::string& in) {
-  std::string out;
-  out.reserve(in.size());
-  for(std::size_t i = 0; i < in.size();) {
-    if(in[i] == '$' && i + 5 < in.size() && in[i + 1] == 'c' &&
-       std::isdigit(static_cast<unsigned char>(in[i + 2])) &&
-       std::isdigit(static_cast<unsigned char>(in[i + 3])) &&
-       std::isdigit(static_cast<unsigned char>(in[i + 4])) &&
-       std::isdigit(static_cast<unsigned char>(in[i + 5]))) {
-      i += 6;
-      continue;
-    }
-    out.push_back(in[i]);
-    ++i;
-  }
-  return out;
-}
 
 /** Rimuove prefissi data/Server/World/version e codici colore da headline sporche. */
 std::string st_sanitize_list_headline(const std::string& headline,
                                       const std::string& version) {
-  std::string s = st_trim_copy(st_strip_dollar_c(headline));
+  std::string s = st_trim_copy(strip_mud_colors(headline));
   auto strip_date = [](std::string& text) {
     if(text.size() < 10) {
       return;
@@ -2486,7 +2474,7 @@ bool st_normalize_list_entries(odb::database* db) {
     const std::string hl = row[2] ? row[2] : "";
     const std::string ver = row[3] ? row[3] : "";
 
-    std::string probe = st_trim_copy(st_strip_dollar_c(hl));
+    std::string probe = st_trim_copy(strip_mud_colors(hl));
     /* strip date once for inference */
     if(probe.size() >= 10 && std::isdigit(static_cast<unsigned char>(probe[0])) &&
        probe[2] == '/' && probe[5] == '/') {

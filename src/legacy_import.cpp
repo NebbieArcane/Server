@@ -30,9 +30,11 @@
 
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -179,7 +181,29 @@ void legacy_insert_core(odb::database* db, unsigned long long toon_id, const cha
 	db->execute(sql.str().c_str());
 }
 
-void legacy_insert_stats(odb::database* db, unsigned long long toon_id, const char_file_u& st) {
+[[nodiscard]] int legacy_parse_int(const char* raw) noexcept {
+	if(!raw || !*raw) {
+		return 0;
+	}
+	const std::string_view sv(raw);
+	int value = 0;
+	const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+	if(ec != std::errc {} || ptr != sv.data() + sv.size()) {
+		return 0;
+	}
+	return value;
+}
+
+/** Snapshot completo dei campi edit_pool in character_stats prima di DELETE. */
+struct LegacyEditPoolSnapshot {
+	char_edit_pool_data pool {};
+	int edit_spellfail = 0;
+	int overedit_spellfail = 0;
+	int overedit_dispel_bonus = 0;
+};
+
+void legacy_insert_stats(odb::database* db, unsigned long long toon_id, const char_file_u& st,
+						 const LegacyEditPoolSnapshot& pool_snap) {
 	body_digest_invalidate_all(); /* import: character_* riscritte da qui */
 	const char_ability_data& a = st.abilities;
 	const char_point_data& p = st.points;
@@ -190,7 +214,8 @@ void legacy_insert_stats(odb::database* db, unsigned long long toon_id, const ch
 		   "true_exp, extra_dual, hitroll, damroll, libero, "
 		   "edit_hp, edit_mana, edit_move, edit_hp_regen, edit_mana_regen, edit_move_regen, "
 		   "overedit_hp, overedit_mana, overedit_move, overedit_hp_regen, "
-		   "overedit_mana_regen, overedit_move_regen, edit_pool_migrated) VALUES ("
+		   "overedit_mana_regen, overedit_move_regen, edit_pool_migrated, "
+		   "edit_spellfail, overedit_spellfail, overedit_dispel_bonus) VALUES ("
 		<< toon_id << ',' << static_cast<int>(a.str) << ',' << static_cast<int>(a.str_add) << ','
 		<< static_cast<int>(a.intel) << ',' << static_cast<int>(a.wis) << ','
 		<< static_cast<int>(a.dex) << ',' << static_cast<int>(a.con) << ','
@@ -209,14 +234,16 @@ void legacy_insert_stats(odb::database* db, unsigned long long toon_id, const ch
 		<< st.edit_pool.overedit_hp << ',' << st.edit_pool.overedit_mana << ','
 		<< st.edit_pool.overedit_move << ',' << st.edit_pool.overedit_hp_regen << ','
 		<< st.edit_pool.overedit_mana_regen << ',' << st.edit_pool.overedit_move_regen << ','
-		<< static_cast<int>(st.edit_pool.migrated) << ')';
+		<< static_cast<int>(st.edit_pool.migrated) << ','
+		<< pool_snap.edit_spellfail << ',' << pool_snap.overedit_spellfail << ','
+		<< pool_snap.overedit_dispel_bonus << ')';
 	db->execute(sql.str().c_str());
 }
 
 /** Snapshot edit_pool da MySQL (se presente) prima di DELETE character_stats. */
 bool legacy_snapshot_edit_pool(odb::database* db, unsigned long long toon_id,
-							   char_edit_pool_data& out) {
-	out = char_edit_pool_data {};
+							   LegacyEditPoolSnapshot& out) {
+	out = LegacyEditPoolSnapshot {};
 	try {
 		odb::connection_ptr cp(db->connection());
 		auto& mc = static_cast<odb::mysql::connection&>(*cp);
@@ -225,7 +252,8 @@ bool legacy_snapshot_edit_pool(odb::database* db, unsigned long long toon_id,
 		sel << "SELECT edit_hp, edit_mana, edit_move, edit_hp_regen, edit_mana_regen, "
 			   "edit_move_regen, overedit_hp, overedit_mana, overedit_move, "
 			   "overedit_hp_regen, overedit_mana_regen, overedit_move_regen, "
-			   "edit_pool_migrated FROM character_stats WHERE toon_id="
+			   "edit_pool_migrated, edit_spellfail, overedit_spellfail, "
+			   "overedit_dispel_bonus FROM character_stats WHERE toon_id="
 			<< toon_id << " LIMIT 1";
 		if(mysql_query(h, sel.str().c_str()) != 0) {
 			return false;
@@ -239,19 +267,22 @@ bool legacy_snapshot_edit_pool(odb::database* db, unsigned long long toon_id,
 			mysql_free_result(res);
 			return false;
 		}
-		out.edit_hp = static_cast<sh_int>(row[0] ? std::atoi(row[0]) : 0);
-		out.edit_mana = static_cast<sh_int>(row[1] ? std::atoi(row[1]) : 0);
-		out.edit_move = static_cast<sh_int>(row[2] ? std::atoi(row[2]) : 0);
-		out.edit_hp_regen = static_cast<sh_int>(row[3] ? std::atoi(row[3]) : 0);
-		out.edit_mana_regen = static_cast<sh_int>(row[4] ? std::atoi(row[4]) : 0);
-		out.edit_move_regen = static_cast<sh_int>(row[5] ? std::atoi(row[5]) : 0);
-		out.overedit_hp = static_cast<sh_int>(row[6] ? std::atoi(row[6]) : 0);
-		out.overedit_mana = static_cast<sh_int>(row[7] ? std::atoi(row[7]) : 0);
-		out.overedit_move = static_cast<sh_int>(row[8] ? std::atoi(row[8]) : 0);
-		out.overedit_hp_regen = static_cast<sh_int>(row[9] ? std::atoi(row[9]) : 0);
-		out.overedit_mana_regen = static_cast<sh_int>(row[10] ? std::atoi(row[10]) : 0);
-		out.overedit_move_regen = static_cast<sh_int>(row[11] ? std::atoi(row[11]) : 0);
-		out.migrated = static_cast<ubyte>(row[12] ? std::atoi(row[12]) : 0);
+		out.pool.edit_hp = static_cast<sh_int>(legacy_parse_int(row[0]));
+		out.pool.edit_mana = static_cast<sh_int>(legacy_parse_int(row[1]));
+		out.pool.edit_move = static_cast<sh_int>(legacy_parse_int(row[2]));
+		out.pool.edit_hp_regen = static_cast<sh_int>(legacy_parse_int(row[3]));
+		out.pool.edit_mana_regen = static_cast<sh_int>(legacy_parse_int(row[4]));
+		out.pool.edit_move_regen = static_cast<sh_int>(legacy_parse_int(row[5]));
+		out.pool.overedit_hp = static_cast<sh_int>(legacy_parse_int(row[6]));
+		out.pool.overedit_mana = static_cast<sh_int>(legacy_parse_int(row[7]));
+		out.pool.overedit_move = static_cast<sh_int>(legacy_parse_int(row[8]));
+		out.pool.overedit_hp_regen = static_cast<sh_int>(legacy_parse_int(row[9]));
+		out.pool.overedit_mana_regen = static_cast<sh_int>(legacy_parse_int(row[10]));
+		out.pool.overedit_move_regen = static_cast<sh_int>(legacy_parse_int(row[11]));
+		out.pool.migrated = static_cast<ubyte>(legacy_parse_int(row[12]));
+		out.edit_spellfail = legacy_parse_int(row[13]);
+		out.overedit_spellfail = legacy_parse_int(row[14]);
+		out.overedit_dispel_bonus = legacy_parse_int(row[15]);
 		mysql_free_result(res);
 		return true;
 	}
@@ -548,13 +579,8 @@ std::size_t legacy_insert_rent(odb::database* db, unsigned long long toon_id,
 
 } /* anonymous */
 
-/** Editpool fuori da char_edit_pool_data: spellfail (character_stats) e
- *  resistenze (character_resistance edit/over). Da leggere prima del DELETE. */
+/** Resistenze editpool (character_resistance edit/over) da leggere prima del DELETE. */
 struct LegacyEditExtras {
-	bool have_spellfail = false;
-	int edit_spellfail = 0;
-	int overedit_spellfail = 0;
-	int overedit_dispel_bonus = 0;
 	std::vector<std::array<int, 3>> resist; /* {bit, edit, over} */
 };
 
@@ -563,36 +589,17 @@ LegacyEditExtras legacy_snapshot_edit_extras(odb::database* db, unsigned long lo
 	odb::connection_ptr cp(db->connection());
 	auto& mc = static_cast<odb::mysql::connection&>(*cp);
 	MYSQL* h = mc.handle();
-	{
-		std::ostringstream sel;
-		sel << "SELECT edit_spellfail, overedit_spellfail, overedit_dispel_bonus "
-			   "FROM character_stats WHERE toon_id="
-			<< toon_id << " LIMIT 1";
-		if(mysql_query(h, sel.str().c_str()) == 0) {
-			if(MYSQL_RES* res = mysql_store_result(h)) {
-				if(MYSQL_ROW row = mysql_fetch_row(res)) {
-					out.have_spellfail = true;
-					out.edit_spellfail = row[0] ? std::atoi(row[0]) : 0;
-					out.overedit_spellfail = row[1] ? std::atoi(row[1]) : 0;
-					out.overedit_dispel_bonus = row[2] ? std::atoi(row[2]) : 0;
-				}
-				mysql_free_result(res);
+	std::ostringstream sel;
+	sel << "SELECT damage_type, edit_value, overedit_value FROM character_resistance "
+		   "WHERE toon_id=" << toon_id << " AND (edit_value <> 0 OR overedit_value <> 0)";
+	if(mysql_query(h, sel.str().c_str()) == 0) {
+		if(MYSQL_RES* res = mysql_store_result(h)) {
+			while(MYSQL_ROW row = mysql_fetch_row(res)) {
+				out.resist.push_back({legacy_parse_int(row[0]),
+									  legacy_parse_int(row[1]),
+									  legacy_parse_int(row[2])});
 			}
-		}
-	}
-	{
-		std::ostringstream sel;
-		sel << "SELECT damage_type, edit_value, overedit_value FROM character_resistance "
-			   "WHERE toon_id=" << toon_id << " AND (edit_value <> 0 OR overedit_value <> 0)";
-		if(mysql_query(h, sel.str().c_str()) == 0) {
-			if(MYSQL_RES* res = mysql_store_result(h)) {
-				while(MYSQL_ROW row = mysql_fetch_row(res)) {
-					out.resist.push_back({row[0] ? std::atoi(row[0]) : 0,
-										  row[1] ? std::atoi(row[1]) : 0,
-										  row[2] ? std::atoi(row[2]) : 0});
-				}
-				mysql_free_result(res);
-			}
+			mysql_free_result(res);
 		}
 	}
 	return out;
@@ -600,16 +607,6 @@ LegacyEditExtras legacy_snapshot_edit_extras(odb::database* db, unsigned long lo
 
 void legacy_restore_edit_extras(odb::database* db, unsigned long long toon_id,
 								const LegacyEditExtras& ex) {
-	if(ex.have_spellfail &&
-	   (ex.edit_spellfail != 0 || ex.overedit_spellfail != 0 ||
-		ex.overedit_dispel_bonus != 0)) {
-		std::ostringstream upd;
-		upd << "UPDATE character_stats SET edit_spellfail=" << ex.edit_spellfail
-			<< ", overedit_spellfail=" << ex.overedit_spellfail
-			<< ", overedit_dispel_bonus=" << ex.overedit_dispel_bonus
-			<< " WHERE toon_id=" << toon_id;
-		db->execute(upd.str().c_str());
-	}
 	for(const auto& r : ex.resist) {
 		std::ostringstream ups;
 		ups << "INSERT INTO character_resistance "
@@ -671,18 +668,18 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 		t.tracer(logTracer);
 
 		/* Non perdere edit_pool gia' in MySQL: .dat legacy di solito e' a zero. */
-		char_edit_pool_data saved_pool {};
+		LegacyEditPoolSnapshot saved_pool {};
 		const bool keep_pool = legacy_snapshot_edit_pool(db, pg->id, saved_pool);
 		if(keep_pool) {
-			st.edit_pool = saved_pool;
+			st.edit_pool = saved_pool.pool;
 		}
 
-		/* Spellfail e resistenze editpool non sono nel .dat: snapshot e ripristino. */
+		/* Resistenze editpool non sono nel .dat: snapshot e ripristino. */
 		const LegacyEditExtras extras = legacy_snapshot_edit_extras(db, pg->id);
 
 		legacy_delete_character_rows(db, pg->id);
 		legacy_insert_core(db, pg->id, st);
-		legacy_insert_stats(db, pg->id, st);
+		legacy_insert_stats(db, pg->id, st, saved_pool);
 		report.classes = legacy_insert_classes(db, pg->id, st);
 		(void)legacy_insert_level_hp(db, pg->id, st);
 		report.skills = legacy_insert_skills(db, pg->id, st);
@@ -704,12 +701,15 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 			report.inventory = legacy_insert_rent(db, pg->id, rent);
 		}
 
+		toon_mark_migrated_tx(db, pg->id, CHARACTER_MIGRATION_SCHEMA_VERSION);
+
+		t.commit();
+
 #if DEATH_FIX
 		{
-			char deadpath[256];
-			std::snprintf(deadpath, sizeof(deadpath), "%s/%s.dead", PLAYERS_DIR,
-						  lower(st.name));
-			FILE* fdeath = std::fopen(deadpath, "r");
+			const std::string deadpath =
+				std::string(PLAYERS_DIR) + "/" + lower(st.name) + ".dead";
+			FILE* fdeath = std::fopen(deadpath.c_str(), "r");
 			if(fdeath) {
 				long snap_exp = 0;
 				long snap_at = 0;
@@ -720,14 +720,11 @@ bool legacy_import_character_mysql(const char* file_name, LegacyImportReport& re
 			}
 		}
 #endif
-
-		toon_mark_migrated_tx(db, pg->id, CHARACTER_MIGRATION_SCHEMA_VERSION);
-
-		t.commit();
 		resist_edit_persisted_store(pg->name.c_str(), extras.resist);
-		mudlog(LOG_CHECK, "legacy_import: %s kept spellfail %d/%d and %zu editpool resistance(s)",
-			   pg->name.c_str(), extras.edit_spellfail, extras.overedit_spellfail,
-			   extras.resist.size());
+		mudlog(LOG_CHECK,
+			   "legacy_import: %s kept spellfail %d/%d, dispel_bonus %d and %zu editpool resistance(s)",
+			   pg->name.c_str(), saved_pool.edit_spellfail, saved_pool.overedit_spellfail,
+			   saved_pool.overedit_dispel_bonus, extras.resist.size());
 
 		report.ok = true;
 		report.toon_id = pg->id;

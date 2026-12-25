@@ -198,8 +198,11 @@ void ensure_listed_vnum_cache(DB* db) {
 	}
 	if(db) {
 		try {
-			odb::connection_ptr cp(db->connection());
-			auto& mc = static_cast<odb::mysql::connection&>(*cp);
+			const bool in_tx = odb::transaction::has_current();
+			odb::connection_ptr owned;
+			odb::connection& conn = in_tx ? odb::transaction::current().connection()
+										  : *(owned = db->connection());
+			auto& mc = static_cast<odb::mysql::connection&>(conn);
 			MYSQL* h = mc.handle();
 			if(mysql_query(h, "SELECT vnum FROM clan_symbol WHERE active=1") == 0) {
 				MYSQL_RES* res = mysql_store_result(h);
@@ -666,6 +669,67 @@ bool clan_symbol_is_listed_vnum(unsigned vnum) {
 	DB* db = Sql::getMysql();
 	ensure_listed_vnum_cache(db);
 	return listed_vnum_cache.count(vnum) != 0;
+}
+
+unsigned long long clan_symbol_find_active_instance(unsigned vnum,
+													unsigned* out_base_vnum) {
+	if(out_base_vnum) {
+		*out_base_vnum = 0;
+	}
+	if(vnum == 0) {
+		return 0;
+	}
+	DB* db = Sql::getMysql();
+	if(!db) {
+		return 0;
+	}
+	ensure_listed_vnum_cache(db);
+	if(listed_vnum_cache.count(vnum) == 0) {
+		return 0;
+	}
+	try {
+		const bool in_tx = odb::transaction::has_current();
+		odb::connection_ptr owned;
+		odb::connection& conn = in_tx ? odb::transaction::current().connection()
+									  : *(owned = db->connection());
+		auto& mc = static_cast<odb::mysql::connection&>(conn);
+		MYSQL* h = mc.handle();
+		std::ostringstream sql;
+		sql << "SELECT cs.instance_id, oi.base_vnum "
+			   "FROM clan_symbol cs "
+			   "INNER JOIN object_instance oi ON oi.id = cs.instance_id "
+			   "WHERE cs.vnum=" << vnum
+			<< " AND cs.active=1 AND cs.instance_id IS NOT NULL "
+			   "AND oi.deleted=0 LIMIT 1";
+		if(mysql_query(h, sql.str().c_str()) != 0) {
+			mudlog(LOG_SYSERR, "clan_symbol_find_active_instance(%u): %s", vnum,
+				   mysql_error(h));
+			return 0;
+		}
+		MYSQL_RES* res = mysql_store_result(h);
+		if(!res) {
+			return 0;
+		}
+		unsigned long long iid = 0;
+		unsigned base = 0;
+		if(MYSQL_ROW row = mysql_fetch_row(res)) {
+			iid = parse_ull(row[0]);
+			base = parse_u(row[1]);
+		}
+		mysql_free_result(res);
+		if(iid == 0 || base == 0) {
+			return 0;
+		}
+		if(out_base_vnum) {
+			*out_base_vnum = base;
+		}
+		return iid;
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "clan_symbol_find_active_instance(%u): %s", vnum,
+			   e.what());
+		return 0;
+	}
 }
 
 bool clan_symbol_can_wear(struct char_data* ch, const struct obj_data* obj) {

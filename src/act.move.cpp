@@ -30,6 +30,7 @@
 /***************************  Local    include ************************************/
 #include "act.move.hpp"
 #include "str_ci.hpp"        // str_istarts_with
+#include "mud_color.hpp"     // split_mud_color_edges, capitalize_mud_text
 #include "act.info.hpp"
 #include "act.off.hpp"       // for clearpath_move
 #include "act.other.hpp"
@@ -133,134 +134,576 @@ std::string move_to_lower_ascii(std::string word) {
 	return word;
 }
 
-bool move_is_article_word(const std::string& word) {
-	const std::string lower = move_to_lower_ascii(word);
-	return lower == "il" || lower == "lo" || lower == "la" || lower == "i" || lower == "gli" ||
-	       lower == "le" || lower == "uno" || lower == "una" || lower == "un" || lower == "the" ||
-	       lower == "a" || lower == "an";
+bool move_is_space(char c) {
+	return std::isspace(static_cast<unsigned char>(c)) != 0;
 }
 
-std::string move_pluralize_article(const std::string& word) {
-	const std::string lower = move_to_lower_ascii(word);
-	if(lower == "il" || lower == "lo" || lower == "un") {
-		return "i";
-	}
-	if(lower == "la" || lower == "una") {
-		return "le";
-	}
-	if(lower == "uno") {
-		return word;
-	}
-	return word;
+bool move_ends_with(std::string_view s, std::string_view suffix) {
+	return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-/** Nomi propri brevi in -e (Niobe, Sara): non "Niobe" -> "Niobi". Non blocca "Avventuriero" -> "avventurieri". */
-bool move_is_likely_given_name(const std::string& word) {
-	if(word.size() < 3 || word.size() > 7) {
-		return false;
-	}
-	if(word[0] < 'A' || word[0] > 'Z') {
-		return false;
-	}
-	if(move_is_article_word(word)) {
-		return false;
-	}
-	const char last = static_cast<char>(std::tolower(static_cast<unsigned char>(word.back())));
-	return last == 'e';
+bool move_starts_with(std::string_view s, std::string_view prefix) {
+	return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
 }
 
-bool move_pluralize_e_ending(const std::string& word) {
-	if(word.size() < 6) {
-		return false;
-	}
-	const std::string lower = move_to_lower_ascii(word);
-	return lower.size() >= 4 &&
-	       (lower.compare(lower.size() - 4, 4, "ente") == 0 || lower.compare(lower.size() - 4, 4, "ante") == 0 ||
-	        lower.compare(lower.size() - 3, 3, "ale") == 0 || lower.compare(lower.size() - 3, 3, "ile") == 0 ||
-	        lower.compare(lower.size() - 3, 3, "oso") == 0 || lower.compare(lower.size() - 4, 4, "iere") == 0);
+template <std::size_t N>
+bool move_list_contains(const std::array<std::string_view, N>& list, std::string_view word) {
+	return std::find(list.begin(), list.end(), word) != list.end();
 }
 
-/** Plurale inglese sull'ultima parola del mob ("devil" -> "devils", "bone devil" -> "bone devils"). */
-std::string move_pluralize_english_s(std::string word) {
-	if(word.size() < 2 || word.find('-') != std::string::npos) {
-		return move_to_lower_ascii(word);
+/** Testo senza codici colore e, per ogni carattere visibile, la sua posizione nel testo grezzo. */
+struct MoveVisibleMap {
+	std::string text;
+	std::vector<std::size_t> at;
+};
+
+MoveVisibleMap move_visible_map(std::string_view raw) {
+	MoveVisibleMap v;
+	for(std::size_t i = 0; i < raw.size();) {
+		if(const std::size_t n = mud_color_code_len(raw, i)) {
+			i += n;
+			continue;
+		}
+		v.at.push_back(i);
+		v.text.push_back(raw[i++]);
 	}
-	const std::string lower = move_to_lower_ascii(word);
-	const char last = lower.back();
-	const char prev = lower.size() >= 2 ? lower[lower.size() - 2] : '\0';
-	const auto endsWith = [&lower](const char* suffix) {
-		const std::size_t n = std::strlen(suffix);
-		return lower.size() >= n && lower.compare(lower.size() - n, n, suffix) == 0;
+	return v;
+}
+
+/** Posizione grezza subito dopo il carattere visibile k-1 (0 se k == 0). */
+std::size_t move_raw_after_visible(const MoveVisibleMap& v, std::size_t k) {
+	return k == 0 ? 0 : v.at[k - 1] + 1;
+}
+
+/** Sostituisce le lettere visibili di rawTok con newVis, lasciando i codici colore al loro posto.
+ *  Il prefisso comune (senza distinguere maiuscole) resta dov'e'; il resto viene sostituito
+ *  in corrispondenza del primo carattere cambiato. */
+std::string move_rebuild_token(std::string_view rawTok, std::string_view newVis) {
+	const MoveVisibleMap v = move_visible_map(rawTok);
+	std::size_t p = 0;
+	while(p < v.text.size() && p < newVis.size() &&
+	      std::tolower(static_cast<unsigned char>(v.text[p])) == std::tolower(static_cast<unsigned char>(newVis[p]))) {
+		++p;
+	}
+	std::string out;
+	std::size_t vi = 0;
+	bool inserted = false;
+	for(std::size_t i = 0; i < rawTok.size();) {
+		if(const std::size_t n = mud_color_code_len(rawTok, i)) {
+			out.append(rawTok.substr(i, n));
+			i += n;
+			continue;
+		}
+		if(vi < p) {
+			out.push_back(newVis[vi]);
+		}
+		else if(!inserted) {
+			out.append(newVis.substr(p));
+			inserted = true;
+		}
+		++vi;
+		++i;
+	}
+	if(!inserted) {
+		out.append(newVis.substr(p));
+	}
+	return out;
+}
+
+/** Divide raw in tratti alternati di parole e spazi (i codici colore restano nel tratto in cui si trovano). */
+struct MoveRawPart {
+	bool space;
+	std::string text;
+};
+
+std::vector<MoveRawPart> move_raw_tokens(std::string_view raw) {
+	std::vector<MoveRawPart> parts;
+	std::string buf;
+	bool haveKind = false;
+	bool kind = false;
+	for(std::size_t i = 0; i < raw.size();) {
+		if(const std::size_t n = mud_color_code_len(raw, i)) {
+			buf.append(raw.substr(i, n));
+			i += n;
+			continue;
+		}
+		const bool sp = move_is_space(raw[i]);
+		if(!haveKind) {
+			kind = sp;
+			haveKind = true;
+		}
+		if(sp != kind) {
+			parts.push_back({kind, buf});
+			buf.clear();
+			kind = sp;
+		}
+		buf.push_back(raw[i++]);
+	}
+	if(!buf.empty()) {
+		parts.push_back({kind, buf});
+	}
+	return parts;
+}
+
+constexpr std::array<std::string_view, 54> kMovePreps = {
+    "di",   "del",  "dello", "della", "dei",   "degli", "delle", "dal",  "dallo", "dalla", "dai",  "dagli",
+    "dalle", "da",  "dell",  "a",     "al",    "allo",  "alla",  "ai",   "agli",  "alle",  "con",  "in",
+    "nel",  "nello", "nella", "nei",  "negli", "nelle", "su",    "sul",  "sullo", "sulla", "sui",  "sugli",
+    "sulle", "per", "of",    "che",   "senza", "fra",   "tra",   "come", "ed",    "e",     "ad",
+    "col",  "coi",  "cogli", "collo", "sulla", "tra",   "fra",
+};
+
+constexpr std::array<std::string_view, 9> kMovePrepPrefixes = {
+    "d'", "dell'", "all'", "dall'", "nell'", "sull'", "coll'", "agl'", "degl'",
+};
+
+bool move_is_prep_token(std::string_view rawTok) {
+	const std::string l = move_to_lower_ascii(move_visible_map(rawTok).text);
+	if(move_list_contains(kMovePreps, l)) {
+		return true;
+	}
+	return std::any_of(kMovePrepPrefixes.begin(), kMovePrepPrefixes.end(),
+	                   [&l](std::string_view p) { return move_starts_with(l, p); });
+}
+
+/** Articolo interno (nome proprio + epiteto): "Hassan il torturatore", "Coco the Cockatrice". */
+bool move_is_internal_article(std::string_view rawTok) {
+	const std::string l = move_to_lower_ascii(move_visible_map(rawTok).text);
+	return l == "il" || l == "la" || l == "lo" || l == "the" || move_starts_with(l, "l'");
+}
+
+constexpr std::array<std::string_view, 19> kMoveTitles = {
+    "re",    "king",   "queen",   "lord",  "lady",   "sir",  "regina", "principe", "principessa", "prince",
+    "princess", "conte", "dottor", "capitan", "cardinal", "brother", "madam", "miss", "padre",
+};
+
+/** Nomi comuni che nelle aree compaiono senza articolo iniziale (nomi propri esclusi). */
+constexpr std::array<std::string_view, 106> kMoveBareCommon = {
+    "arpia",      "avvoltoio",   "bigliettaio", "birraio",     "carro",      "cavallo",     "commensale",
+    "condor",     "coniatore",   "contadino",   "criminale",   "dragorco",   "druido",      "facchino",
+    "fattorino",  "foca",        "ghepardo",    "golem",       "guardian",   "iena",        "istruttore",
+    "leone",      "locandiere",  "macchinista", "magazziniere", "minatore",  "monaco",      "mulo",
+    "nana",       "nano",        "ombra",       "orafo",       "orchestra",  "orchetto",    "orsogufo",
+    "pachiderma", "pantera",     "poltergeist", "prestigiatore", "prigioniero", "psicotalpa", "ratto",
+    "recluta",    "ricercatore", "secondino",   "sentinella",  "sergente",   "servitore",   "servo",
+    "soldato",    "squilibrato", "stalliere",   "tagliatore",  "tesoriere",  "torturatore", "treant",
+    "civetta",    "hobgoblin",   "ladro",       "warrior",     "wizard",     "cleric",      "naga",
+    "bestigor",   "mandragora",  "tremito",     "anfisbena",   "orrore",      "automata",
+    "abitatore",  "anguilla",    "anima",       "animale",     "bibliotecario", "cacciatore", "calamaro",
+    "campione",   "cespuglio",   "cinghiale",   "demone",      "donna",      "drago",       "elementale",
+    "fuoco",      "gigante",     "grosso",      "guardia",     "guardiano",  "lupo",        "mamma",
+    "mercante",   "muffa",       "mummia",      "narvalo",     "nebbia",     "orco",        "pesce",
+    "piovra",     "protoplasma", "sostanza",    "serpente",    "spettro",    "scheletro",   "troll",
+    "custode",    "comandante",
+};
+
+constexpr std::array<std::string_view, 26> kMoveBareCommon2 = {
+    "capo",   "guerriero", "ragno",  "studente", "pellegrino", "fulmine", "minotauro", "gran", "mastro",
+    "verme",  "artiglio",  "coda",   "scaglia",  "soffio",     "hill",    "your",      "ice",  "cave",
+    "lesser", "umber",     "mob",    "papa'",    "mad",        "baron",   "dottor",    "bimbo",
+};
+
+/** Fra i nomi comuni senza articolo, quelli inglesi (plurale in -s). */
+constexpr std::array<std::string_view, 14> kMoveBareEnglish = {
+    "condor", "guardian", "poltergeist", "treant", "hobgoblin", "warrior", "wizard", "cleric",
+    "bestigor", "hill", "your", "ice", "cave", "lesser",
+};
+
+bool move_is_bare_common(std::string_view w) {
+	return move_list_contains(kMoveBareCommon, w) || move_list_contains(kMoveBareCommon2, w);
+}
+
+constexpr std::array<std::string_view, 40> kMoveInvariableIt = {
+    "re",     "golem",  "zombie", "enfan",  "ninja",  "cobra", "gorilla", "puma",   "panda",
+    "boa",    "lama",   "boia",   "koala",  "ogre",   "gargoyle", "banshee", "paria", "yeti",
+    "hobbit", "goblin", "troll",  "blu",    "viola",  "rosa",  "automata", "millepiedi",
+    "molto",  "poco",   "troppo", "quasi",  "sempre", "ancora", "appena", "meno",
+    "piu",    "piu'",   "non",    "ben",    "bene",   "male",
+};
+
+constexpr std::array<std::string_view, 7> kMoveMascAToI = {
+    "fantasma", "pigiama", "problema", "sistema", "poema", "diagramma", "scisma",
+};
+
+constexpr std::array<std::string_view, 8> kMoveMascAToIExact = {
+    "scriba", "eremita", "oplita", "ginnasta", "mozabita", "pachiderma", "protoplasma", "paria",
+};
+
+bool move_is_vowel(char c) {
+	return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+}
+
+/** Plurale italiano di una parola (gia' senza punteggiatura finale). fem = articolo femminile. */
+std::string move_italian_plural_word(std::string_view word, bool fem) {
+	const std::string lw = move_to_lower_ascii(std::string(word));
+	if(lw.size() < 2) {
+		return lw;
+	}
+	if(move_list_contains(kMoveInvariableIt, lw)) {
+		return lw;
+	}
+	if(lw.find('-') != std::string::npos) {
+		std::string out;
+		std::size_t start = 0;
+		while(true) {
+			const std::size_t dash = lw.find('-', start);
+			const std::string_view part = std::string_view(lw).substr(start, dash == std::string::npos ? std::string::npos : dash - start);
+			out += move_italian_plural_word(part, fem);
+			if(dash == std::string::npos) {
+				break;
+			}
+			out.push_back('-');
+			start = dash + 1;
+		}
+		return out;
+	}
+	const char last = lw.back();
+	const char prev = lw[lw.size() - 2];
+	if(lw == "ala") {
+		return "ali";
+	}
+	if(lw == "bue") {
+		return "buoi";
+	}
+	if(lw == "paio") {
+		return "paia";
+	}
+	if(lw == "uomo") {
+		return "uomini";
+	}
+	if(lw == "dio") {
+		return "dei";
+	}
+	if(lw.size() > 5 && move_ends_with(lw, "mente")) {
+		return lw; /* avverbi: "completamente" */
+	}
+	if(move_ends_with(lw, "ista")) {
+		return lw.substr(0, lw.size() - 1) + (fem ? "e" : "i");
+	}
+	if(!fem && (move_list_contains(kMoveMascAToIExact, lw) ||
+	            (move_ends_with(lw, "cida") && !move_ends_with(lw, "acida")) || move_ends_with(lw, "iatra"))) {
+		return lw.substr(0, lw.size() - 1) + "i";
+	}
+	if(!fem && move_list_contains(kMoveMascAToI, lw)) {
+		return lw.substr(0, lw.size() - 1) + "i";
+	}
+	if(lw == "antico") {
+		return "antichi";
+	}
+	if(move_ends_with(lw, "monaco") || move_ends_with(lw, "demoniaco")) {
+		return lw.substr(0, lw.size() - 2) + "ci";
+	}
+	if(move_ends_with(lw, "cia") || move_ends_with(lw, "gia")) {
+		const char before = lw.size() >= 4 ? lw[lw.size() - 4] : '\0';
+		if(before != '\0' && !move_is_vowel(before)) {
+			return lw.substr(0, lw.size() - 2) + "e"; /* roccia -> rocce */
+		}
+		return lw.substr(0, lw.size() - 1) + "e"; /* camicia -> camicie */
+	}
+	if(last == 'a' && (prev == 'c' || prev == 'g')) {
+		return lw.substr(0, lw.size() - 1) + "he";
+	}
+	if(last == 'o' && prev == 'c') {
+		if(lw.size() >= 3 && lw[lw.size() - 3] == 'i') {
+			return lw.substr(0, lw.size() - 1) + "i";
+		}
+		return lw.substr(0, lw.size() - 1) + "hi";
+	}
+	if(last == 'o' && prev == 'g') {
+		return lw.substr(0, lw.size() - 1) + "hi";
+	}
+	if(last == 'o' && prev == 'i') {
+		if(lw == "zio") {
+			return "zii";
+		}
+		return lw.substr(0, lw.size() - 1); /* vecchio -> vecchi */
+	}
+	if(last == 'o') {
+		return lw.substr(0, lw.size() - 1) + "i";
+	}
+	if(last == 'a') {
+		return lw.substr(0, lw.size() - 1) + "e";
+	}
+	if(last == 'e') {
+		if(lw.size() <= 2 || move_ends_with(lw, "ie")) {
+			return lw;
+		}
+		return lw.substr(0, lw.size() - 1) + "i";
+	}
+	return lw;
+}
+
+constexpr std::array<std::string_view, 7> kMoveEngNotMen = {
+    "human", "shaman", "talisman", "ottoman", "roman", "german", "norman",
+};
+
+std::string move_english_plural_simple(const std::string& lw) {
+	if(lw == "sheep" || lw == "fish" || lw == "deer" || lw == "species" || lw == "series") {
+		return lw;
+	}
+	if(lw == "man") {
+		return "men";
+	}
+	if(lw == "woman") {
+		return "women";
+	}
+	if(lw == "child") {
+		return "children";
+	}
+	if(lw == "elf") {
+		return "elves";
+	}
+	if(lw == "wolf" || (lw.size() > 4 && move_ends_with(lw, "wolf"))) {
+		return lw.substr(0, lw.size() - 4) + "wolves";
+	}
+	if(lw == "dwarf") {
+		return "dwarves";
+	}
+	if(lw == "mouse") {
+		return "mice";
+	}
+	if(lw == "thief") {
+		return "thieves";
+	}
+	if(lw == "person") {
+		return "people";
+	}
+	if(lw.size() > 5 && move_ends_with(lw, "woman")) {
+		return lw.substr(0, lw.size() - 5) + "women";
+	}
+	if(lw.size() > 3 && move_ends_with(lw, "man") && !move_list_contains(kMoveEngNotMen, lw)) {
+		return lw.substr(0, lw.size() - 3) + "men";
+	}
+	if(lw.size() < 2) {
+		return lw.empty() ? lw : lw + "s";
+	}
+	const char last = lw.back();
+	const char prev = lw[lw.size() - 2];
+	if(last == 'y' && !move_is_vowel(prev)) {
+		return lw.substr(0, lw.size() - 1) + "ies";
+	}
+	if(move_ends_with(lw, "ss") || move_ends_with(lw, "sh") || move_ends_with(lw, "ch") || last == 'x' ||
+	   last == 'z' || last == 's') {
+		return lw + "es";
+	}
+	return lw + "s";
+}
+
+/** Plurale inglese; nei nomi con trattino pluralizza la parte dopo l'ultimo '-'. */
+std::string move_english_plural_word(std::string_view word) {
+	const std::string lw = move_to_lower_ascii(std::string(word));
+	const std::size_t dash = lw.rfind('-');
+	if(dash != std::string::npos) {
+		return lw.substr(0, dash + 1) + move_english_plural_simple(lw.substr(dash + 1));
+	}
+	return move_english_plural_simple(lw);
+}
+
+struct MoveSplitTail {
+	std::string body;
+	std::string tail;
+};
+
+/** Stacca dalla fine un eventuale " [quest]" (anche con codici colore dentro) e la punteggiatura . ! ? */
+MoveSplitTail move_detach_trailing(const std::string& core) {
+	const MoveVisibleMap v = move_visible_map(core);
+	const std::string& vis = v.text;
+	const std::size_t end = vis.size();
+	std::size_t tailStart = end;
+	std::size_t e = end;
+	while(e > 0 && move_is_space(vis[e - 1])) {
+		--e;
+	}
+	if(e >= 7 && move_to_lower_ascii(vis.substr(e - 7, 7)) == "[quest]") {
+		const std::size_t s = e - 7;
+		std::size_t s2 = s;
+		while(s2 > 0 && move_is_space(vis[s2 - 1])) {
+			--s2;
+		}
+		if(s2 < s) {
+			tailStart = s2;
+			e = s2;
+		}
+	}
+	std::size_t p = e;
+	while(p > 0 && (vis[p - 1] == '.' || vis[p - 1] == '!' || vis[p - 1] == '?')) {
+		--p;
+	}
+	if(p < e) {
+		tailStart = p;
+	}
+	if(tailStart == end) {
+		return {core, std::string()};
+	}
+	const std::size_t cut = move_raw_after_visible(v, tailStart);
+	return {core.substr(0, cut), core.substr(cut)};
+}
+
+enum class MovePluralMode { English, AlreadyPlural, Italian, NoArticle };
+
+struct MoveClassified {
+	MovePluralMode mode;
+	std::string rest;
+	bool fem;
+};
+
+MoveClassified move_classify_article(const std::string& body) {
+	const MoveVisibleMap v = move_visible_map(body);
+	const std::string& vis = v.text;
+	std::size_t lead = 0;
+	while(lead < vis.size() && move_is_space(vis[lead])) {
+		++lead;
+	}
+	const std::string_view tail = std::string_view(vis).substr(lead);
+	const auto cutAfter = [&](std::size_t visibleLen) {
+		std::string r = body.substr(move_raw_after_visible(v, lead + visibleLen));
+		const MoveVisibleMap rv = move_visible_map(r);
+		std::size_t s = 0;
+		while(s < rv.text.size() && move_is_space(rv.text[s])) {
+			++s;
+		}
+		if(s > 0) {
+			r = r.substr(move_raw_after_visible(rv, s));
+		}
+		return r;
 	};
-
-	if(last == 'y' && prev != '\0' && std::strchr("aeiou", prev) == nullptr) {
-		word.pop_back();
-		word += "ies";
+	const auto matches = [&tail](std::string_view art) {
+		return tail.size() > art.size() && move_to_lower_ascii(std::string(tail.substr(0, art.size()))) == art;
+	};
+	for(const std::string_view art : {std::string_view("the "), std::string_view("an "), std::string_view("a ")}) {
+		if(matches(art)) {
+			return {MovePluralMode::English, cutAfter(art.size()), false};
+		}
 	}
-	else if(endsWith("ss") || endsWith("sh") || endsWith("ch") || last == 'x' || last == 'z' ||
-	        last == 's') {
-		word += "es";
+	for(const std::string_view art : {std::string_view("gli "), std::string_view("le "), std::string_view("i ")}) {
+		if(matches(art)) {
+			return {MovePluralMode::AlreadyPlural, cutAfter(art.size()), false};
+		}
 	}
-	else {
-		word += 's';
+	struct ItalianArticle {
+		std::string_view art;
+		bool fem;
+	};
+	constexpr std::array<ItalianArticle, 8> kItalianArticles = {{
+	    {"uno ", false}, {"una ", true}, {"un'", true}, {"un ", false},
+	    {"il ", false},  {"lo ", false}, {"la ", true}, {"l'", false},
+	}};
+	for(const ItalianArticle& a : kItalianArticles) {
+		if(matches(a.art)) {
+			return {MovePluralMode::Italian, cutAfter(a.art.size()), a.fem};
+		}
 	}
-	return move_to_lower_ascii(word);
+	return {MovePluralMode::NoArticle, body.substr(move_raw_after_visible(v, lead)), false};
 }
 
-std::string move_pluralize_word(std::string word, bool englishNounTail, bool italianLastEnding) {
-	if(word.size() < 2) {
-		return word;
+/** Plurale del nome del mob (senza il numero davanti), codici colore ai bordi gia' tolti. */
+std::string move_pluralize_core(const std::string& core) {
+	const MoveSplitTail dt = move_detach_trailing(core);
+	MoveClassified c = move_classify_article(dt.body);
+	if(c.mode == MovePluralMode::AlreadyPlural) {
+		return c.rest + dt.tail;
 	}
-	if(move_is_article_word(word)) {
-		return move_pluralize_article(word);
+	const std::vector<MoveRawPart> parts = move_raw_tokens(c.rest);
+	std::vector<std::size_t> tokIdx;
+	for(std::size_t i = 0; i < parts.size(); ++i) {
+		if(!parts[i].space) {
+			tokIdx.push_back(i);
+		}
 	}
-	if(move_is_likely_given_name(word)) {
-		return word;
+	if(tokIdx.empty()) {
+		return c.rest + dt.tail;
 	}
-	const auto lower = [&word](std::size_t i) {
-		return static_cast<char>(std::tolower(static_cast<unsigned char>(word[i])));
+	std::vector<std::string> words;
+	for(const std::size_t i : tokIdx) {
+		words.push_back(move_visible_map(parts[i].text).text);
+	}
+	const auto stripPunct = [](std::string w) {
+		while(!w.empty() && (w.back() == '.' || w.back() == '!' || w.back() == '?')) {
+			w.pop_back();
+		}
+		return w;
 	};
-	const char last = lower(word.size() - 1);
-	const char prev = lower(word.size() - 2);
-
-	if(word.size() >= 3 && lower(word.size() - 3) == 'c' && prev == 'i' && last == 'a') {
-		word.back() = 'e';
+	if(c.mode == MovePluralMode::NoArticle) {
+		const std::string visRest = move_visible_map(c.rest).text;
+		bool internalArticle = false;
+		for(std::size_t j = 1; j < tokIdx.size(); ++j) {
+			if(move_is_internal_article(parts[tokIdx[j]].text)) {
+				internalArticle = true;
+			}
+		}
+		const std::string first = move_to_lower_ascii(stripPunct(words[0]));
+		if(visRest.find(',') != std::string::npos || internalArticle || move_list_contains(kMoveTitles, first) ||
+		   first == "mad" || first == "baron" || !move_is_bare_common(first)) {
+			return c.rest + dt.tail;
+		}
 	}
-	else if(last == 'a' && prev == 'c') {
-		word.pop_back();
-		word += "he";
+	/* testa: fino alla prima preposizione (esclusa) o alla prima parola con virgola (inclusa) */
+	std::size_t stop = tokIdx.size();
+	for(std::size_t j = 0; j < tokIdx.size(); ++j) {
+		if(j > 0 && move_is_prep_token(parts[tokIdx[j]].text)) {
+			stop = j;
+			break;
+		}
+		/* in inglese la virgola separa aggettivi ("The giant, purple sand worm"):
+		 * il nome da pluralizzare viene dopo, quindi non ferma la testa */
+		if(c.mode != MovePluralMode::English && words[j].find(',') != std::string::npos) {
+			stop = j + 1;
+			break;
+		}
 	}
-	else if(last == 'o' && prev == 'c') {
-		if(word.size() >= 3 && lower(word.size() - 3) == 'i') {
-			word.back() = 'i';
+	if(stop == 0) {
+		return c.rest + dt.tail;
+	}
+	if(c.mode == MovePluralMode::English && stop >= 2 && stop < tokIdx.size()) {
+		const std::string lwPrev = move_to_lower_ascii(stripPunct(words[stop - 1]));
+		if(lwPrev == "covered" || lwPrev == "dressed" || lwPrev == "clad" || lwPrev == "wrapped" || lwPrev == "armed") {
+			--stop;
+		}
+	}
+	if(c.mode == MovePluralMode::NoArticle) {
+		const std::string first = move_to_lower_ascii(stripPunct(words[0]));
+		if(!move_list_contains(kMoveBareEnglish, first) && first != "umber") {
+			c.mode = MovePluralMode::Italian;
 		}
 		else {
-			word.pop_back();
-			word += "hi";
+			const std::string lwLast = move_to_lower_ascii(stripPunct(words[stop - 1]));
+			const char lastCh = lwLast.empty() ? '\0' : lwLast.back();
+			c.mode = (lastCh == 'o' || lastCh == 'a' || lastCh == 'e' || lastCh == 'i') ? MovePluralMode::Italian
+			                                                                        : MovePluralMode::English;
 		}
 	}
-	else if(last == 'o' && prev == 'g') {
-		word.pop_back();
-		word += "hi";
+	const std::size_t stopPart = tokIdx[stop - 1];
+	std::string out;
+	for(std::size_t pi = 0; pi < parts.size(); ++pi) {
+		const MoveRawPart& part = parts[pi];
+		if(part.space || pi > stopPart) {
+			out += part.text;
+			continue;
+		}
+		const std::size_t j = static_cast<std::size_t>(std::find(tokIdx.begin(), tokIdx.end(), pi) - tokIdx.begin());
+		if(c.mode == MovePluralMode::English && j != stop - 1) {
+			out += part.text;
+			continue;
+		}
+		const MoveVisibleMap tv = move_visible_map(part.text);
+		std::size_t kend = tv.text.size();
+		while(kend > 0 && (tv.text[kend - 1] == '.' || tv.text[kend - 1] == '!' || tv.text[kend - 1] == '?' ||
+		                   tv.text[kend - 1] == ',')) {
+			--kend;
+		}
+		if(kend == 0) {
+			out += part.text;
+			continue;
+		}
+		const std::size_t cut = move_raw_after_visible(tv, kend);
+		const std::string coreRaw = part.text.substr(0, cut);
+		const std::string punctRaw = part.text.substr(cut);
+		const std::string cv = tv.text.substr(0, kend);
+		const std::string nv = c.mode == MovePluralMode::English ? move_english_plural_word(cv)
+		                                                         : move_italian_plural_word(cv, c.fem);
+		out += move_rebuild_token(coreRaw, nv) + punctRaw;
 	}
-	else if(word.size() >= 4 && lower(word.size() - 3) == 'a' && lower(word.size() - 2) == 'l' &&
-	        last == 'e') {
-		word[word.size() - 2] = 'i';
-		word.pop_back();
-	}
-	else if(last == 'o' && (!englishNounTail || italianLastEnding)) {
-		word.back() = 'i';
-	}
-	else if(last == 'a' && (!englishNounTail || italianLastEnding)) {
-		word.back() = 'e';
-	}
-	else if(last == 'e' && move_pluralize_e_ending(word)) {
-		word.back() = 'i';
-	}
-	else if(englishNounTail) {
-		return move_pluralize_english_s(word);
-	}
-	return move_to_lower_ascii(word);
+	return out + dt.tail;
 }
 
 /** true se lo short_descr comincia con un articolo italiano ("una lucertola",
@@ -279,42 +722,16 @@ bool move_has_italian_article(const char* label) {
 	});
 }
 
-std::string move_pluralize_phrase(const std::string& phrase, bool italianName = false) {
-	std::istringstream words(phrase);
-	std::vector<std::string> tokens;
-	std::string token;
-	while(words >> token) {
-		tokens.push_back(token);
-	}
-	if(tokens.empty()) {
-		return phrase;
-	}
-	bool priorItalian = false;
-	std::ostringstream os;
-	for(std::size_t i = 0; i < tokens.size(); ++i) {
-		if(i > 0) {
-			os << ' ';
-		}
-		const bool lastToken = (i + 1 == tokens.size());
-		const std::string inLower = move_to_lower_ascii(tokens[i]);
-		const bool italianLastEnding =
-		    priorItalian || (lastToken && italianName) ||
-		    (lastToken && tokens.size() == 1 &&
-		     inLower.back() == 'o');
-		const std::string out = move_pluralize_word(tokens[i], lastToken, italianLastEnding);
-		if(!lastToken && out != inLower) {
-			priorItalian = true;
-		}
-		os << out;
-	}
-	return os.str();
-}
 
 /** Es. total=4, "un avventuriero perduto" -> "Quattro avventurieri perduti". */
 std::string move_group_counted_label(struct char_data* ch, int total) {
-	const std::string base = move_strip_leading_article(move_actor_label(ch));
+	/* i codici colore ai bordi ("$c0008un pipistrello$c0007") vanno tolti prima
+	 * di guardare articolo e plurale, poi riattaccati attorno al risultato */
+	const MudColorEdges edges = split_mud_color_edges(move_actor_label(ch));
+	const std::string core(edges.core);
+	const std::string base = move_strip_leading_article(core.c_str());
 	if(total <= 1) {
-		return base;
+		return std::string(edges.prefix) + base + std::string(edges.suffix);
 	}
 	std::ostringstream os;
 	std::string countPart;
@@ -331,7 +748,8 @@ std::string move_group_counted_label(struct char_data* ch, int total) {
 		const char* const color = (total >= 4) ? "$c0009" : "$c0011";
 		countPart = std::string(color) + countPart + "$c0007";
 	}
-	os << countPart << ' ' << move_pluralize_phrase(base, move_has_italian_article(move_actor_label(ch)));
+	os << countPart << ' ' << edges.prefix
+	   << move_pluralize_core(core) << edges.suffix;
 	return os.str();
 }
 
@@ -343,21 +761,21 @@ std::string move_npc_subject_label(struct char_data* ch) {
 	if(!IS_NPC(ch)) {
 		return (ch->player.name != nullptr) ? ch->player.name : "?";
 	}
-	const char* const label = move_actor_label(ch);
-	std::string out;
-	if(move_has_italian_article(label)) {
+	const MudColorEdges edges = split_mud_color_edges(move_actor_label(ch));
+	const std::string core(edges.core);
+	std::string out(edges.prefix);
+	if(move_has_italian_article(core.c_str())) {
 		/* articolo gia' giusto nello short_descr ("una lucertola"): non usare
 		 * UNUNA, che dipende dal sesso del mob e darebbe "Un lucertola" */
-		out = label;
+		out += core;
 	}
 	else {
 		std::ostringstream os;
-		os << UNUNA(ch) << ' ' << move_strip_leading_article(label);
-		out = os.str();
+		os << UNUNA(ch) << ' ' << move_strip_leading_article(core.c_str());
+		out += os.str();
 	}
-	if(!out.empty()) {
-		out[0] = static_cast<char>(UPPER(out[0]));
-	}
+	out += edges.suffix;
+	capitalize_mud_text(out);
 	return out;
 }
 
@@ -375,19 +793,7 @@ std::string move_npc_pers_label(struct char_data* ch, struct char_data* observer
 }
 
 void move_capitalize_message(std::string& msg) {
-	if(msg.size() > 1 && msg[1] == '$') {
-		if(msg.size() > 7) {
-			msg[7] = static_cast<char>(UPPER(msg[7]));
-		}
-	}
-	else if(!msg.empty() && msg[0] == '$') {
-		if(msg.size() > 6) {
-			msg[6] = static_cast<char>(UPPER(msg[6]));
-		}
-	}
-	else if(!msg.empty()) {
-		msg[0] = static_cast<char>(UPPER(msg[0]));
-	}
+	capitalize_mud_text(msg);
 }
 
 std::string move_format_departure(struct char_data* ch, int dir, int total) {

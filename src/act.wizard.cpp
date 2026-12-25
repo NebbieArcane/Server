@@ -7641,6 +7641,7 @@ long refund_apply_items(struct char_data* ch, const std::string& name, RefundRes
 		const int before = refund_count_objs(victim->carrying);
 		obj_store_to_char_by_parent(victim, rows, nullptr);
 		const int given = refund_count_objs(victim->carrying) - before;
+		edit_pool_migrate_char(victim);
 		do_save(victim, "", 0);
 		msg << "Refund " << label << ": $c0011" << given << "$c0007 oggetti messi nell'inventario di $c0015"
 			<< name << "$c0007 (in gioco)";
@@ -9198,8 +9199,13 @@ void editpool_clear_pending(struct char_data* wiz) {
 	g_editpool_pending.erase(wiz);
 }
 
+/** Overedit a costo fisso (xp + rune + oro): tutti tranne drain/poison/charm. */
+[[nodiscard]] bool editpool_over_fixed_payment(const EditPoolPending& p) {
+	return p.on_over && !edit_pool_over_is_flexible(p.field);
+}
+
 void editpool_send_confirm_hint(struct char_data* ch, const EditPoolPending& p) {
-	if(p.on_over && (p.is_refund || !p.free_edit)) {
+	if(editpool_over_fixed_payment(p) && (p.is_refund || !p.free_edit)) {
 		send_to_char(
 			p.is_refund
 				? "Overedit a costo fisso: conferma rimborso con "
@@ -9274,15 +9280,17 @@ bool editpool_charge_or_refund(struct char_data* vict, const EditPoolPending& p,
 	if(out_gold != nullptr) {
 		*out_gold = 0;
 	}
-	/* overedit: costo fisso (xp + rune + oro interi), nessuno split */
-	if(!p.on_over &&
+	/* overedit: costo fisso (xp + rune + oro interi), nessuno split;
+	 * eccezione drain/poison/charm: split xp/rune/misto come edit normale */
+	const bool fixed_over = editpool_over_fixed_payment(p);
+	if(!fixed_over &&
 	   (pct_xp < 0 || pct_rune < 0 || pct_xp + pct_rune != 100)) {
 		return false;
 	}
 	const long long xp_part =
-		p.on_over ? p.cost_xp
-				  : (p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
-	const int pq_part = p.on_over ? p.cost_pq : (p.cost_pq * pct_rune) / 100;
+		fixed_over ? p.cost_xp
+				   : (p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
+	const int pq_part = fixed_over ? p.cost_pq : (p.cost_pq * pct_rune) / 100;
 	const long long gold_part = p.cost_gold; /* sempre intero, anche in over */
 
 	if(refund) {
@@ -9402,14 +9410,39 @@ void editpool_commit(struct char_data* wiz, EditPoolPending p, int pct_xp,
 		return;
 	}
 
+	/* Over: prima l'edit normale deve essere al cap (cap_pc > 0;
+	 * campi solo over come dispel_bonus, cap_pc 0, restano liberi). */
+	if(p.on_over && p.applied > 0) {
+		const int normal_cap = edit_listino_cap_pc(editpool_listino_code(p.field));
+		const int normal_now = static_cast<int>(edit_pool_active_ref(*vict, p.field));
+		if(normal_cap > 0 && normal_now < normal_cap) {
+			std::ostringstream msg;
+			if(vict == wiz) {
+				msg << "Prima devi portare a " << normal_cap << " l'edit normale di "
+					<< edit_pool_field_name(p.field)
+					<< " prima di poter acquistare l'overedit (ora " << normal_now
+					<< "/" << normal_cap << ").\n\r";
+			} else {
+				msg << GET_NAME(vict) << " deve prima avere l'edit normale di "
+					<< edit_pool_field_name(p.field) << " a " << normal_cap
+					<< " per l'overedit (ora " << normal_now << "/" << normal_cap
+					<< ").\n\r";
+			}
+			send_to_char(msg.str().c_str(), wiz);
+			editpool_clear_pending(wiz);
+			return;
+		}
+	}
+
 	const bool need_pay = p.is_refund || !p.free_edit;
 	long long paid_xp = 0;
 	int paid_pq = 0;
 	long long paid_gold = 0;
 	if(need_pay) {
 		const long long xp_part =
-			p.on_over ? p.cost_xp
-					  : (p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
+			editpool_over_fixed_payment(p)
+				? p.cost_xp
+				: (p.cost_xp * static_cast<long long>(pct_xp)) / 100LL;
 		if(!p.is_refund &&
 		   xp_part > static_cast<long long>(std::numeric_limits<int>::max())) {
 			send_to_char(
@@ -9586,7 +9619,7 @@ bool editpool_handle_ok_no(struct char_data* ch, const char* first,
 		return true;
 	}
 
-	if(p.on_over) {
+	if(editpool_over_fixed_payment(p)) {
 		/* overedit: costo fisso di listino, niente scelta xp/rune/misto */
 		if(*mode) {
 			send_to_char(
@@ -9796,6 +9829,29 @@ ACTION_FUNC(do_editpool) {
 		}
 	}
 
+	/* Over: prima l'edit normale deve essere al cap (cap_pc > 0;
+	 * campi solo over come dispel_bonus, cap_pc 0, restano liberi). */
+	if(on_over && requested > 0) {
+		const int normal_cap = edit_listino_cap_pc(listino_code);
+		const int normal_now = static_cast<int>(edit_pool_active_ref(*vict, *field));
+		if(normal_cap > 0 && normal_now < normal_cap) {
+			std::ostringstream msg;
+			if(vict == ch) {
+				msg << "Prima devi portare a " << normal_cap << " l'edit normale di "
+					<< edit_pool_field_name(*field)
+					<< " prima di poter acquistare l'overedit (ora " << normal_now
+					<< "/" << normal_cap << ").\n\r";
+			} else {
+				msg << GET_NAME(vict) << " deve prima avere l'edit normale di "
+					<< edit_pool_field_name(*field) << " a " << normal_cap
+					<< " per l'overedit (ora " << normal_now << "/" << normal_cap
+					<< ").\n\r";
+			}
+			send_to_char(msg.str().c_str(), ch);
+			return;
+		}
+	}
+
 	if(on_over && requested > 0) {
 		pend.is_refund = false;
 		const int room = std::max(0, over_cap - cur);
@@ -9943,7 +9999,23 @@ ACTION_FUNC(do_editpool) {
 			 << GetEffectiveResistance(vict, rt->bit)
 			 << "$c0007 (razza+classe+eq+edit, poi tetto PG)\n\r";
 	}
-	if(on_over) {
+	if(on_over && edit_pool_over_is_flexible(*field)) {
+		prev << "  over a slot: (base+(n-1)*base*inc/100) x artifact x class_mult;\n\r"
+			 << "  rune=ceil(over_rune x artifact) a slot (no class); "
+				"xp = totale / n classi, scalati a ogni classe.\n\r"
+			 << "  spesa/rimborso (unita' applicate): $c0014"
+			 << format_thousands(xp) << "$c0007 xp"
+			 << (n_cls > 1 ? " per ogni classe" : "") << "  oppure  $c0014"
+			 << format_thousands(pq) << "$c0007 rune";
+		if(gold > 0) {
+			prev << "  e $c0014" << format_thousands(gold) << "$c0007 oro";
+		}
+		prev << "\n\r";
+		if(n_cls > 1 && xp_total > xp) {
+			prev << "  totale xp listino (somma delle classi): $c0014"
+				 << format_thousands(xp_total) << "$c0007\n\r";
+		}
+	} else if(on_over) {
 		prev << "  over a slot: (base+(n-1)*base*inc/100) x artifact x class_mult;\n\r"
 			 << "  rune=ceil(over_rune x artifact) a slot (no class); "
 				"xp = totale / n classi, scalati a ogni classe; oro e rune no.\n\r"

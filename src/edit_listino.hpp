@@ -206,17 +206,23 @@ edit_listino_rows_for_apply(int apply_loc);
 
 /**
  * Avvisi step/cap per affect gia' sull'oggetto (stringa vuota se ok).
- * Cap e step del totale sono sul delta rispetto al prototipo.
+ * Step sul delta rispetto alla baseline; tetti per pezzo da edit_caps (canali
+ * combinati, [delta] e [trasferimento] separati, CON esclusa).
+ * baseline: quella gia' caricata dal chiamante; nullptr = la carica da qui
+ * (edit_cap_load_baseline: create per premi procarea / PAID_MALUS, o prototipo).
  * Non cambia i prezzi: i valori oltre cap o non multipli restano valutati.
  */
-[[nodiscard]] std::string edit_listino_obj_step_flags(const struct obj_data* obj);
+[[nodiscard]] std::string
+edit_listino_obj_step_flags(const struct obj_data* obj,
+							const struct obj_data* baseline = nullptr);
 
 /**
  * true se il nuovo modifier sullo slot `slot` (0-based) puo' essere salvato.
- * Rifiuta (false) solo se lo slot non e' valido o se il delta rispetto al
- * prototipo non e' un multiplo dello step listino (serve al prezzo).
+ * Rifiuta (false) solo se lo slot non e' valido o se il delta rispetto alla
+ * baseline (edit_cap_load_baseline) non e' un multiplo dello step listino
+ * (serve al prezzo).
  * `err` in italiano: errore se false; se true e non vuota e' un avviso
- * (cap sul delta, o singolo new_mod non multiplo dello step) da mostrare
+ * (tetti edit_caps, o singolo new_mod non multiplo dello step) da mostrare
  * dopo aver applicato il valore.
  */
 [[nodiscard]] bool edit_listino_accept_obj_mod(const struct obj_data* obj, int slot,

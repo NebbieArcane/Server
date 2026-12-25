@@ -65,6 +65,11 @@ void inventory_overflow_finish_persist(InventoryOverflowHold& hold, bool /*reatt
 	hold = {};
 }
 
+bool inventory_overflow_append(struct char_data* /*ch*/,
+							   const std::vector<struct obj_data*>& /*roots*/) {
+	return false;
+}
+
 void inventory_overflow_checkpoint_pulse(unsigned long /*now_pulse*/) {}
 
 void inventory_overflow_expire_stale() {}
@@ -959,6 +964,100 @@ bool inventory_overflow_begin_persist(struct char_data* ch, InventoryOverflowHol
 		   "inventory_overflow: persist %zu root(s) for %s (was %d, cap %d) - save then finish",
 		   hold.roots.size(), GET_NAME(pc), total, MAX_OBJ_SAVE);
 	return true;
+}
+
+bool inventory_overflow_append(struct char_data* ch,
+							   const std::vector<struct obj_data*>& roots) {
+	if(roots.empty()) {
+		return true;
+	}
+	if(!ch || !IS_PC(ch)) {
+		return false;
+	}
+
+	struct char_data* pc = overflow_resolve_toon_pc(ch);
+	if(!pc || !GET_NAME(pc) || !toon_is_migrated_by_name(GET_NAME(pc))) {
+		return false;
+	}
+
+	try {
+		const toonPtr pg = Sql::getOne<toon>(toonQuery::name == std::string(GET_NAME(pc)));
+		if(!pg || !pg->id) {
+			mudlog(LOG_SYSERR, "inventory_overflow_append: missing toon for %s", GET_NAME(pc));
+			return false;
+		}
+		DB* db = Sql::getMysql();
+		if(!db) {
+			return false;
+		}
+		const std::string toon_id = std::to_string(pg->id);
+
+		const std::unordered_set<struct obj_data*> separate_roots(roots.begin(), roots.end());
+		std::vector<OvFlatItem> flat;
+		int dummy_index = 0;
+		for(struct obj_data* r : roots) {
+			if(!r) {
+				continue;
+			}
+			overflow_clear_ids_on_obj_tree(r);
+			overflow_flatten_tree(r, nullptr, 0, dummy_index, separate_roots, flat);
+		}
+		if(flat.empty()) {
+			return true;
+		}
+
+		odb::transaction t(db->begin());
+		t.tracer(logTracer);
+		const unsigned long long base_idx_u = ov_mysql_scalar(
+			db, "SELECT IFNULL(MAX(list_index) + 1, 0) FROM character_inventory_overflow "
+				"WHERE toon_id = " +
+				toon_id + " AND (deleted = 0 OR deleted IS NULL)");
+		int next_index = (base_idx_u > 65535ULL) ? 65535 : static_cast<int>(base_idx_u);
+
+		int inserted = 0;
+		for(const OvFlatItem& item : flat) {
+			struct obj_data* obj = item.obj;
+			if(!obj) {
+				continue;
+			}
+			const unsigned long long parent_id =
+				item.parent && item.parent->db_overflow_id != 0 ? item.parent->db_overflow_id : 0;
+			const int list_idx = std::min(next_index, 65535);
+			if(next_index < 65535) {
+				++next_index;
+			}
+			const unsigned long long new_id =
+				overflow_insert_one_tx(db, toon_id, obj, parent_id, list_idx, item.depth);
+			if(new_id == 0) {
+				t.rollback();
+				for(struct obj_data* r : roots) {
+					overflow_clear_ids_on_obj_tree(r);
+				}
+				return false;
+			}
+			++inserted;
+		}
+		t.commit();
+
+		mudlog(LOG_PLAYERS,
+			   "inventory_overflow_append: deposited %d item(s) (%zu root(s)) for %s",
+			   inserted, roots.size(), GET_NAME(pc));
+		return true;
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "inventory_overflow_append(%s): %s", GET_NAME(pc), e.what());
+		for(struct obj_data* r : roots) {
+			overflow_clear_ids_on_obj_tree(r);
+		}
+		return false;
+	}
+	catch(const std::exception& e) {
+		mudlog(LOG_SYSERR, "inventory_overflow_append(%s): %s", GET_NAME(pc), e.what());
+		for(struct obj_data* r : roots) {
+			overflow_clear_ids_on_obj_tree(r);
+		}
+		return false;
+	}
 }
 
 void inventory_overflow_expire_stale() {
