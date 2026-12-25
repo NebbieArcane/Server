@@ -504,7 +504,9 @@ int CAN_SEE(struct char_data* s, struct char_data* o) {
 	if(!o || s->in_room < 0 || o->in_room < 0) {
 		return(FALSE);
 	}
-
+	if(s == o) {
+		return(TRUE);
+	}
 
 	if(o->invis_level > iSLev) {
 		return FALSE;
