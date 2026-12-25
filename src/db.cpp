@@ -4,6 +4,7 @@
  *ALARMUD*/
 /***************************  System  include ************************************/
 #include <algorithm>
+#include <charconv>
 #include <array>
 #include <cctype>
 #include <cerrno>
@@ -4778,6 +4779,7 @@ void boot_zones() {
  *********************************************************************** */
 
 static void read_mob_base_spellpower(FILE* fl, struct char_data* mob);
+static void read_mob_resistance_overrides(FILE* fl, struct char_data* mob);
 
 /* read a mobile from MOB_FILE */
 struct char_data* read_mobile(int nr, int type) {
@@ -5232,6 +5234,9 @@ struct char_data* read_mobile(int nr, int type) {
 
 	/* Baseline file/proto prima della razza (SyncImmunities = base + innate). */
 	CaptureImmunityBase(mob);
+
+	/* Righe opzionali 'R <TIPO> <VALORE>' (-100..+100) in fondo al mob nel .mob. */
+	read_mob_resistance_overrides(mob_f, mob);
 
 	/* set up things that all members of the race have */
 	SetRacialStuff(mob);
@@ -9562,6 +9567,123 @@ static void read_mob_base_spellpower(FILE* fl, struct char_data* mob) {
 		sp = 127;
 	}
 	GET_BASE_SPELLPOWER(mob) = static_cast<sbyte>(sp);
+}
+
+static int lookup_mob_resistance_index(std::string_view token) {
+	if(token.empty()) {
+		return -1;
+	}
+	auto eq_ci = [](std::string_view a, std::string_view b) {
+		if(a.size() != b.size()) {
+			return false;
+		}
+		for(std::size_t i = 0; i < a.size(); ++i) {
+			if(std::toupper(static_cast<unsigned char>(a[i])) !=
+			   std::toupper(static_cast<unsigned char>(b[i]))) {
+				return false;
+			}
+		}
+		return true;
+	};
+	for(int i = 0; immunity_names[i] != nullptr && immunity_names[i][0] != '\n'; ++i) {
+		if(eq_ci(token, immunity_names[i])) {
+			return i;
+		}
+	}
+	if(eq_ci(token, "ELEC") || eq_ci(token, "ELECTRICITY")) return 2;
+	if(eq_ci(token, "ENERGY")) return 3;
+	if(eq_ci(token, "BLUNT")) return 4;
+	if(eq_ci(token, "PIERCE")) return 5;
+	if(eq_ci(token, "SLASH")) return 6;
+	if(eq_ci(token, "DRAIN")) return 9;
+	if(eq_ci(token, "NONMAG")) return 13;
+	return -1;
+}
+
+static void read_mob_resistance_overrides(FILE* fl, struct char_data* mob) {
+	if(fl == nullptr || mob == nullptr) {
+		return;
+	}
+	for(;;) {
+		const long line_start = ftell(fl);
+		int ch = fgetc(fl);
+		while(ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+			ch = fgetc(fl);
+		}
+		if(ch != 'R' && ch != 'r') {
+			if(line_start >= 0) {
+				fseek(fl, line_start, SEEK_SET);
+			}
+			break;
+		}
+		const int sep = fgetc(fl);
+		if(sep != ' ' && sep != '\t') {
+			if(line_start >= 0) {
+				fseek(fl, line_start, SEEK_SET);
+			}
+			break;
+		}
+		std::string line;
+		int c = fgetc(fl);
+		while(c != EOF && c != '\n') {
+			if(c != '\r') {
+				line.push_back(static_cast<char>(c));
+			}
+			c = fgetc(fl);
+		}
+		std::size_t pos = 0;
+		while(pos < line.size()) {
+			while(pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) {
+				++pos;
+			}
+			if(pos >= line.size()) {
+				break;
+			}
+			const std::size_t tok_start = pos;
+			while(pos < line.size() && line[pos] != ' ' && line[pos] != '\t') {
+				++pos;
+			}
+			const std::string_view type_tok(line.data() + tok_start, pos - tok_start);
+			while(pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) {
+				++pos;
+			}
+			if(pos >= line.size()) {
+				break;
+			}
+			const std::size_t val_start = pos;
+			while(pos < line.size() && line[pos] != ' ' && line[pos] != '\t') {
+				++pos;
+			}
+			std::string_view val_tok(line.data() + val_start, pos - val_start);
+			if(val_tok.size() > 1 && val_tok.front() == '+') {
+				val_tok.remove_prefix(1);
+			}
+			int val = 0;
+			const auto [ptr, ec] = std::from_chars(val_tok.data(), val_tok.data() + val_tok.size(), val);
+			if(ec != std::errc{} || ptr != val_tok.data() + val_tok.size()) {
+				const std::string bad_val(val_tok);
+				mudlog(LOG_ERROR, "read_mob_resistance_overrides: valore non valido '%s' su mob #%d",
+					   bad_val.c_str(), mob_index[mob->nr].iVNum);
+				continue;
+			}
+			const int idx = lookup_mob_resistance_index(type_tok);
+			if(idx < 0) {
+				const std::string bad_type(type_tok);
+				mudlog(LOG_ERROR, "read_mob_resistance_overrides: tipo sconosciuto '%s' su mob #%d",
+					   bad_type.c_str(), mob_index[mob->nr].iVNum);
+				continue;
+			}
+			if(val < -100 || val > 100) {
+				const int clamped = std::clamp(val, -100, 100);
+				const std::string type_name(type_tok);
+				mudlog(LOG_ERROR,
+					   "read_mob_resistance_overrides: valore fuori range %d per '%s' su mob #%d (clampato a %d)",
+					   val, type_name.c_str(), mob_index[mob->nr].iVNum, clamped);
+				val = clamped;
+			}
+			SetMobBaseResistance(mob, idx, static_cast<short>(val));
+		}
+	}
 }
 
 void fwrite_flag(FILE* pFile, unsigned long ulFlags) {
