@@ -963,8 +963,31 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 	return(magic_user(mob,cmd,arg,mob,type));
 } /* end strahd */
 
-MOBSPECIAL_FUNC(banshee) {
+/* Ritratto di Lorelai (Invisible Kingdom): artifact, indossabile da tutti.
+ * Chi lo porta addosso non subisce il level drop della banshee di Lorelai. */
+#define PORTRAIT_LORELAI_IK  18458
 
+/* true se la vittima ha addosso, in qualunque slot, un oggetto il cui iVNum
+ * compare in wards (lista terminata da -1). */
+static bool victim_wears_ward(struct char_data* victim, const int* wards) {
+	for(int slot = 0; slot < MAX_WEAR; slot++) {
+		struct obj_data* obj = victim->equipment[slot];
+		if(!obj || obj->item_number < 0) {
+			continue;
+		}
+		const int iVNum = obj_index[obj->item_number].iVNum;
+		for(const int* w = wards; *w != -1; w++) {
+			if(iVNum == *w) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/* Corpo comune delle banshee. Il level drop e' inibito se la vittima indossa
+ * uno degli oggetti in wards; in quel caso alla stanza va refuse_msg. */
+static int banshee_common(struct char_data* ch, int cmd, const char* arg, struct char_data* mob, int type, const int* wards, const char* refuse_msg) {
 	struct char_data* tmp;
 
 	if(cmd) {
@@ -974,40 +997,42 @@ MOBSPECIAL_FUNC(banshee) {
 		return(FALSE);
 	}
 
-	if(ch->specials.fighting &&
-			(ch->specials.fighting->in_room == ch->in_room)) {
-		if(IS_DARK(ch->in_room))  {
+	if(ch->specials.fighting && (ch->specials.fighting->in_room == ch->in_room)) {
+		if(IS_DARK(ch->in_room)) {
 			for(tmp = real_roomp(ch->in_room)->people; tmp; tmp = tmp->next_in_room) {
 				if(tmp == ch || IS_IMMORTAL(tmp)) {
 					continue;
 				}
-				else {
-					act("$n wails loudly draining the life from your body!", TRUE, ch, 0, 0, TO_ROOM);
-					/* do wail damage stuff here */
-				}
-			} /* end for */
-
-
-		} /* not dark */   else if(number(0,1))  {
-			return(magic_user(mob,cmd,arg,mob,type));
-		}
-		else  {
-			tmp=ch->specials.fighting;
-			if(GetMaxLevel(tmp) <=1) {
-				mudlog(LOG_CHECK, "Banshee tried to drain char below level 1");
+				act("$n wails loudly draining the life from your body!", TRUE, ch, 0, 0, TO_ROOM);
 			}
-			else { /* if GetmaxLevel */
+		} else if(number(0,1)) {
+			return(magic_user(mob,cmd,arg,mob,type));
+		} else {
+			tmp = ch->specials.fighting;
+			if(victim_wears_ward(tmp, wards)) {
+				act(refuse_msg, FALSE, ch, 0, tmp, TO_ROOM);
+				return(FALSE);
+			}
+			if(GetMaxLevel(tmp) <= 1) {
+				mudlog(LOG_CHECK, "Banshee tried to drain char below level 1");
+			} else {
 				act("$n bites $N who looks drained!", FALSE, ch, 0, tmp, TO_ROOM);
 				act("$n bites you hard!", FALSE, ch, 0, tmp, TO_CHAR);
 				drop_level(tmp,BestClassBIT(tmp),FALSE);
-			} /* else GetMaxLevel */
+			}
 			set_title(tmp);
 			do_save(tmp,"",0);
 		}
-
-	} /* end she is fighting */
+	}
 
 	return(FALSE);
+} /* end banshee_common */
+
+/* Banshee di Ravenloft: protetta dalla Holy Item (la spada del sole e' per Strahd). */
+MOBSPECIAL_FUNC(banshee) {
+	static const int wards_ravenloft[] = { HOLY_ITEM_RAVENLOFT, -1 };
+	return(banshee_common(ch, cmd, arg, mob, type, wards_ravenloft,
+		"$n tries to bite $N, but is repelled by some powerful force!"));
 } /* end banshee */
 
 
@@ -4233,7 +4258,9 @@ MOBSPECIAL_FUNC(banshee_lorelai) {
 		return(FALSE);
 	}
 
-	return(banshee(ch,cmd,arg,mob,type));
+	static const int wards_ik[] = { PORTRAIT_LORELAI_IK, -1 };
+	return(banshee_common(ch, cmd, arg, mob, type, wards_ik,
+		"$n vede il ritratto di Lorelai indossato da $N e si ritrae con un lamento."));
 
 }
 
