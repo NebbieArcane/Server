@@ -6038,6 +6038,28 @@ static void QuestSpawnTarget(struct char_data* ch) {
         SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
         SET_BIT(quest_tgt->specials.affected_by, AFF_WATERBREATH);
         spell_quest(GetMaxLevel(ch)/2, quest_tgt, quest_tgt, 0);
+        /* Caster di alto livello: la preda guadagna difese extra. Player
+         * druido/mago/stregone/chierico di livello >= 50 -> scudo di fuoco;
+         * da >= 51 anche globo di tenebre. Affect permanenti e silenziosi
+         * (come fly/waterbreath/truesight). */
+        if(GetMaxLevel(ch) >= 50 &&
+                HasClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_SORCERER | CLASS_CLERIC)) {
+            struct affected_type af;
+            af.type      = SPELL_FIRESHIELD;
+            af.duration  = -1;
+            af.modifier  = 0;
+            af.location  = APPLY_NONE;
+            af.bitvector = AFF_FIRESHIELD;
+            affect_to_char(quest_tgt, &af);
+            if(GetMaxLevel(ch) >= 51) {
+                af.type      = SPELL_GLOBE_DARKNESS;
+                af.duration  = -1;
+                af.modifier  = 5;
+                af.location  = APPLY_HIDE;
+                af.bitvector = AFF_GLOBE_DARKNESS;
+                affect_to_char(quest_tgt, &af);
+            }
+        }
         send_to_char("\n\r$c0011Senti che la tua preda e' vicina... allontanarsi da quest'area potrebbe farla scappare!$c0007\n\r", ch);
     }
 
