@@ -2964,6 +2964,11 @@ NANNY_FUNC(con_nme) {
       SEND_TO_Q("Nome: ", d);
       return false;
     }
+    if (toon_name_is_reserved_in_history(tmp_name)) {
+      SEND_TO_Q("Questo nome e' riservato. Scegline un altro, per favore.\n\r", d);
+      SEND_TO_Q("Nome: ", d);
+      return false;
+    }
     if (!WizLock) {
       if (!d->character) {
         CREATE(d->character, struct char_data, 1);

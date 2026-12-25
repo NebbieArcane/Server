@@ -710,9 +710,6 @@ int mail_rename_player(const char* old_name, const char* new_name) {
 	}
 	if(new_from[0]) {
 		new_from[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(new_from[0])));
-		for(char* p = new_from + 1; *p; ++p) {
-			*p = static_cast<char>(std::tolower(static_cast<unsigned char>(*p)));
-		}
 	}
 
 	FILE* mail_file = std::fopen(MAIL_FILE, "r+b");
