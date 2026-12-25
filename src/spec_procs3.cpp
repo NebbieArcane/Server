@@ -5325,7 +5325,7 @@ static void QuestClearCompleted(struct char_data* ch) {
  * Quando la preda scende sotto il 20% HP si tira un dado; se passa, entrambi
  * smettono di combattere e la preda offre un patto (vedi MobCaccia). */
 static const int QUEST_PARLEY_PCT     = 100;  /* TEST: in produzione 20 */
-static const int QUEST_PARLEY_TIMEOUT = 4;    /* tick prima che la preda attacchi da sola */
+static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
 
@@ -6091,6 +6091,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
     REMOVE_BIT(quest_tgt->specials.act, ACT_AGGRESSIVE);
     REMOVE_BIT(quest_tgt->specials.act, ACT_META_AGG);
     REMOVE_BIT(quest_tgt->specials.act, ACT_HATEFUL);
+    REMOVE_BIT(quest_tgt->specials.act, ACT_WIMPY);  /* niente fuga automatica a basso HP: la preda resta e combatte (poi eventuale parley) */
 
     /* fly + water breath: il bersaglio non resta bloccato su acqua/vuoto */
     SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING | AFF_WATERBREATH);
