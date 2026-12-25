@@ -105,7 +105,7 @@ std::string ObjValuePrompt(const struct obj_data* obj, int value);
 
 static const char* ObjApplyTypeName(int location, bool italian = false) {
 	const char** names = italian ? apply_types_ita : apply_types;
-	if(location >= APPLY_NONE && location < APPLY_SKIP &&
+	if(location >= APPLY_NONE && location < E_APPLY_COUNT &&
 			names[location] != nullptr && names[location][0] != '\n') {
 		return names[location];
 	}
@@ -2133,7 +2133,9 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 
 	/* Le voci mostrate sono APPLY_SKIP meno le 9 degli APPLY_T_*: i numeri
 	 * dopo APPLY_MOD_DRUNK saltano quel blocco (+9 sul valore salvato). */
-	const int apply_choice_count = APPLY_SKIP - 9;
+	const int apply_choice_count = APPLY_SKIP - 9 + (APPLY_RES_THUNDER - APPLY_RES_FIRE + 1);
+	/* Voci 59..79: APPLY_RES_FIRE..APPLY_RES_THUNDER (dopo 57..58 = SPELLPOWER/HIT-N-SP). */
+	const int first_res_choice = APPLY_SKIP - 9;
 
 	if(type != ENTER_CHECK) {
 		parsed = EditorParseBitMenuArg(arg, apply_choice_count, &update);
@@ -2145,7 +2147,11 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 	}
 
 	if(type != ENTER_CHECK && parsed == EditorBitMenuParse::Valid) {
-		if(update > APPLY_MOD_DRUNK)
+		if(update >= first_res_choice)
+		{
+			update = APPLY_RES_FIRE + (update - first_res_choice);
+		}
+		else if(update > APPLY_MOD_DRUNK)
 		{
 			update += 9;
 		}
@@ -2309,6 +2315,11 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				continue;
 			}
 			items.push_back(EditorChoiceItem{i > APPLY_T_MANA ? i - 8 : i + 1,
+											 apply_names[i]});
+		}
+		for(int i = APPLY_RES_FIRE; i <= APPLY_RES_THUNDER; i++)
+		{
+			items.push_back(EditorChoiceItem{first_res_choice + 1 + (i - APPLY_RES_FIRE),
 											 apply_names[i]});
 		}
 		EditorShowChoiceMenuItems(ch, nullptr, items.data(),

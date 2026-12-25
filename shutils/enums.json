@@ -1669,6 +1669,90 @@
 			"APPLY_RESISTANCE": {
 				"value": 68,
 				"comment": "Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)"
+			},
+			"APPLY_RES_FIRE": {
+				"value": 69,
+				"comment": "Oggetto: modifier = resistenza FIRE in punti (-100..+100)"
+			},
+			"APPLY_RES_COLD": {
+				"value": 70,
+				"comment": "Oggetto: modifier = resistenza COLD in punti (-100..+100)"
+			},
+			"APPLY_RES_LIGHTNING": {
+				"value": 71,
+				"comment": "Oggetto: modifier = resistenza LIGHTNING in punti (-100..+100)"
+			},
+			"APPLY_RES_FORCE": {
+				"value": 72,
+				"comment": "Oggetto: modifier = resistenza FORCE in punti (-100..+100)"
+			},
+			"APPLY_RES_BLUDGEONING": {
+				"value": 73,
+				"comment": "Oggetto: modifier = resistenza BLUDGEONING in punti (-100..+100)"
+			},
+			"APPLY_RES_PIERCING": {
+				"value": 74,
+				"comment": "Oggetto: modifier = resistenza PIERCING in punti (-100..+100)"
+			},
+			"APPLY_RES_SLASHING": {
+				"value": 75,
+				"comment": "Oggetto: modifier = resistenza SLASHING in punti (-100..+100)"
+			},
+			"APPLY_RES_ACID": {
+				"value": 76,
+				"comment": "Oggetto: modifier = resistenza ACID in punti (-100..+100)"
+			},
+			"APPLY_RES_POISON": {
+				"value": 77,
+				"comment": "Oggetto: modifier = resistenza POISON in punti (-100..+100)"
+			},
+			"APPLY_RES_NECROTIC": {
+				"value": 78,
+				"comment": "Oggetto: modifier = resistenza NECROTIC in punti (-100..+100)"
+			},
+			"APPLY_RES_SLEEP": {
+				"value": 79,
+				"comment": "Oggetto: modifier = resistenza SLEEP in punti (-100..+100)"
+			},
+			"APPLY_RES_CHARM": {
+				"value": 80,
+				"comment": "Oggetto: modifier = resistenza CHARM in punti (-100..+100)"
+			},
+			"APPLY_RES_HOLD": {
+				"value": 81,
+				"comment": "Oggetto: modifier = resistenza HOLD in punti (-100..+100)"
+			},
+			"APPLY_RES_NON_MAGIC": {
+				"value": 82,
+				"comment": "Oggetto: modifier = resistenza NON-MAGIC in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS1": {
+				"value": 83,
+				"comment": "Oggetto: modifier = resistenza +1 in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS2": {
+				"value": 84,
+				"comment": "Oggetto: modifier = resistenza +2 in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS3": {
+				"value": 85,
+				"comment": "Oggetto: modifier = resistenza +3 in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS4": {
+				"value": 86,
+				"comment": "Oggetto: modifier = resistenza +4 in punti (-100..+100)"
+			},
+			"APPLY_RES_RADIANT": {
+				"value": 87,
+				"comment": "Oggetto: modifier = resistenza RADIANT in punti (-100..+100)"
+			},
+			"APPLY_RES_PSYCHIC": {
+				"value": 88,
+				"comment": "Oggetto: modifier = resistenza PSYCHIC in punti (-100..+100)"
+			},
+			"APPLY_RES_THUNDER": {
+				"value": 89,
+				"comment": "Oggetto: modifier = resistenza THUNDER in punti (-100..+100)"
 			}
 		},
 		"e_sex": {
@@ -4321,7 +4405,28 @@
 				{"en": "SPELLPOWER", "it": "POTENZA MAGICA"},
 				{"en": "HIT-N-SP", "it": "COLPIRE E POTENZA MAGICA"},
 				{"en": "SKIP", "it": "IGNORATO"},
-				{"en": "RESISTANCE", "it": "RESISTENZA"}
+				{"en": "RESISTANCE", "it": "RESISTENZA"},
+				{"en": "RES-FIRE", "it": "RES. FUOCO"},
+				{"en": "RES-COLD", "it": "RES. FREDDO"},
+				{"en": "RES-LIGHTNING", "it": "RES. FULMINE"},
+				{"en": "RES-FORCE", "it": "RES. FORZA"},
+				{"en": "RES-BLUDGEONING", "it": "RES. IMPATTO"},
+				{"en": "RES-PIERCING", "it": "RES. PUNTA"},
+				{"en": "RES-SLASHING", "it": "RES. TAGLIO"},
+				{"en": "RES-ACID", "it": "RES. ACIDO"},
+				{"en": "RES-POISON", "it": "RES. VELENO"},
+				{"en": "RES-NECROTIC", "it": "RES. NECROTICO"},
+				{"en": "RES-SLEEP", "it": "RES. SONNO"},
+				{"en": "RES-CHARM", "it": "RES. CHARME"},
+				{"en": "RES-HOLD", "it": "RES. PARALISI"},
+				{"en": "RES-NON-MAGIC", "it": "RES. ARMI NON MAGICHE"},
+				{"en": "RES-+1", "it": "RES. ARMI+1"},
+				{"en": "RES-+2", "it": "RES. ARMI+2"},
+				{"en": "RES-+3", "it": "RES. ARMI+3"},
+				{"en": "RES-+4", "it": "RES. ARMI+4"},
+				{"en": "RES-RADIANT", "it": "RES. RADIANTE"},
+				{"en": "RES-PSYCHIC", "it": "RES. PSICHICO"},
+				{"en": "RES-THUNDER", "it": "RES. TUONO"}
 			]
 		},
 		"spells": {

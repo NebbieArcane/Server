@@ -360,7 +360,7 @@ struct ExportResult {
 }
 
 [[nodiscard]] const char* apply_loc_label(int loc) {
-	if(loc >= 0 && loc <= APPLY_SKIP && apply_types[loc] != nullptr &&
+	if(loc >= 0 && loc < E_APPLY_COUNT && apply_types[loc] != nullptr &&
 	   apply_types[loc][0] != '\n') {
 		return apply_types[loc];
 	}

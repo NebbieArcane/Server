@@ -219,7 +219,7 @@ std::string truncate_for_diff(const std::string& s, size_t maxn = 40) {
 }
 
 std::string apply_loc_name(short loc) {
-	if(loc >= 0 && loc <= APPLY_SKIP) {
+	if(loc >= 0 && loc < E_APPLY_COUNT) {
 		return apply_types[loc];
 	}
 	return "loc" + std::to_string(loc);
@@ -1524,7 +1524,7 @@ void trim_segment(std::string& s) {
 }
 
 [[nodiscard]] int resolve_apply_name(const std::string& name) {
-	for(int loc = 0; loc <= APPLY_SKIP; ++loc) {
+	for(int loc = 0; loc < E_APPLY_COUNT; ++loc) {
 		if(apply_types[loc] && *apply_types[loc] != '\n' && name == apply_types[loc]) {
 			return loc;
 		}

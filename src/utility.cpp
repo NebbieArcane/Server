@@ -4359,6 +4359,17 @@ void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
 	}
 }
 
+/** APPLY_RES_<TIPO> su slot oggetto: modifier = punti (-100..+100) per quel tipo. */
+void resist_add_apply_res_points(ResistanceProfile& p, int loc, int mod) {
+	const int idx = ApplyResIndexFromLocation(loc);
+	if(idx < 0 || static_cast<std::size_t>(idx) >= p.v.size()) {
+		return;
+	}
+	const auto i = static_cast<std::size_t>(idx);
+	const int sum = static_cast<int>(p.v[i]) + std::clamp(mod, -100, 100);
+	p.v[i] = static_cast<short>(std::clamp(sum, -1000, 1000));
+}
+
 /** Eq indossato + affect su char (esclusi buff/debuff APPLY_RESISTANCE e
  *  protezioni legacy, gestiti dopo il cap in resist_apply_affect_layers). */
 [[nodiscard]] ResistanceProfile collect_eq_and_affect_points(const char_data* ch) {
@@ -4369,6 +4380,7 @@ void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
 		}
 		for(const auto& oa : obj->affected) {
 			resist_add_loc_points(p, oa.location, oa.modifier);
+			resist_add_apply_res_points(p, oa.location, oa.modifier);
 		}
 	}
 	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
@@ -4376,6 +4388,7 @@ void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
 			continue;
 		}
 		resist_add_loc_points(p, af->location, af->modifier);
+		resist_add_apply_res_points(p, af->location, af->modifier);
 	}
 	return p;
 }
@@ -4654,6 +4667,22 @@ void OrObjectImmunities(char_data* ch, const obj_data* obj) {
 		default:
 			break;
 		}
+	}
+}
+
+void AddObjectApplyResToBase(char_data* ch, const obj_data* obj) {
+	if(ch == nullptr || obj == nullptr) {
+		return;
+	}
+	for(const auto& oa : obj->affected) {
+		const int idx = ApplyResIndexFromLocation(oa.location);
+		if(idx < 0 || static_cast<std::size_t>(idx) >= ch->base_resistance.size()) {
+			continue;
+		}
+		const auto i = static_cast<std::size_t>(idx);
+		const int sum = static_cast<int>(ch->base_resistance[i]) +
+			std::clamp(static_cast<int>(oa.modifier), -100, 100);
+		ch->base_resistance[i] = static_cast<short>(std::clamp(sum, -100, 100));
 	}
 }
 

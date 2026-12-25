@@ -13,6 +13,7 @@
 #include <vector>
 #include <boost/lexical_cast.hpp>
 /***************************  Local    include ************************************/
+#include "autoenums.hpp"
 #include "achievements.hpp"
 namespace Alarmud {
 
@@ -246,10 +247,28 @@ void CaptureImmunityBase(char_data* ch);
  * SyncImmunities riapplica la razza corrente. No-op su PC/poly.
  */
 void StripRaceImmunityBase(char_data* ch, int race);
+/**
+ * APPLY_RES_FIRE..APPLY_RES_THUNDER (69..89): slot oggetto con modifier = punti
+ * di resistenza (-100..+100) per UN tipo; indice = posizione bit IMM_* (0..20).
+ * Sommati in SyncImmunities insieme a APPLY_IMMUNE/M_IMMUNE/SUSC dell'eq.
+ */
+[[nodiscard]] inline constexpr bool IsApplyResLocation(int location) noexcept {
+	return location >= APPLY_RES_FIRE && location <= APPLY_RES_THUNDER;
+}
+[[nodiscard]] inline constexpr int ApplyResIndexFromLocation(int location) noexcept {
+	return IsApplyResLocation(location) ? location - APPLY_RES_FIRE : -1;
+}
+[[nodiscard]] inline constexpr int ApplyResLocationForIndex(int resist_index) noexcept {
+	return (resist_index >= 0 && resist_index <= APPLY_RES_THUNDER - APPLY_RES_FIRE)
+		? APPLY_RES_FIRE + resist_index : APPLY_NONE;
+}
 /** Medit: imposta base_resistance[index] (-100..+100), aggiorna base_* bit e Sync. */
 void SetMobBaseResistance(char_data* ch, int resist_index, short value);
 /** OR su ch dei soli APPLY_IMMUNE/M_IMMUNE/SUSC di obj (eq non indossato, es. golem). */
 void OrObjectImmunities(char_data* ch, const obj_data* obj);
+/** Golem: somma i punti APPLY_RES_<TIPO> di un pezzo non indossato a base_resistance.
+ *  Da chiamare DOPO CaptureImmunityBase (che riscrive base_resistance dai bit). */
+void AddObjectApplyResToBase(char_data* ch, const obj_data* obj);
 /**
  * Ricostruisce resistance[] (-100..+100) poi il ponte bit immune/M_immune/susc.
  * Somma strati + clamp (cap PG/mob). PreProcDam usa GetEffectiveResistance.

@@ -508,6 +508,13 @@ void affect_modify(struct char_data* ch,byte loc, long mod, long bitv,bool add) 
 	}
 
 
+	/* APPLY_RES_<TIPO> sugli oggetti: il modifier sono punti di resistenza,
+	 * sommati solo da SyncImmunities (affect_total). Il bitvector dell'oggetto
+	 * e' gia' stato applicato sopra come per gli altri apply numerici. */
+	if(IsApplyResLocation(loc)) {
+		return;
+	}
+
 	switch(loc) {
 	case APPLY_NONE:
 	case APPLY_AFF2:

@@ -440,11 +440,32 @@ modifiers to char's abilities*/
 	APPLY_SPELLPOWER                             =65,
 	APPLY_HITNSP                                 =66,
 	APPLY_SKIP                                   =67, /*Non viene toccato il bitvector*/
-	APPLY_RESISTANCE                             =68 /*Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)*/
+	APPLY_RESISTANCE                             =68, /*Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)*/
+	APPLY_RES_FIRE                               =69, /*Oggetto: modifier = resistenza FIRE in punti (-100..+100)*/
+	APPLY_RES_COLD                               =70, /*Oggetto: modifier = resistenza COLD in punti (-100..+100)*/
+	APPLY_RES_LIGHTNING                          =71, /*Oggetto: modifier = resistenza LIGHTNING in punti (-100..+100)*/
+	APPLY_RES_FORCE                              =72, /*Oggetto: modifier = resistenza FORCE in punti (-100..+100)*/
+	APPLY_RES_BLUDGEONING                        =73, /*Oggetto: modifier = resistenza BLUDGEONING in punti (-100..+100)*/
+	APPLY_RES_PIERCING                           =74, /*Oggetto: modifier = resistenza PIERCING in punti (-100..+100)*/
+	APPLY_RES_SLASHING                           =75, /*Oggetto: modifier = resistenza SLASHING in punti (-100..+100)*/
+	APPLY_RES_ACID                               =76, /*Oggetto: modifier = resistenza ACID in punti (-100..+100)*/
+	APPLY_RES_POISON                             =77, /*Oggetto: modifier = resistenza POISON in punti (-100..+100)*/
+	APPLY_RES_NECROTIC                           =78, /*Oggetto: modifier = resistenza NECROTIC in punti (-100..+100)*/
+	APPLY_RES_SLEEP                              =79, /*Oggetto: modifier = resistenza SLEEP in punti (-100..+100)*/
+	APPLY_RES_CHARM                              =80, /*Oggetto: modifier = resistenza CHARM in punti (-100..+100)*/
+	APPLY_RES_HOLD                               =81, /*Oggetto: modifier = resistenza HOLD in punti (-100..+100)*/
+	APPLY_RES_NON_MAGIC                          =82, /*Oggetto: modifier = resistenza NON-MAGIC in punti (-100..+100)*/
+	APPLY_RES_PLUS1                              =83, /*Oggetto: modifier = resistenza +1 in punti (-100..+100)*/
+	APPLY_RES_PLUS2                              =84, /*Oggetto: modifier = resistenza +2 in punti (-100..+100)*/
+	APPLY_RES_PLUS3                              =85, /*Oggetto: modifier = resistenza +3 in punti (-100..+100)*/
+	APPLY_RES_PLUS4                              =86, /*Oggetto: modifier = resistenza +4 in punti (-100..+100)*/
+	APPLY_RES_RADIANT                            =87, /*Oggetto: modifier = resistenza RADIANT in punti (-100..+100)*/
+	APPLY_RES_PSYCHIC                            =88, /*Oggetto: modifier = resistenza PSYCHIC in punti (-100..+100)*/
+	APPLY_RES_THUNDER                            =89 /*Oggetto: modifier = resistenza THUNDER in punti (-100..+100)*/
 };
-#define E_APPLY_COUNT 69
+#define E_APPLY_COUNT 90
 #define E_APPLY_MIN 0
-#define E_APPLY_MAX 68
+#define E_APPLY_MAX 89
 #define E_APPLY_KEY "e_apply"
 
 #define E_APPLY_ACCEPT_ZERO true

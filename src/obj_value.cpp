@@ -1549,7 +1549,8 @@ std::string FormatListinoAlternativeLines(const ObjEditAnalysis& analysis,
 		/* Le quote hanno gia' il class_mult dell'owner (1.0 se non risolto). */
 		const int n_line = std::max(1, n_owner);
 		for(const auto& q : analysis.listino_affects) {
-			const bool known = q.location >= APPLY_NONE && q.location < APPLY_SKIP &&
+			const bool known = q.location >= APPLY_NONE && q.location < E_APPLY_COUNT &&
+							   q.location != APPLY_SKIP &&
 							   apply_types[q.location] != nullptr &&
 							   apply_types[q.location][0] != '\n';
 			out += std::string("  ") + (known ? apply_types[q.location] : "UNKNOWN") +
