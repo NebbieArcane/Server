@@ -4857,7 +4857,7 @@ void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst)
 /* Nome generico "della Gilda dei Mercenari" per lo slot: il premio quest non usa
  * il naming a tema delle dimensioni (keywords, short description, long a terra). */
 static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot slot,
-                                       bool is_shield) {
+                                       bool is_shield, const char* owner_name = nullptr) {
     if(item == nullptr) {
         return;
     }
@@ -4899,9 +4899,28 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
             field = copy;
         }
     };
-    assign(item->name, nm->kw);
-    assign(item->short_description, nm->sht);
-    assign(item->description, nm->lng);
+    if(owner_name == nullptr || owner_name[0] == '\0') {
+        assign(item->name, nm->kw);
+        assign(item->short_description, nm->sht);
+        assign(item->description, nm->lng);
+        return;
+    }
+    /* variante parley: stesso sostantivo/articolo, 'della Gilda dei Mercenari'
+     * sostituito con 'di <nome mob>' (es. 'uno scudo di Grok'). */
+    std::string owner(owner_name);
+    std::string owner_lc = owner;
+    for(char& c : owner_lc) { if(c >= 'A' && c <= 'Z') { c = static_cast<char>(c + 32); } }
+    auto subst = [](std::string in, const std::string& from, const std::string& to) {
+        const std::size_t p = in.find(from);
+        if(p != std::string::npos) { in.replace(p, from.size(), to); }
+        return in;
+    };
+    const std::string kw  = subst(nm->kw,  "gilda mercenari", owner_lc);
+    const std::string sht = subst(nm->sht, "della Gilda dei Mercenari", "di " + owner);
+    const std::string lng = subst(nm->lng, "della Gilda dei Mercenari", "di " + owner);
+    assign(item->name, kw.c_str());
+    assign(item->short_description, sht.c_str());
+    assign(item->description, lng.c_str());
 }
 
 /* Premio equip "come una dimensione effimera in solitaria" per le quest fisse.
@@ -4909,7 +4928,7 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
  * scalato sul potere). qtype 1/2 (salvataggio/ricerca): il potere non conta, la
  * banda la da' il livello, colore verde->fucsia. Riusa il tiro statistiche reale
  * del drop; il naming e' generico della Gilda. nullptr se fallisce. */
-struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus) {
+struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus, const char* reward_name) {
     ch = procarea_real_pc(ch);
     if(ch == nullptr) {
         return nullptr;
@@ -4987,7 +5006,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
                                      GET_ITEM_TYPE(item) == ITEM_ARMOR, false, band);
     }
 
-    mint_quest_reward_restring(item, slot, is_shield);
+    mint_quest_reward_restring(item, slot, is_shield, reward_name);
     return item;
 }
 

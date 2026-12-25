@@ -2310,8 +2310,8 @@ long procarea_reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_varian
 	return procarea_internal::reward_gear_vnum(slot, band, sub_variant);
 }
 
-struct obj_data* procarea_mint_quest_reward(struct char_data* ch, int qtype, int band_malus) {
-	return procarea_internal::mint_quest_reward(ch, qtype, band_malus);
+struct obj_data* procarea_mint_quest_reward(struct char_data* ch, int qtype, int band_malus, const char* reward_name) {
+	return procarea_internal::mint_quest_reward(ch, qtype, band_malus, reward_name);
 }
 
 bool procarea_obj_is_reward(const struct obj_data* obj) {

@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_set>
+#include <unordered_map>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -5320,6 +5321,59 @@ static void QuestClearCompleted(struct char_data* ch) {
     if(k != nullptr) { g_quest_completed.erase(k); }
 }
 
+/* --- Parley "squarciato" (solo caccia): stato per nome player, come g_quest_completed ---
+ * Quando la preda scende sotto il 20% HP si tira un dado; se passa, entrambi
+ * smettono di combattere e la preda offre un patto (vedi MobCaccia). */
+static const int QUEST_PARLEY_PCT     = 100;  /* TEST: in produzione 20 */
+static const int QUEST_PARLEY_TIMEOUT = 4;    /* tick prima che la preda attacchi da sola */
+static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
+static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
+
+static bool QuestParleyActive(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_parley.count(k) > 0;
+}
+static int QuestParleyTicks(struct char_data* ch) {
+    if(ch == nullptr) { return 0; }
+    const char* k = QuestHintKey(ch);
+    if(k == nullptr) { return 0; }
+    auto it = g_quest_parley.find(k);
+    return (it == g_quest_parley.end()) ? 0 : it->second;
+}
+static void QuestParleyEnter(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley[k] = 0; }
+}
+static void QuestParleyBumpTick(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k == nullptr) { return; }
+    auto it = g_quest_parley.find(k);
+    if(it != g_quest_parley.end()) { it->second++; }
+}
+static void QuestParleyClear(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley.erase(k); }
+}
+static bool QuestParleyRolled(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_parley_rolled.count(k) > 0;
+}
+static void QuestParleyMarkRolled(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley_rolled.insert(k); }
+}
+static void QuestParleyForgetAll(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); }
+}
+
 /* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
  * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
  * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
@@ -5654,6 +5708,7 @@ void EndQuest(struct char_data* ch, bool failed) {
     g_quest_leave_warned.erase(GET_NAME(ch));
     QuestHintResetGiven(ch);
     QuestClearCompleted(ch);
+    QuestParleyForgetAll(ch);  /* parley squarciato: pulizia a fine quest */
 
     struct char_data* mob = ch->specials.quest_ref;
     unlink_quest_refs(ch);
@@ -6149,6 +6204,13 @@ void QuestHuntOnEnterRoom(struct char_data* ch) {
         /* solo la caccia fallisce uscendo dall'area; il salvataggio e' libero:
          * il player puo' entrare e uscire a piacimento senza far fallire. */
         if(QuestDescType(af->modifier) == 0) {
+            /* parley aperto: se il player ha cambiato stanza (la preda e' rimasta
+             * indietro) la preda coglie l'attimo e fugge, quest fallita. */
+            if(QuestParleyActive(ch) && ch->specials.quest_ref->in_room != ch->in_room) {
+                send_to_char("\n\r$c0014Lasci la stanza: la preda coglie l'attimo e fugge. La caccia fallisce.$c0007\n\r", ch);
+                EndQuest(ch, true);
+                return;
+            }
             struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
             if(mrp == nullptr || mrp->zone != prp->zone) {
                 send_to_char("\n\r$c0014Hai lasciato l'area: la tua preda ti sfugge e la caccia fallisce.$c0007\n\r", ch);
@@ -6312,8 +6374,10 @@ MOBSPECIAL_FUNC(AssignQuest) {
              * switch per razza + messaggio fuorviante: il tipo veniva comunque
              * sovrascritto subito dopo). Consegna (3) scartata. */
             quest_type = number(0,2);
+            quest_type = 0;  /* TEST: forza sempre caccia (rimuovere per ripristinare) */
             QuestHintResetGiven(ch);
             QuestClearCompleted(ch);  /* nuovo ingaggio: un indizio disponibile */
+            QuestParleyForgetAll(ch);  /* parley squarciato: slate pulito */
 
             switch(quest_type) {
 
@@ -6859,6 +6923,44 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
     case EVENT_COMMAND  :
 
+        /* Parley squarciato aperto: il questante decide con la prossima azione.
+         * (prima dell'early-return su arg vuoto: NOD non ha argomento) */
+        if(QuestParleyActive(t) && ch == t) {
+            if(cmd == CMD_NOD) {
+                /* accetta: oggetto di 2 bande sopra la stima (fino a fucsia),
+                 * restring 'di <nome mob>'; quest fallita, nessun altro premio. */
+                struct affected_type* qaf = QuestAffect(ch);
+                const int zone = (qaf && QuestDescValid(qaf->modifier)) ? QuestDescZone(qaf->modifier) : 0;
+                struct obj_data* reward = procarea_mint_quest_reward(ch, 0, QuestZoneBandMalus(zone) - 2, mob->player.name);
+                if(reward != nullptr) {
+                    obj_to_char(reward, ch);
+                }
+                {
+                    const char* nm = (mob->player.name && *mob->player.name) ? mob->player.name : "La preda";
+                    std::string msg = std::string("\n\r$c0014") + nm + " ti consegna un prezioso oggetto, e scappa senza voltarsi....$c0007\n\r";
+                    send_to_char(msg.c_str(), ch);
+                }
+                QuestParleyForgetAll(ch);
+                struct char_data* preda = mob;
+                unlink_quest_refs(ch);   /* rompe il link bilaterale */
+                extract_char(preda);     /* preda via, senza messaggio extra */
+                EndQuest(ch, true);      /* quest fallita: niente altri premi */
+                return TRUE;
+            }
+            if((cmd >= CMD_NORTH && cmd <= CMD_DOWN) || cmd == CMD_FLEE) {
+                /* il player lascia la stanza: la fuga la chiude QuestHuntOnEnterRoom
+                 * al cambio stanza reale. Lascio proseguire il movimento. */
+                return FALSE;
+            }
+            /* qualsiasi altra azione: la preda reagisce e attacca. */
+            QuestParleyClear(ch);
+            do_say(mob, "Tsk! Perle ai porci!", CMD_SAY);
+            if(char_is_live(t) && t->in_room == mob->in_room) {
+                hit(mob, t, 0);
+            }
+            return TRUE;
+        }
+
         if(!*arg) {
             return FALSE;
         }
@@ -6883,6 +6985,20 @@ MOBSPECIAL_FUNC(MobCaccia) {
     case EVENT_TICK     :
 
             rp = real_roomp(mob->in_room);
+
+            /* parley squarciato in corso: conta i tick; dopo il timeout la preda
+             * attacca da sola. Niente logica normale di tick mentre e' aperto. */
+            if(QuestParleyActive(t)) {
+                QuestParleyBumpTick(t);
+                if(QuestParleyTicks(t) >= QUEST_PARLEY_TIMEOUT) {
+                    QuestParleyClear(t);
+                    if(char_is_live(t) && t->in_room == mob->in_room) {
+                        do_say(mob, "Il tuo silenzio mi innervosisce...", CMD_SAY);
+                        hit(mob, t, 0);
+                    }
+                }
+                return FALSE;
+            }
 
             if(mob->specials.fighting) {
 
@@ -6917,6 +7033,27 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                         return FALSE;
 
+                    }
+                }
+
+                /* TRIGGER parley: preda sotto il 20% HP (squarciato) mentre
+                 * combatte il questante -> tiro di dado; se passa, entrambi
+                 * smettono di combattere e la preda offre il patto. Un solo
+                 * tiro per quest (QuestParleyRolled). */
+                if(mob->specials.fighting == t && char_is_live(t) &&
+                        GET_HIT(mob) < GET_MAX_HIT(mob) / 5 && !QuestParleyRolled(t)) {
+                    QuestParleyMarkRolled(t);
+                    if(number(1, 100) <= QUEST_PARLEY_PCT) {
+                        stop_fighting(mob);
+                        stop_fighting(t);
+                        QuestParleyEnter(t);
+                        send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'area e' tesa....$c0007\n\r", t);
+                        {
+                            const std::string tell = std::string(GET_NAME(t)) +
+                                " Non deve per forza finire cosi'... lasciami andare e ti daro' qualcosa di prezioso. Annuisci senza movimenti bruschi se ci stai, o fatti sotto";
+                            do_tell(mob, tell.c_str(), CMD_TELL);
+                        }
+                        return FALSE;
                     }
                 }
 

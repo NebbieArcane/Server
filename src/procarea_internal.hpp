@@ -227,7 +227,7 @@ void roll_reward_weapon_impl(struct obj_data* obj, int template_band,
 /** Premio equip "come una dimensione effimera solo" per le quest fisse.
  *  qtype 0 caccia (banda dal potere, cristallo arancione); 1/2 salvataggio/
  *  ricerca (banda dal livello, colore verde->fucsia). nullptr se fallisce. */
-[[nodiscard]] struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus = 0);
+[[nodiscard]] struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus = 0, const char* reward_name = nullptr);
 void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst);
 [[nodiscard]] bool instance_has_ranger(const ProcAreaInstance& inst);
 
