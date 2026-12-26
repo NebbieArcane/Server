@@ -2695,19 +2695,18 @@ void extract_char_smarter(struct char_data* ch, long save_room,
         ch->specials.eq_val_idx = 0;
     }
 
-    /* REQUIEM 2026: alla morte di un PC in quest, EndQuest toglie anche
-     * STATUS_QUEST (prima restava appeso e bloccava nuove richieste) ed estrae
-     * il mob quest. Copre anche lo stato "armato" (caccia assegnata ma preda
-     * non ancora spawnata): quest_ref nullo ma STATUS_QUEST presente. */
-    if(IS_PC(ch) && (ch->specials.quest_ref != nullptr || affected_by_spell(ch, STATUS_QUEST)))
+    /* REQUIEM 2026: estrazione del PC (rent/quit/linkdeath/idle/cleanup) NON e'
+     * un fallimento: estraggo solo l'eventuale preda orfana e slaccio i ref.
+     * STATUS_QUEST resta (la quest riprende al rientro) o e' il cooldown di una
+     * quest gia' completata. La MORTE fa fallire a parte, in raw_kill. */
+    if(IS_PC(ch) && ch->specials.quest_ref != nullptr)
     {
-        send_to_char("$c0011Mi dispiace, hai fallito la tua quest!\n\r", ch);
-        mudlog(LOG_PLAYERS, "%s has failed the quest!", GET_NAME(ch));
-        EndQuest(ch, true);
-    }
-    else if(ch->specials.quest_ref != nullptr)
-    {
+        struct char_data* preda = ch->specials.quest_ref;
         unlink_quest_refs(ch);
+        if(char_is_live(preda) && !IS_PC(preda))
+        {
+            extract_char(preda);
+        }
     }
 
 	if(IS_NPC(ch)) {

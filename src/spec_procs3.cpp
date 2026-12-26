@@ -5305,7 +5305,7 @@ void QuestHintResetGiven(struct char_data* ch) {
  * e ri-pagabile). Transiente (per nome reale), azzerato all'ingaggio e a fine
  * quest, come g_quest_hint_used. */
 static std::unordered_set<std::string> g_quest_completed;
-static bool QuestIsCompleted(struct char_data* ch) {
+bool QuestIsCompleted(struct char_data* ch) {
     if(ch == nullptr) { return false; }
     const char* k = QuestHintKey(ch);
     return k != nullptr && g_quest_completed.count(k) > 0;
@@ -6082,6 +6082,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
     /* link bersaglio <-> questante */
     ch->specials.quest_ref = quest_tgt;
     quest_tgt->specials.quest_ref = ch;
+    QuestParleyForgetAll(ch);  /* preda nuova: stato parley pulito (anche al resume post-relogin) */
 
     /* EqValueIndex del pg al momento dello spawn: bilanciamento d'ingresso */
     quest_tgt->specials.eq_val_idx = GetCharBonusIndex(ch);
