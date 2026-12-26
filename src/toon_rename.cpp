@@ -350,6 +350,59 @@ void update_name_column(MYSQL* h, const char* table, const char* column, const s
 	}
 }
 
+void update_character_pref_value(MYSQL* h, const char* pref_key, const std::string& old_q,
+								 const std::string& new_q, int& warnings, std::string& summary) {
+	if(!table_exists_tx(h, "character_prefs")) {
+		return;
+	}
+	std::string sql = "UPDATE `character_prefs` SET `pref_value` = ";
+	sql += new_q;
+	sql += " WHERE `pref_key` = ";
+	sql += sql_quote(h, pref_key);
+	sql += " AND LOWER(`pref_value`) = LOWER(";
+	sql += old_q;
+	sql += ")";
+	if(!mysql_exec(h, sql, "character_prefs")) {
+		++warnings;
+		return;
+	}
+	const my_ulonglong n = mysql_affected_rows(h);
+	if(n > 0) {
+		summary += " character_prefs.";
+		summary += pref_key;
+		summary += "=";
+		summary += std::to_string(static_cast<unsigned long long>(n));
+	}
+}
+
+bool portal_blocks_rename_tx(MYSQL* h, unsigned long long toon_id, const std::string& old_q,
+							 const std::string& new_q) {
+	if(!h) {
+		return false;
+	}
+	if(table_exists_tx(h, "edit_portal_session")) {
+		std::string sql = "SELECT COUNT(*) FROM `edit_portal_session` "
+			"WHERE `status` = 'open' AND `expires_at` IS NOT NULL AND `expires_at` > NOW() AND ("
+			"`actor_toon_id` = " + std::to_string(toon_id) +
+			" OR `target_toon_id` = " + std::to_string(toon_id) +
+			" OR LOWER(`actor_toon_name`) = LOWER(" + old_q + ")"
+			" OR LOWER(`target_toon_name`) = LOWER(" + old_q + ")"
+			" OR LOWER(`actor_toon_name`) = LOWER(" + new_q + ")"
+			" OR LOWER(`target_toon_name`) = LOWER(" + new_q + "))";
+		if(query_ull(h, sql) > 0) {
+			return true;
+		}
+	}
+	if(table_exists_tx(h, "edit_portal_job")) {
+		std::string sql = "SELECT COUNT(*) FROM `edit_portal_job` "
+			"WHERE `status` IN ('pending', 'running') AND `toon_id` = " + std::to_string(toon_id);
+		if(query_ull(h, sql) > 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 bool update_ed_column(MYSQL* h, const char* table, const char* id_col, const char* name_col,
 					  const char* old_name, const char* new_name, int& warnings, std::string& summary) {
 	if(!table_exists_tx(h, table)) {
@@ -502,6 +555,36 @@ void update_online_vassals(const char* old_name, const char* new_name) {
 	}
 }
 
+int update_online_personal_objects(const char* old_name, const char* new_name) {
+	if(!old_name || !*old_name || !new_name || !*new_name) {
+		return 0;
+	}
+	int updated = 0;
+	for(struct obj_data* obj = object_list; obj; obj = obj->next) {
+		bool changed = false;
+		if(obj->personal_owner[0] != '\0' && names_equal_ci(obj->personal_owner, old_name)) {
+			std::strncpy(obj->personal_owner, new_name, sizeof(obj->personal_owner) - 1);
+			obj->personal_owner[sizeof(obj->personal_owner) - 1] = '\0';
+			changed = true;
+		}
+		if(obj->name && *obj->name) {
+			std::string keywords(obj->name);
+			if(replace_ed_tokens_in_string(keywords, old_name, new_name)) {
+				char* copy = strdup(keywords.c_str());
+				if(copy) {
+					free(obj->name);
+					obj->name = copy;
+					changed = true;
+				}
+			}
+		}
+		if(changed) {
+			++updated;
+		}
+	}
+	return updated;
+}
+
 void update_vassal_aux_files(const char* old_name, const char* new_name, int& files_ok, int& files_warn) {
 	std::error_code ec;
 	if(!fs::is_directory(RENT_DIR, ec)) {
@@ -599,6 +682,34 @@ std::vector<std::string> toon_previous_names_lower(const std::string& current_na
 		mudlog(LOG_SYSERR, "toon_previous_names_lower: %s", e.what());
 	}
 	return out;
+}
+
+bool toon_name_is_reserved_in_history(const char* name) {
+	if(!name || !*name) {
+		return false;
+	}
+	odb::database* db = Sql::getMysql();
+	if(!db) {
+		return false;
+	}
+	try {
+		odb::transaction t(db->begin());
+		MYSQL* h = current_tx_handle();
+		if(!h || !table_exists_tx(h, "toon_name_history")) {
+			t.rollback();
+			return false;
+		}
+		const std::string q = sql_quote(h, ascii_lower(name));
+		const unsigned long long n = query_ull(
+			h, "SELECT COUNT(*) FROM toon_name_history WHERE LOWER(old_name) = " + q +
+				   " OR LOWER(new_name) = " + q);
+		t.commit();
+		return n > 0;
+	}
+	catch(const std::exception& e) {
+		mudlog(LOG_SYSERR, "toon_name_is_reserved_in_history: %s", e.what());
+		return false;
+	}
 }
 
 ACTION_FUNC(do_rename) {
@@ -759,6 +870,21 @@ ACTION_FUNC(do_rename) {
 			send_to_char("Il nome nuovo e' gia' presente nella tabella legacy.\n\r", ch);
 			return;
 		}
+		if(!case_only && table_exists_tx(h, "toon_name_history") &&
+		   query_ull(h, "SELECT COUNT(*) FROM toon_name_history WHERE (LOWER(old_name) = " +
+							sql_quote(h, new_lower) + " OR LOWER(new_name) = " +
+							sql_quote(h, new_lower) + ") AND toon_id <> " +
+							std::to_string(toon_id))) {
+			t.rollback();
+			send_to_char("Il nome nuovo e' riservato (storico di un altro personaggio rinominato).\n\r",
+						 ch);
+			return;
+		}
+		if(portal_blocks_rename_tx(h, toon_id, old_q, new_q)) {
+			t.rollback();
+			send_to_char("Impossibile rinominare: sessione o job aperto sul portale edit.\n\r", ch);
+			return;
+		}
 
 		std::string ins =
 			"INSERT INTO toon_name_history (toon_id, old_name, new_name, renamed_by) VALUES (";
@@ -790,6 +916,7 @@ ACTION_FUNC(do_rename) {
 		update_name_column(h, "object_instance_event", "actor_name", old_q, new_q, warnings, summary);
 		update_name_column(h, "character_item_loss", "toon_name", old_q, new_q, warnings, summary);
 		update_name_column(h, "clan_symbol", "prince_name", old_q, new_q, warnings, summary);
+		update_character_pref_value(h, "principe", old_q, new_q, warnings, summary);
 		update_name_column(h, "toon_nuke_blacklist", "toon_name", old_q, new_q, warnings, summary);
 		update_name_column(h, "registered", "name", old_q, new_q, warnings, summary);
 		update_name_column(h, "legacy", "name", old_q, new_q, warnings, summary);
@@ -812,6 +939,15 @@ ACTION_FUNC(do_rename) {
 							 old_official.c_str(), new_official.c_str(), warnings, summary)) {
 			t.rollback();
 			send_to_char("Errore aggiornando i token ED in character_inventory_overflow.\n\r", ch);
+			return;
+		}
+
+		if(warnings > 0) {
+			t.rollback();
+			mudlog(LOG_SYSERR, "toon_rename: rollback %s -> %s (%d errori DB)",
+				   old_official.c_str(), new_official.c_str(), warnings);
+			send_to_char("Errore database durante il rename (vedi log): transazione annullata, file non toccati.\n\r",
+						 ch);
 			return;
 		}
 
@@ -858,6 +994,10 @@ ACTION_FUNC(do_rename) {
 
 	update_vassal_aux_files(old_official.c_str(), new_official.c_str(), files_ok, files_warn);
 	update_online_vassals(old_official.c_str(), new_official.c_str());
+	const int online_objs = update_online_personal_objects(old_official.c_str(), new_official.c_str());
+	if(online_objs > 0) {
+		summary += " object_list=" + std::to_string(online_objs);
+	}
 
 	int mail_n = 0;
 	if(!no_mail) {
@@ -892,6 +1032,11 @@ ACTION_FUNC(do_rename) {
 std::vector<std::string> toon_previous_names_lower(const std::string& current_name) {
 	(void)current_name;
 	return {};
+}
+
+bool toon_name_is_reserved_in_history(const char* name) {
+	(void)name;
+	return false;
 }
 
 ACTION_FUNC(do_rename) {

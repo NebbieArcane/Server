@@ -7,6 +7,7 @@
 /***************************  System  include ************************************/
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 /***************************  Local    include ************************************/
 namespace Alarmud {
@@ -42,7 +43,7 @@ void assign_nannies_pointers();
 void check_affected(char* msg) ;
 void command_interpreter(struct char_data* ch, const char* argument) ;
 int fill_word(const char* argument) ;
-int find_name(char* name) ;
+[[nodiscard]] bool find_name(std::string_view name);
 /** Due token separati dal primo spazio (come half_chop, senza buffer C). */
 std::pair<std::string, std::string> chop_argument(const char* argument,
                                                   std::size_t maxFirst = 99,

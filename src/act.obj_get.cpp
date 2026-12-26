@@ -27,6 +27,7 @@
 #include "spell_parser.hpp"
 #include "trap.hpp"
 #include "utility.hpp"
+#include "spec_procs3.hpp"
 
 namespace Alarmud {
 
@@ -212,6 +213,12 @@ ObjPickupResult obj_try_pickup(struct char_data* ch, struct obj_data* obj, struc
 		return ObjPickupResult::FailedTooHeavy;
 	}
 
+	if(QuestObjPickupBlocked(ch, obj)) {
+		const bool hide = policy.msgStyle == ObjPickupPolicy::MsgStyle::Container;
+		act("Non puoi raccogliere $p: appartiene all'incarico di un altro avventuriero.", hide, ch, obj, nullptr, TO_CHAR);
+		fail = true;
+		return ObjPickupResult::FailedNotake;
+	}
 	if(!CAN_WEAR(obj, ITEM_TAKE)) {
 		const bool hide = policy.msgStyle == ObjPickupPolicy::MsgStyle::Container;
 		act("Non puoi prendere $p.", hide, ch, obj, nullptr, TO_CHAR);

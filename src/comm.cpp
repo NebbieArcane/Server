@@ -83,6 +83,7 @@
 #include "utility.hpp"
 #include "vt100c.hpp"
 #include "weather.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 using std::chrono::duration_cast;
@@ -2145,24 +2146,14 @@ namespace {
  * avanza oltre il codice e torna true. Allineato a ParseAnsiColors.
  */
 bool act_skip_one_color(char*& p) {
-  if(p == nullptr || p[0] != '$') {
+  if(p == nullptr) {
     return false;
   }
-  char* q = p + 1;
-  if(*q == '$') {
-    ++q;
-  }
-  if(*q != 'c' && *q != 'C') {
+  const std::size_t n = mud_color_code_len(p, 0);
+  if(n == 0) {
     return false;
   }
-  ++q;
-  if(!std::isdigit(static_cast<unsigned char>(q[0])) ||
-     !std::isdigit(static_cast<unsigned char>(q[1])) ||
-     !std::isdigit(static_cast<unsigned char>(q[2])) ||
-     !std::isdigit(static_cast<unsigned char>(q[3]))) {
-    return false;
-  }
-  p = q + 4;
+  p += n;
   return true;
 }
 
@@ -2519,12 +2510,7 @@ void act_to_one(const char *str, int hide_invisible, struct char_data *ch,
     return;
   }
   ParseAct(str, ch, to, vict_obj, obj, buf);
-  if (buf[1] == '$')
-    buf[7] = UPPER(buf[7]);
-  else if (buf[0] == '$')
-    buf[6] = UPPER(buf[6]);
-  else
-    CAP(buf);
+  capitalize_mud_text(buf);
   if (prefix != nullptr && *prefix) {
     /* prefisso dopo CAP(): la riga resta con la maiuscola dopo "(6x) " */
     std::string line(prefix);
@@ -2576,12 +2562,7 @@ void act(const char *str, int hide_invisible, struct char_data *ch,
           to != ch))) {
 
       ParseAct(str, ch, to, vict_obj, obj, buf);
-      if (buf[1] == '$')
-        buf[7] = UPPER(buf[7]);
-      else if (buf[0] == '$')
-        buf[6] = UPPER(buf[6]);
-      else
-        CAP(buf);
+      capitalize_mud_text(buf);
       send_to_char(buf, to);
       send_to_char("$c0007", to);
     }
@@ -2932,13 +2913,13 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
           }
           {
             /* Necrotico: colore in base alla resistenza effettiva
-             * (<50 grigio, 50-99 viola, 100 magenta maiuscola). */
+             * (<50 grigio, 50-99 verde scuro, 100 verde acceso maiuscola). */
             const int drain_r = GetEffectiveResistance(ch, IMM_DRAIN);
             if (_affected_by_s(ch, SPELL_PROT_ENERGY_DRAIN) != -1 || drain_r > 0) {
               if (drain_r >= 100) {
-                strcat(tbuf, "$c0013D$c0007");
+                strcat(tbuf, "$c0010D$c0007");
               } else if (drain_r >= 50) {
-                strcat(tbuf, "$c0005d$c0007");
+                strcat(tbuf, "$c0002d$c0007");
               } else {
                 strcat(tbuf, "$c0008d$c0007");
               }

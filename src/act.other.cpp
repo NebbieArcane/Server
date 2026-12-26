@@ -917,6 +917,12 @@ void do_save_rent(struct char_data* ch, bool spill_overflow) {
 	if(!save_pc_valid(ch)) {
 		return;
 	}
+	struct char_data* strip_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (strip_pc != nullptr && strip_pc->specials.rent_stripped)) {
+		const char* who = (strip_pc && GET_NAME(strip_pc)) ? GET_NAME(strip_pc) : (GET_NAME(ch) ? GET_NAME(ch) : "?");
+		mudlog(LOG_SAVE, "do_save_rent: skip post-strip save for %s", who);
+		return;
+	}
 
 #if USE_MYSQL
 	InventoryOverflowHold ov_hold;
@@ -1007,6 +1013,14 @@ void save_forcerent_player(struct char_data* ch, struct obj_cost* cost) {
 		struct char_data* pc = save_char_resolve_pc(ch);
 		const char* who = (pc && GET_NAME(pc)) ? GET_NAME(pc) : GET_NAME(ch);
 		const char* who_name = (who && who[0]) ? who : "?";
+		auto mark_forcerent_stripped = [&]() {
+			ch->specials.rent_stripped = true;
+			clear_inventory_save_pending(ch);
+			if(target != nullptr && target != ch) {
+				target->specials.rent_stripped = true;
+				clear_inventory_save_pending(target);
+			}
+		};
 
 #if INVENTORY_SAVE_INCREMENTAL
 		std::vector<inventory_flat_item> flat;
@@ -1029,6 +1043,7 @@ void save_forcerent_player(struct char_data* ch, struct obj_cost* cost) {
 					   who_name);
 			}
 			save_ghost_forcerent(ch);
+			mark_forcerent_stripped();
 			return;
 		}
 
@@ -1040,6 +1055,7 @@ void save_forcerent_player(struct char_data* ch, struct obj_cost* cost) {
 		if(tmp) {
 			save_poly_restore_inventory(ch, tmp, saved_carry, saved_eq);
 		}
+		mark_forcerent_stripped();
 		if(!saved_ok) {
 			mudlog(LOG_SYSERR, "save_forcerent: incremental save failed for %s", who_name);
 		}
@@ -1067,6 +1083,7 @@ void save_forcerent_player(struct char_data* ch, struct obj_cost* cost) {
 					   who_name);
 			}
 			save_ghost_forcerent(ch);
+			mark_forcerent_stripped();
 			return;
 		}
 
@@ -1077,6 +1094,7 @@ void save_forcerent_player(struct char_data* ch, struct obj_cost* cost) {
 		else {
 			mudlog(LOG_SAVE, "save_forcerent: unified for migrated %s", who_name);
 		}
+		mark_forcerent_stripped();
 #endif
 		return;
 	}
@@ -1133,6 +1151,10 @@ void schedule_inventory_save(struct char_data* ch) {
 	if(!save_pc_valid(ch) || !IS_PC(ch)) {
 		return;
 	}
+	struct char_data* strip_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (strip_pc != nullptr && strip_pc->specials.rent_stripped)) {
+		return;
+	}
 #if INVENTORY_SAVE_DEBOUNCE
 	ch->inventory_save_due_pulse = pulse + static_cast<unsigned long>(INVENTORY_SAVE_DEBOUNCE_SEC) *
 											   PULSE_PER_SEC;
@@ -1157,6 +1179,12 @@ ACTION_FUNC(do_save) {
 		if(ch->nMagicNumber != CHAR_VALID_MAGIC) {
 			mudlog(LOG_SYSERR, "Invalid character in do_save (act.other.c)");
 		}
+		return;
+	}
+	struct char_data* strip_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (strip_pc != nullptr && strip_pc->specials.rent_stripped)) {
+		const char* who = (strip_pc && GET_NAME(strip_pc)) ? GET_NAME(strip_pc) : (GET_NAME(ch) ? GET_NAME(ch) : "?");
+		mudlog(LOG_SAVE, "do_save: skip post-strip save for %s", who);
 		return;
 	}
 	clear_inventory_save_pending(ch);

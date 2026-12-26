@@ -57,6 +57,15 @@ bool inventory_overflow_begin_persist(struct char_data* ch, InventoryOverflowHol
  */
 void inventory_overflow_finish_persist(InventoryOverflowHold& hold, bool reattach);
 
+/**
+ * Accoda alberi di oggetti gia' staccati dal PG in character_inventory_overflow
+ * senza toccare le righe attive esistenti (es. FORCERENT_LIMITED verso Efesto).
+ * Il chiamante esegue extract_obj sui root dopo la chiamata.
+ * @return true se tutte le righe sono state persistite (o roots vuoto); false se errore/non migrato.
+ */
+bool inventory_overflow_append(struct char_data* ch,
+							   const std::vector<struct obj_data*>& roots);
+
 /** Pulse: ogni 5 min drain, max 1 PG/pulse; stesso PG al max 1 volta per round
  * (reattach lascia il conteggio >200, altrimenti thrash). */
 void inventory_overflow_checkpoint_pulse(unsigned long now_pulse);

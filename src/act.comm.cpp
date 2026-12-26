@@ -38,6 +38,7 @@
 #include "comm.hpp"
 #include "db.hpp"
 #include "handler.hpp"
+#include "spec_procs3.hpp"
 #include "interpreter.hpp"
 #include "maximums.hpp"
 #include "multiclass.hpp"
@@ -1189,13 +1190,10 @@ void ask_quest_npc_tell(struct char_data* npc, struct char_data* player, const s
 	comm_direct_deliver(npc, player, line.c_str(), CMD_TELL, kQuestNpcTellFmt);
 }
 
-std::string ask_quest_prefixed_line(struct char_data* ch, const char* text) {
-	std::ostringstream os;
-	if(ch != nullptr && GET_NAME(ch) != nullptr) {
-		os << GET_NAME(ch) << ' ';
-	}
-	os << (text != nullptr ? text : "");
-	return os.str();
+std::string ask_quest_prefixed_line(struct char_data* /*ch*/, const char* text) {
+	/* comm_direct_deliver incapsula gia' "$n ti dice '...'" col destinatario:
+	 * NON anteporre il nome del PG, altrimenti finisce nel testo parlato. */
+	return std::string(text != nullptr ? text : "");
 }
 
 bool ask_quest_is_hint_vendor(struct char_data* vict) {
@@ -1231,40 +1229,6 @@ bool ask_quest_refresh_target(struct char_data* ch) {
 	return true;
 }
 
-std::string ask_quest_build_location_hint(struct char_data* ch) {
-	if(ch == nullptr) {
-		return {};
-	}
-	struct char_data* const tgt = ch->specials.quest_ref;
-	if(!char_is_live(tgt)) {
-		return ask_quest_prefixed_line(ch, "Mi spiace, ma non ho informazioni al riguardo...");
-	}
-
-	const char* const tgtName = (tgt->player.name != nullptr) ? tgt->player.name : "?";
-	const struct room_data* const here = real_roomp(ch->in_room);
-	const struct room_data* const there = real_roomp(tgt->in_room);
-	if(here == nullptr || there == nullptr) {
-		mudlog(LOG_SYSERR, "ask_quest_build_location_hint: stanza nulla per %s",
-		       comm_display_name(ch));
-		return ask_quest_prefixed_line(ch, "Mi spiace, ma non ho informazioni al riguardo...");
-	}
-
-	std::ostringstream os;
-	if(GET_NAME(ch) != nullptr) {
-		os << GET_NAME(ch) << ' ';
-	}
-	os << tgtName;
-	if(here->zone == there->zone) {
-		os << "? Ho sentito che l'ultima volta e' stato vist" << SSLF(tgt) << " a " << there->name;
-	}
-	else {
-		const char* const zoneName = zonename_by_room(tgt->in_room);
-		os << "? Pare fosse dirett" << SSLF(tgt) << " verso "
-		   << (zoneName != nullptr ? zoneName : "?");
-	}
-	return os.str();
-}
-
 /** @return true se gestita (messaggi gia' inviati). */
 bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, const char* message) {
 	if(ch == nullptr || vict == nullptr || message == nullptr) {
@@ -1272,12 +1236,6 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	}
 	if(!affected_by_spell(ch, STATUS_QUEST) || !ask_quest_is_hint_vendor(vict)) {
 		return false;
-	}
-
-	if(!char_is_live(ch->specials.quest_ref)) {
-		ask_quest_npc_tell(vict, ch,
-		                   ask_quest_prefixed_line(ch, "Cio' che cerchi appartiene al passato."));
-		return true;
 	}
 
 	if(!ask_quest_message_requests_hint(message) || !IsHumanoid(vict)) {
@@ -1288,7 +1246,52 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		return true;
 	}
 
-	if(!ask_quest_refresh_target(ch)) {
+	/* Zona del giocatore vs zona bersaglio del descrittore. */
+	const int tzone = QuestTargetZoneIndex(ch);
+	const struct room_data* const here = real_roomp(ch->in_room);
+	const bool in_target_zone = (here != nullptr && tzone >= 0 && here->zone == tzone);
+
+	/* In zona col bersaglio gia' istanziato (caccia/salvataggio): il mercante
+	 * conferma solo che e' nei paraggi - gratis e senza contare come indizio.
+	 * Per la posizione esatta il player usa 'where'. */
+	if(in_target_zone && ask_quest_refresh_target(ch)) {
+		struct char_data* const tgt = ch->specials.quest_ref;
+		const char* const tn = (char_is_live(tgt) && tgt->player.name != nullptr)
+		                           ? tgt->player.name : nullptr;
+		std::string say = (tn != nullptr) ? (std::string(tn) + "? ") : std::string();
+		say += "E' da queste parti, non dovrebbe essere lontano... tieni gli occhi aperti!";
+		ask_quest_npc_tell(vict, ch, ask_quest_prefixed_line(ch, say.c_str()));
+		return true;
+	}
+
+	/* Un solo indizio (la mappa) per incarico, e nessuno a quest conclusa (cooldown
+	 * di STATUS_QUEST): il flag e' marcato all'uso e al completamento, azzerato al
+	 * nuovo ingaggio. */
+	if(QuestHintAlreadyGiven(ch)) {
+		/* narrazione neutra (non un tell del mercante, che potrebbe non averti mai
+		 * parlato): vale per qualunque venditore di indizi. */
+		std::string done = "\n\r$c0014";
+		done += GET_NAME(ch);
+		done += " non puo' ricevere ulteriore aiuto per questo incarico.$c0007\n\r";
+		send_to_char(done.c_str(), ch);
+		return true;
+	}
+
+	/* Fuori zona (o ricerca): pagina dell'atlante con le direzioni dal Crocevia;
+	 * se la zona non ha rotta, ripiego sul testo col nome area. */
+	std::string hint;
+	bool        give_atlas = false;
+	int         atlas_zone = -1;
+	if(tzone >= 0 && QuestAtlasRoute(tzone) != nullptr) {
+		give_atlas = true;
+		atlas_zone = tzone;
+		hint = ask_quest_prefixed_line(ch,
+		    "E' lontano da qui. Tieni, una pagina dell'atlante delle nebbie: "
+		    "seguila dal Crocevia e lo troverai.");
+	} else {
+		hint = QuestHintLine(ch);
+	}
+	if(hint.empty()) {
 		ask_quest_npc_tell(
 		    vict, ch,
 		    ask_quest_prefixed_line(ch, "Mi spiace, ma non ho informazioni al riguardo..."));
@@ -1311,7 +1314,22 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 		send_to_char(payMsg.str().c_str(), ch);
 	}
 
-	ask_quest_npc_tell(vict, ch, ask_quest_build_location_hint(ch));
+	/* consegna fisica della pagina dopo il pagamento */
+	if(give_atlas) {
+		struct obj_data* const page = QuestGiveAtlasPage(ch, atlas_zone);
+		if(page != nullptr) {
+			act("$n ti consegna $p.", FALSE, vict, page, ch, TO_VICT);
+		} else {
+			/* oggetto base assente (Aree non aggiornate): ripiego sul testo */
+			hint = QuestHintLine(ch);
+			if(hint.empty()) {
+				return true;
+			}
+		}
+	}
+
+	QuestHintMarkGiven(ch);  /* indizio erogato: non piu' richiedibile per questo incarico */
+	ask_quest_npc_tell(vict, ch, hint);
 	return true;
 }
 

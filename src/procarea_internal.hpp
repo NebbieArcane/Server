@@ -116,6 +116,9 @@ struct ProcAreaInstance {
 	time_t clear_active_since = 0;
 	std::string owner_name;
 	std::vector<std::string> member_names;
+	/** Potenza (ProcAreaPowerIndex) di ogni PG al suo primo ingresso nell'istanza,
+	 *  per nome del PG reale. Base del tetto wear (+75) dentro la dimensione. */
+	std::unordered_map<std::string, float> entry_power_by_pc;
 	std::vector<long> room_vnums;
 	std::vector<long> treasure_vnums;
 	std::unordered_set<long> treasure_claimed;
@@ -223,6 +226,11 @@ void boot_reward_gear_impl();
 [[nodiscard]] long reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant = 0);
 void roll_reward_weapon_impl(struct obj_data* obj, int template_band,
 							 bool instance_has_ranger = false);
+
+/** Premio equip "come una dimensione effimera solo" per le quest fisse.
+ *  qtype 0 caccia (banda dal potere, cristallo arancione); 1/2 salvataggio/
+ *  ricerca (banda dal livello, colore verde->fucsia). nullptr se fallisce. */
+[[nodiscard]] struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus = 0, const char* reward_name = nullptr);
 void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst);
 [[nodiscard]] bool instance_has_ranger(const ProcAreaInstance& inst);
 
