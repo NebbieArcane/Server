@@ -664,6 +664,11 @@ void spell_golem(byte level, struct char_data* ch,
 		OrObjectImmunities(gol, piece);
 	}
 	CaptureImmunityBase(gol);
+	/* APPLY_RES_<TIPO> dei pezzi non indossati: punti sommati alla base. */
+	for(obj_data* piece : {boots, gloves, jacket, sleeves, leggings, helm}) {
+		AddObjectApplyResToBase(gol, piece);
+	}
+	SyncImmunities(gol);
 
 	act("$n esegue un $c0008rituale$c0007 sul mucchio di armature.", FALSE, ch, 0, 0,
 		TO_ROOM);
@@ -2712,6 +2717,12 @@ void spell_teleport_wo_error(byte level, struct char_data* ch,
 
 	/* replaces the current functionality of astral walk */
 	assert(ch && victim);
+
+	/* REQUIEM 2026: un bersaglio-quest (preda caccia / disperso salvataggio) non
+	 * puo' teletrasportarsi ne' usare l'astrale per sfuggire alla quest. */
+	if(IS_NPC(ch) && ch->specials.quest_ref != nullptr) {
+		return;
+	}
 
 	location = victim->in_room;
 	rp = real_roomp(location);

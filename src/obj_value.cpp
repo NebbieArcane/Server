@@ -1511,7 +1511,7 @@ ObjEditAnalysis AnalyzeObjEditAgainst(struct obj_data* obj, const struct obj_dat
 	}
 
 	report.changes = DescribeStructuralDiff(obj, baseline);
-	report.listino_flags = edit_listino_obj_step_flags(obj);
+	report.listino_flags = edit_listino_obj_step_flags(obj, baseline);
 	report.has_edit = IsMarkedEdited(obj) || DiffHasValue(report.diff) ||
 					  !report.changes.empty();
 	return report;
@@ -1549,7 +1549,8 @@ std::string FormatListinoAlternativeLines(const ObjEditAnalysis& analysis,
 		/* Le quote hanno gia' il class_mult dell'owner (1.0 se non risolto). */
 		const int n_line = std::max(1, n_owner);
 		for(const auto& q : analysis.listino_affects) {
-			const bool known = q.location >= APPLY_NONE && q.location < APPLY_SKIP &&
+			const bool known = q.location >= APPLY_NONE && q.location < E_APPLY_COUNT &&
+							   q.location != APPLY_SKIP &&
 							   apply_types[q.location] != nullptr &&
 							   apply_types[q.location][0] != '\n';
 			out += std::string("  ") + (known ? apply_types[q.location] : "UNKNOWN") +

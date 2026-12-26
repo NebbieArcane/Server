@@ -75,6 +75,7 @@
 #include "version.hpp"
 #include "utility.hpp"
 #include "vt100c.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -190,12 +191,7 @@ bool info_cstr_nonempty_equal(const char* a, const char* b) {
 }
 
 void CapitalizeGameLabel(std::string& text) {
-	if(text.size() > 7 && text[1] == '$') {
-		text[7] = UPPER(text[7]);
-	}
-	else if(!text.empty()) {
-		text[0] = UPPER(text[0]);
-	}
+	capitalize_mud_text(text);
 }
 
 std::string BuildAuraDisplayName(struct char_data* ch) {
@@ -994,14 +990,7 @@ void show_char_to_char(struct char_data* i, struct char_data* ch, int mode) {
 	else if(mode == 1) {
 		if(i->player.description) {
 			std::string description = i->player.description;
-			if(description.size() > 1 && description[1] == '$') {
-				if(description.size() > 7) {
-					description[7] = UPPER(description[7]);
-				}
-			}
-			else if(!description.empty()) {
-				description[0] = UPPER(description[0]);
-			}
+			capitalize_mud_text(description);
 			send_to_char(description.c_str(), ch);
 		}
 		else {
@@ -1183,12 +1172,7 @@ void show_mult_char_to_char(struct char_data* i, struct char_data* ch,
 			}
 			else {
 				line = i->player.short_descr ? i->player.short_descr : "";
-				if(line.size() > 7 && line[1] == '$') {
-					line[7] = UPPER(line[7]);
-				}
-				else if(!line.empty()) {
-					line[0] = UPPER(line[0]);
-				}
+				capitalize_mud_text(line);
 			}
 			if(IS_AFFECTED(i, AFF_INVISIBLE)) {
 				line += "$c0011 (invisibile)";
@@ -2270,7 +2254,7 @@ ACTION_FUNC(do_score) {
 	ageMsg += " ";
 	ageMsg += (my_birth.year > 0) ? "dopo Nebbie" : "avanti Nebbie";
 	ageMsg += ".";
-	ageMsg += "\n\rHai $c0015";
+	ageMsg += "\n\r$c0005Hai $c0015";
 	ageMsg += std::to_string(static_cast<int>(my_age.ayear));
 	ageMsg += "$c0005 anni.";
 	if(my_age.year != my_age.ayear) {
@@ -4662,8 +4646,14 @@ ACTION_FUNC(do_where) {
 		}
 
 		if(!IS_PC(i) && affected_by_spell(i, STATUS_QUEST) && GetMaxLevel(ch) < IMMORTALE) {
-			act("Non si bara! ;)\n\r", FALSE, ch, nullptr, ch, TO_CHAR);
-			break;
+			/* Bersaglio quest: 'where' consentito solo se sei nella sua stessa
+			 * zona (lo localizzi sul posto); fuori zona resta inibito. */
+			struct room_data* const qrp = real_roomp(i->in_room);
+			struct room_data* const crp = real_roomp(ch->in_room);
+			if(qrp == nullptr || crp == nullptr || qrp->zone != crp->zone) {
+				act("Non si bara! ;)\n\r", FALSE, ch, nullptr, ch, TO_CHAR);
+				break;
+			}
 		}
 
 		struct room_data* const irp = real_roomp(i->in_room);
@@ -5086,15 +5076,28 @@ ACTION_FUNC(do_spells) {
 	struct string_block sb;
 	const int chMaxLevel = GetMaxLevel(ch);
 
+	const bool labels_it = wants_italian_labels(ch);
+	std::size_t name_width = 60;
+	for(int i = 1, spl = 0; i <= MAX_EXIST_SPELL; ++i, ++spl) {
+		if((chMaxLevel > IMMORTALE
+				|| (spell_info[i].min_level_cleric < ABS_MAX_LVL
+					&& spell_info[i].min_level_cleric > 0))
+				&& spells[spl] != nullptr) {
+			const std::size_t len = spell_practice_label(spl, labels_it).size();
+			if(len > name_width) {
+				name_width = len;
+			}
+		}
+	}
+
 	init_string_block(&sb);
 	{
 		std::ostringstream header;
-		header << "[#  ] " << std::left << std::setw(60) << "SPELL/SKILL"
+		header << "[#  ] " << std::left << std::setw(static_cast<int>(name_width)) << "SPELL/SKILL"
 			   << "  MANA, Cl, Mu, Dr, Sc, Pa, Ra, Ps\n\r";
 		append_to_string_block(&sb, header.str().c_str());
 	}
 
-	const bool labels_it = wants_italian_labels(ch);
 	for(int i = 1, spl = 0; i <= MAX_EXIST_SPELL; ++i, ++spl) {
 		if(chMaxLevel > IMMORTALE
 				|| (spell_info[i].min_level_cleric < ABS_MAX_LVL
@@ -5105,7 +5108,7 @@ ACTION_FUNC(do_spells) {
 			else {
 				std::ostringstream line;
 				/* byte/ubyte are char types: stream as int or ostream prints ASCII glyphs. */
-				line << "[" << std::setw(3) << i << "] " << std::left << std::setw(60)
+				line << "[" << std::setw(3) << i << "] " << std::left << std::setw(static_cast<int>(name_width))
 					 << spell_practice_label(spl, labels_it)
 					 << std::right << "  <" << std::setw(3)
 					 << static_cast<int>(spell_info[i].min_usesmana) << "> "
@@ -5592,7 +5595,9 @@ ACTION_FUNC(do_attribute) {
 							}
 						}
 						/* Bonus/malus numerici di tutti gli affect di questo incantesimo:
-						 * "(FUOCO +55)", "(PUNTI-FERITA +12, TIRO-PER-COLPIRE +1)". */
+						 * "(RES. FUOCO +55)", "(PUNTI FERITA +12, TIRO PER COLPIRE +1)". */
+						const char** const imm_names = immunity_names_for(ch);
+						const char** const app_names = apply_types_for(ch);
 						std::string bonus;
 						const auto add_bonus = [&bonus](const char* label, long value) {
 							bonus += bonus.empty() ? " ($c0011" : "$c0005, $c0011";
@@ -5610,9 +5615,10 @@ ACTION_FUNC(do_attribute) {
 									continue;
 								}
 								const auto bits = static_cast<unsigned>(a->bitvector);
-								for(std::size_t i = 0; *immunity_names_ita[i] != '\n'; ++i) {
+								for(std::size_t i = 0; *imm_names[i] != '\n'; ++i) {
 									if((bits & (1u << i)) != 0u) {
-										add_bonus(immunity_names_ita[i], pts);
+										const std::string res_label = std::string("RES. ") + imm_names[i];
+										add_bonus(res_label.c_str(), pts);
 									}
 								}
 								continue;
@@ -5622,7 +5628,7 @@ ACTION_FUNC(do_attribute) {
 									ApplyModifierBitNames(a->location) != nullptr) {
 								continue;
 							}
-							add_bonus(apply_types_ita[a->location], a->modifier);
+							add_bonus(app_names[a->location], a->modifier);
 						}
 						if(!bonus.empty()) {
 							spellLine += bonus;

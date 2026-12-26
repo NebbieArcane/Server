@@ -539,6 +539,8 @@ All'ingresso il sistema imprime la vostra $c0014potenza$c0007 in base a:
   - livello
 Due personaggi dello stesso livello possono affrontare dimensioni
 molto diverse: conta soprattutto l'equip con cui entrate.
+Per l'arma conta la migliore che puoi impugnare, anche se la tieni
+in inventario o in una borsa invece che in mano.
 
 $c0014Solo o in gruppo$c0007
   $c0010Solitario:$c0007 mappa piu' piccola e meno affollata, pensata
@@ -593,6 +595,24 @@ $c0014Consigli$c0007
   - Oltre i 3 PG la pressione sui custodi sale.
   - Il cristallo e' la leva consapevole del rischio: piu' XP e oro
     si pagano con custodi piu' duri.
+
+$c0014Equipaggiamento dentro la dimensione$c0007
+Dentro la Dimensione Effimera puoi cambiare equipaggiamento
+liberamente su ogni slot (wear, wield, hold/grab, remove).
+Ogni PG ha pero' un tetto: la potenza del suo equipaggiamento non
+puo' superare di oltre 75 punti quella impressa al suo primo
+ingresso in quella dimensione. In gruppo ogni membro ha il suo
+tetto, calcolato sulla propria potenza d'ingresso.
+  - remove e' sempre libero.
+  - Se un pezzo porterebbe la potenza oltre il tetto, non viene
+    indossato e il gioco mostra la potenza che avresti e il limite
+    (es. 510 / 495).
+  - Con wear all vengono indossati i pezzi che restano nel tetto;
+    quelli che lo sforano vengono rifiutati uno per uno.
+  - Uscire e rientrare non cambia la potenza impressa all'ingresso.
+  - La potenza impressa all'ingresso conta gia' l'arma migliore che
+    puoi impugnare tra mano, inventario e borse: cambiare arma dentro
+    con una che avevi gia' non ti fa superare il tetto.
 
 $c0014Dentro / con istanza attiva$c0007:
   dimensione info     - stato, nemici, tesori, portale
@@ -2799,6 +2819,54 @@ $c0013Vedi anche:$c0007 SORAYA, TRASFERISCI, DISTRUGGI, VESPERA
 |______________________________________________________________________
 
 $c0013Vedi anche:$c0007 SORAYA, RINOMINA
+
+# 0014
+QUEST INGAGGIO CONTRATTO INDIZIO GILDA MERCENARI
+
+$c0015--- LA GILDA DEI MERCENARI ---$c0007
+
+I mercenari della Gilda affidano incarichi a chi cerca gloria e monete.
+Li trovi riuniti al loro tavolo nella locanda. Per farti ingaggiare
+chiedi un incarico a uno di loro:
+
+   $c0011ask <nome> quest$c0007
+
+Riceverai un $c0011contratto$c0007 con tutti i dettagli: leggilo con
+$c0011examine contratto$c0007. Puoi avere un solo incarico alla volta.
+
+$c0015I tre tipi di incarico$c0007
+ - $c0011Caccia$c0007: scova e abbatti una preda nascosta in una zona.
+   Quando la senti vicina non devi lasciare l'area: allontanarti la fa
+   fuggire e la caccia fallisce.
+ - $c0011Salvataggio$c0007: raggiungi un disperso e mettilo in salvo.
+   Entri ed esci dall'area liberamente; se cade, l'incarico fallisce.
+ - $c0011Ricerca$c0007: recupera un oggetto (solo tu puoi raccoglierlo) e
+   riportalo al mercenario consegnandoglielo in mano:
+      $c0011give <oggetto> <nome>$c0007
+
+$c0015Chiedere un indizio$c0007
+Se non sai dove cercare, ladri, cacciatori e mercanti possono aiutarti:
+
+   $c0011ask <nome> indizio$c0007
+
+Lontano dalla zona bersaglio ricevi $c0011una pagina dell'atlante delle
+nebbie$c0007 con le direzioni dal Crocevia fino all'area; se sei gia'
+nella zona ti indicano la stanza esatta. L'informazione pero' ha un
+prezzo: $c0015si paga in monete, se ne ottiene una sola per incarico e
+dimezza la ricompensa finale$c0007. Non puoi chiederla a incarico ormai
+concluso.
+
+$c0015Ricompense$c0007
+Completando l'incarico ottieni oro, esperienza e a volte rune degli Dei.
+Il premio dipende dal tipo (la caccia paga pieno, salvataggio e ricerca
+una frazione) e dalla $c0011velocita'$c0007 con cui concludi: piu' sei
+rapido, migliore e' la ricompensa. Aver chiesto un indizio la dimezza
+ulteriormente.
+
+$c0015Fallimento e attesa$c0007
+L'incarico fallisce se muori, se scade il tempo o, nella caccia, se
+lasci l'area. A missione conclusa resti ''impegnato'' ancora per un po'
+prima di poterne accettare un'altra.
 
 #
 "SKILLS" "SKILL"

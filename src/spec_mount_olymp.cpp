@@ -210,10 +210,17 @@ void olympian_roll_damage_immunities(char_data* god) {
 
 	/* Togli resist/imm danno statiche; tieni status/+4 da .mob.
 	 * Roll = immunita'; tutto il resto del pool danno = resist. */
-	god->base_immune &= ~kOlympDamageImmMask;
-	god->base_M_immune &= ~kOlympDamageImmMask;
-	god->base_M_immune |= rolled;
-	god->base_immune |= (kOlympDamageImmMask & ~rolled);
+	/* SyncImmunities legge solo base_resistance (i bit base_* sono solo
+	 * persistenza legacy): scrivere li' il roll, SetMobBaseResistance
+	 * riallinea base_immune/base_M_immune/base_susc e fa il Sync. */
+	for(std::size_t i = 0; i < god->base_resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & kOlympDamageImmMask) == 0u) {
+			continue;
+		}
+		SetMobBaseResistance(god, static_cast<int>(i),
+			(rolled & bit) != 0u ? 100 : 50);
+	}
 	god->points.gold = number(static_cast<int>(gold_lo), static_cast<int>(gold_hi));
 	god->generic |= kOlympImmRolledBit;
 	SyncImmunities(god);

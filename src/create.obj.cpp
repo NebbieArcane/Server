@@ -43,6 +43,7 @@
 #include "edit_listino.hpp"
 #include "obj_value.hpp"
 #include "vt_screen.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -104,7 +105,7 @@ std::string ObjValuePrompt(const struct obj_data* obj, int value);
 
 static const char* ObjApplyTypeName(int location, bool italian = false) {
 	const char** names = italian ? apply_types_ita : apply_types;
-	if(location >= APPLY_NONE && location < APPLY_SKIP &&
+	if(location >= APPLY_NONE && location < E_APPLY_COUNT &&
 			names[location] != nullptr && names[location][0] != '\n') {
 		return names[location];
 	}
@@ -397,24 +398,6 @@ const char** ObjValueBits(int type_flag, int idx) {
 	return ObjValueBitNames(type_flag, idx);
 }
 
-/** text senza i codici colore "$cNNNN" (le colonne dei menu li contano). */
-std::string ObjStripColourCodes(const char* text) {
-	const std::string_view in = text != nullptr ? text : "";
-	std::string out;
-	out.reserve(in.size());
-	for(std::size_t i = 0; i < in.size();) {
-		if(in[i] == '$' && i + 6 <= in.size() && in[i + 1] == 'c' &&
-				std::isdigit(static_cast<unsigned char>(in[i + 2])) &&
-				std::isdigit(static_cast<unsigned char>(in[i + 3])) &&
-				std::isdigit(static_cast<unsigned char>(in[i + 4])) &&
-				std::isdigit(static_cast<unsigned char>(in[i + 5]))) {
-			i += 6;
-			continue;
-		}
-		out += in[i++];
-	}
-	return out;
-}
 
 /** Voci di una scelta, nell'ordine della tabella (names: numero = indice).
  *  labels tiene le etichette senza colori; items le referenzia: tenerli vivi
@@ -426,13 +409,13 @@ void ObjValueChoiceItems(const ObjValueSpec& spec, std::vector<std::string>& lab
 		const int n = EditorCountNames(spec.names);
 		for(int i = 0; i < n; i++) {
 			numbers.push_back(i);
-			labels.push_back(ObjStripColourCodes(spec.names[i]));
+			labels.push_back(strip_mud_colors(spec.names[i] != nullptr ? spec.names[i] : ""));
 		}
 	}
 	else if(spec.items != nullptr) {
 		for(int i = 0; i < spec.nitems; i++) {
 			numbers.push_back(spec.items[i].number);
-			labels.push_back(ObjStripColourCodes(spec.items[i].label));
+			labels.push_back(strip_mud_colors(spec.items[i].label != nullptr ? spec.items[i].label : ""));
 		}
 	}
 	items.reserve(numbers.size());
@@ -2150,7 +2133,9 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 
 	/* Le voci mostrate sono APPLY_SKIP meno le 9 degli APPLY_T_*: i numeri
 	 * dopo APPLY_MOD_DRUNK saltano quel blocco (+9 sul valore salvato). */
-	const int apply_choice_count = APPLY_SKIP - 9;
+	const int apply_choice_count = APPLY_SKIP - 9 + (APPLY_RES_THUNDER - APPLY_RES_FIRE + 1);
+	/* Voci 59..79: APPLY_RES_FIRE..APPLY_RES_THUNDER (dopo 57..58 = SPELLPOWER/HIT-N-SP). */
+	const int first_res_choice = APPLY_SKIP - 9;
 
 	if(type != ENTER_CHECK) {
 		parsed = EditorParseBitMenuArg(arg, apply_choice_count, &update);
@@ -2162,7 +2147,11 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 	}
 
 	if(type != ENTER_CHECK && parsed == EditorBitMenuParse::Valid) {
-		if(update > APPLY_MOD_DRUNK)
+		if(update >= first_res_choice)
+		{
+			update = APPLY_RES_FIRE + (update - first_res_choice);
+		}
+		else if(update > APPLY_MOD_DRUNK)
 		{
 			update += 9;
 		}
@@ -2326,6 +2315,11 @@ void ChangeObjAffect(struct char_data* ch, const char* arg, int type) {
 				continue;
 			}
 			items.push_back(EditorChoiceItem{i > APPLY_T_MANA ? i - 8 : i + 1,
+											 apply_names[i]});
+		}
+		for(int i = APPLY_RES_FIRE; i <= APPLY_RES_THUNDER; i++)
+		{
+			items.push_back(EditorChoiceItem{first_res_choice + 1 + (i - APPLY_RES_FIRE),
 											 apply_names[i]});
 		}
 		EditorShowChoiceMenuItems(ch, nullptr, items.data(),

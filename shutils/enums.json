@@ -1669,6 +1669,90 @@
 			"APPLY_RESISTANCE": {
 				"value": 68,
 				"comment": "Solo affect su char: bitvector=bit IMM_*, modifier=punti (vedi utility.hpp)"
+			},
+			"APPLY_RES_FIRE": {
+				"value": 69,
+				"comment": "Oggetto: modifier = resistenza FIRE in punti (-100..+100)"
+			},
+			"APPLY_RES_COLD": {
+				"value": 70,
+				"comment": "Oggetto: modifier = resistenza COLD in punti (-100..+100)"
+			},
+			"APPLY_RES_LIGHTNING": {
+				"value": 71,
+				"comment": "Oggetto: modifier = resistenza LIGHTNING in punti (-100..+100)"
+			},
+			"APPLY_RES_FORCE": {
+				"value": 72,
+				"comment": "Oggetto: modifier = resistenza FORCE in punti (-100..+100)"
+			},
+			"APPLY_RES_BLUDGEONING": {
+				"value": 73,
+				"comment": "Oggetto: modifier = resistenza BLUDGEONING in punti (-100..+100)"
+			},
+			"APPLY_RES_PIERCING": {
+				"value": 74,
+				"comment": "Oggetto: modifier = resistenza PIERCING in punti (-100..+100)"
+			},
+			"APPLY_RES_SLASHING": {
+				"value": 75,
+				"comment": "Oggetto: modifier = resistenza SLASHING in punti (-100..+100)"
+			},
+			"APPLY_RES_ACID": {
+				"value": 76,
+				"comment": "Oggetto: modifier = resistenza ACID in punti (-100..+100)"
+			},
+			"APPLY_RES_POISON": {
+				"value": 77,
+				"comment": "Oggetto: modifier = resistenza POISON in punti (-100..+100)"
+			},
+			"APPLY_RES_NECROTIC": {
+				"value": 78,
+				"comment": "Oggetto: modifier = resistenza NECROTIC in punti (-100..+100)"
+			},
+			"APPLY_RES_SLEEP": {
+				"value": 79,
+				"comment": "Oggetto: modifier = resistenza SLEEP in punti (-100..+100)"
+			},
+			"APPLY_RES_CHARM": {
+				"value": 80,
+				"comment": "Oggetto: modifier = resistenza CHARM in punti (-100..+100)"
+			},
+			"APPLY_RES_HOLD": {
+				"value": 81,
+				"comment": "Oggetto: modifier = resistenza HOLD in punti (-100..+100)"
+			},
+			"APPLY_RES_NON_MAGIC": {
+				"value": 82,
+				"comment": "Oggetto: modifier = resistenza NON-MAGIC in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS1": {
+				"value": 83,
+				"comment": "Oggetto: modifier = resistenza +1 in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS2": {
+				"value": 84,
+				"comment": "Oggetto: modifier = resistenza +2 in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS3": {
+				"value": 85,
+				"comment": "Oggetto: modifier = resistenza +3 in punti (-100..+100)"
+			},
+			"APPLY_RES_PLUS4": {
+				"value": 86,
+				"comment": "Oggetto: modifier = resistenza +4 in punti (-100..+100)"
+			},
+			"APPLY_RES_RADIANT": {
+				"value": 87,
+				"comment": "Oggetto: modifier = resistenza RADIANT in punti (-100..+100)"
+			},
+			"APPLY_RES_PSYCHIC": {
+				"value": 88,
+				"comment": "Oggetto: modifier = resistenza PSYCHIC in punti (-100..+100)"
+			},
+			"APPLY_RES_THUNDER": {
+				"value": 89,
+				"comment": "Oggetto: modifier = resistenza THUNDER in punti (-100..+100)"
 			}
 		},
 		"e_sex": {
@@ -4236,7 +4320,7 @@
 				{"en": "SLEEP", "it": "SONNO"},
 				{"en": "CHARM", "it": "CHARME"},
 				{"en": "HOLD", "it": "PARALISI"},
-				{"en": "NON-MAGIC", "it": "ARMI-NON-MAGICHE"},
+				{"en": "NON-MAGIC", "it": "ARMI NON MAGICHE"},
 				{"en": "+1", "it": "ARMI+1"},
 				{"en": "+2", "it": "ARMI+2"},
 				{"en": "+3", "it": "ARMI+3"},
@@ -4262,66 +4346,87 @@
 				{"en": "CHR", "it": "CAR"},
 				{"en": "SEX", "it": "SESSO"},
 				{"en": "LEVEL", "it": "LIVELLO"},
-				{"en": "AGE", "it": "ETA"},
+				{"en": "AGE", "it": "ETA'"},
 				{"en": "CHAR_WEIGHT", "it": "PESO"},
 				{"en": "CHAR_HEIGHT", "it": "ALTEZZA"},
-				{"en": "MANA", "it": "PUNTI-MAGIA"},
-				{"en": "HIT", "it": "PUNTI-FERITA"},
-				{"en": "MOVE", "it": "PUNTI-MOVIMENTO"},
+				{"en": "MANA", "it": "PUNTI MAGIA"},
+				{"en": "HIT", "it": "PUNTI FERITA"},
+				{"en": "MOVE", "it": "PUNTI MOVIMENTO"},
 				{"en": "GOLD", "it": "ORO"},
 				{"en": "EXP", "it": "EXP"},
 				{"en": "ARMOR", "it": "CA"},
-				{"en": "HITROLL", "it": "TIRO-PER-COLPIRE"},
+				{"en": "HITROLL", "it": "TIRO PER COLPIRE"},
 				{"en": "DAMROLL", "it": "DANNO"},
-				{"en": "SAVING_PARA", "it": "TIRO-SALVEZZA-PARALISI"},
-				{"en": "SAVING_ROD", "it": "TIRO-SALVEZZA-BACCHETTE"},
-				{"en": "SAVING_PETRI", "it": "TIRO-SALVEZZA-PIETRIFICAZIONE"},
-				{"en": "SAVING_BREATH", "it": "TIRO-SALVEZZA-SOFFIO"},
-				{"en": "SAVING_SPELL", "it": "TIRO-SALVEZZA-INCANTESIMI"},
-				{"en": "SAVING_ALL", "it": "TIRO-SALVEZZA-TUTTI"},
+				{"en": "SAVING_PARA", "it": "TS PARALISI"},
+				{"en": "SAVING_ROD", "it": "TS BACCHETTE"},
+				{"en": "SAVING_PETRI", "it": "TS PIETRIFICAZIONE"},
+				{"en": "SAVING_BREATH", "it": "TS SOFFIO"},
+				{"en": "SAVING_SPELL", "it": "TS INCANTESIMI"},
+				{"en": "SAVING_ALL", "it": "TS TUTTI"},
 				{"en": "RESISTANCE", "it": "RESISTENZA"},
-				{"en": "SUSCEPTIBILITY", "it": "SUSCETTIBILITA"},
-				{"en": "IMMUNITY", "it": "IMMUNITA"},
-				{"en": "SPELL AFFECT", "it": "EFFETTO-INCANTESIMO"},
-				{"en": "WEAPON SPELL", "it": "INCANTESIMO-ARMA"},
-				{"en": "EAT SPELL", "it": "INCANTESIMO-CIBO"},
-				{"en": "BACKSTAB", "it": "PUGNALATA-ALLE-SPALLE"},
+				{"en": "SUSCEPTIBILITY", "it": "SUSCETTIBILITA'"},
+				{"en": "IMMUNITY", "it": "IMMUNITA'"},
+				{"en": "SPELL AFFECT", "it": "EFFETTO INCANTESIMO"},
+				{"en": "WEAPON SPELL", "it": "INCANTESIMO ARMA"},
+				{"en": "EAT SPELL", "it": "INCANTESIMO CIBO"},
+				{"en": "BACKSTAB", "it": "PUGNALATA ALLE SPALLE"},
 				{"en": "KICK", "it": "CALCIO"},
-				{"en": "SNEAK", "it": "FURTIVITA"},
+				{"en": "SNEAK", "it": "FURTIVITA'"},
 				{"en": "HIDE", "it": "NASCONDERSI"},
 				{"en": "BASH", "it": "SPALLATA"},
 				{"en": "PICK", "it": "SCASSINARE"},
 				{"en": "STEAL", "it": "RUBARE"},
-				{"en": "TRACK", "it": "TRACCIA"},
-				{"en": "HIT-N-DAM", "it": "TIRO-PER-COLPIRE+DANNO"},
-				{"en": "SPELLFAIL", "it": "FALLIMENTO-MAGIA"},
+				{"en": "TRACK", "it": "TRACCIARE"},
+				{"en": "HIT-N-DAM", "it": "COLPIRE E DANNO"},
+				{"en": "SPELLFAIL", "it": "FALLIMENTO MAGIA"},
 				{"en": "ATTACKS", "it": "ATTACCHI"},
 				{"en": "HASTE", "it": "ACCELERAZIONE"},
 				{"en": "SLOW", "it": "RALLENTAMENTO"},
-				{"en": "SPELL AFFECT 2", "it": "EFFETTO-INCANTESIMO-2"},
-				{"en": "FIND-TRAPS", "it": "TROVA-TRAPPOLA"},
+				{"en": "SPELL AFFECT 2", "it": "EFFETTO INCANTESIMO 2"},
+				{"en": "FIND-TRAPS", "it": "TROVA TRAPPOLE"},
 				{"en": "RIDE", "it": "CAVALCARE"},
-				{"en": "RACE-SLAYER", "it": "FLAGELLO-RAZZA"},
-				{"en": "ALIGN-SLAYER", "it": "FLAGELLO-ALLINEAMENTO"},
-				{"en": "MANA-REGEN", "it": "RIGENERA-PUNTI-MAGIA"},
-				{"en": "HIT-REGEN", "it": "RIGENERA-PUNTI-FERITA"},
-				{"en": "MOVE-REGEN", "it": "RIGENERA-PUNTI-MOVIMENTO"},
-				{"en": "MOD-THIRST", "it": "MOD-SETE"},
-				{"en": "MOD-HUNGER", "it": "MOD-FAME"},
-				{"en": "MOD-DRUNK", "it": "MOD-UBRIACHEZZA"},
+				{"en": "RACE-SLAYER", "it": "FLAGELLO RAZZA"},
+				{"en": "ALIGN-SLAYER", "it": "FLAGELLO ALLINEAMENTO"},
+				{"en": "MANA-REGEN", "it": "RIGENERA PUNTI MAGIA"},
+				{"en": "HIT-REGEN", "it": "RIGENERA PUNTI FERITA"},
+				{"en": "MOVE-REGEN", "it": "RIGENERA PUNTI MOVIMENTO"},
+				{"en": "MOD-THIRST", "it": "SETE"},
+				{"en": "MOD-HUNGER", "it": "FAME"},
+				{"en": "MOD-DRUNK", "it": "UBRIACHEZZA"},
 				{"en": "T_STR", "it": "T-FOR"},
 				{"en": "T_INT", "it": "T-INT"},
 				{"en": "T_DEX", "it": "T-DES"},
 				{"en": "T_WIS", "it": "T-SAG"},
 				{"en": "T_CON", "it": "T-COS"},
 				{"en": "T_CHR", "it": "T-CAR"},
-				{"en": "T_HPS", "it": "T-PUNTI-FERITA"},
-				{"en": "T_MOVE", "it": "T-PUNTI-MOVIMENTO"},
-				{"en": "T_MANA", "it": "T-PUNTI-MAGIA"},
-				{"en": "SPELLPOWER", "it": "POTENZA-MAGICA"},
-				{"en": "HIT-N-SP", "it": "TIRO-PER-COLPIRE+POTENZA-MAGICA"},
+				{"en": "T_HPS", "it": "T-PUNTI FERITA"},
+				{"en": "T_MOVE", "it": "T-PUNTI MOVIMENTO"},
+				{"en": "T_MANA", "it": "T-PUNTI MAGIA"},
+				{"en": "SPELLPOWER", "it": "POTENZA MAGICA"},
+				{"en": "HIT-N-SP", "it": "COLPIRE E POTENZA MAGICA"},
 				{"en": "SKIP", "it": "IGNORATO"},
-				{"en": "RESISTANCE", "it": "RESISTENZA"}
+				{"en": "RESISTANCE", "it": "RESISTENZA"},
+				{"en": "RES-FIRE", "it": "RES. FUOCO"},
+				{"en": "RES-COLD", "it": "RES. FREDDO"},
+				{"en": "RES-LIGHTNING", "it": "RES. FULMINE"},
+				{"en": "RES-FORCE", "it": "RES. FORZA"},
+				{"en": "RES-BLUDGEONING", "it": "RES. IMPATTO"},
+				{"en": "RES-PIERCING", "it": "RES. PUNTA"},
+				{"en": "RES-SLASHING", "it": "RES. TAGLIO"},
+				{"en": "RES-ACID", "it": "RES. ACIDO"},
+				{"en": "RES-POISON", "it": "RES. VELENO"},
+				{"en": "RES-NECROTIC", "it": "RES. NECROTICO"},
+				{"en": "RES-SLEEP", "it": "RES. SONNO"},
+				{"en": "RES-CHARM", "it": "RES. CHARME"},
+				{"en": "RES-HOLD", "it": "RES. PARALISI"},
+				{"en": "RES-NON-MAGIC", "it": "RES. ARMI NON MAGICHE"},
+				{"en": "RES-+1", "it": "RES. ARMI+1"},
+				{"en": "RES-+2", "it": "RES. ARMI+2"},
+				{"en": "RES-+3", "it": "RES. ARMI+3"},
+				{"en": "RES-+4", "it": "RES. ARMI+4"},
+				{"en": "RES-RADIANT", "it": "RES. RADIANTE"},
+				{"en": "RES-PSYCHIC", "it": "RES. PSICHICO"},
+				{"en": "RES-THUNDER", "it": "RES. TUONO"}
 			]
 		},
 		"spells": {

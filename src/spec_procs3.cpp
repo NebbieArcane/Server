@@ -11,7 +11,10 @@
 #include <cstring>
 #include <cctype>
 #include <cstdlib>
+#include <sstream>
 #include <string>
+#include <unordered_set>
+#include <unordered_map>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -27,6 +30,7 @@
 #include "act.info.hpp"
 #include "act.move.hpp"
 #include "act.obj.hpp"
+#include "act.obj_common.hpp"
 #include "act.off.hpp"
 #include "act.other.hpp"
 #include "act.social.hpp"
@@ -41,6 +45,9 @@
 #include "interpreter.hpp"
 #include "magic.hpp"
 #include "magic2.hpp"
+#include "procarea_rune_fragments.hpp"
+#include "procarea_balance.hpp"
+#include "procarea.hpp"
 #include "mail.hpp"
 #include "mindskills1.hpp"
 #include "mobact.hpp"
@@ -78,11 +85,11 @@ int side = WHITE;  /* to avoid having to pass side with each function call */
 #define LEFT    (side?1:3)
 #define RIGHT   (side?3:1)
 
-#define EXIT_ROOM(roomp,dir) ((roomp)?((roomp)->dir_option[dir]):NULL)
+#define EXIT_ROOM(roomp,dir) ((roomp)?((roomp)->dir_option[dir]):nullptr)
 #define CAN_GO_ROOM(roomp,dir) (EXIT_ROOM(roomp,dir) &&                                real_roomp(EXIT_ROOM(roomp,dir)->to_room))
 
 /* get pointer to room in the given direction */
-#define ROOMP(roomp,dir) ((CAN_GO_ROOM(roomp,dir)) ?                           real_roomp(EXIT_ROOM(roomp,dir)->to_room) : NULL)
+#define ROOMP(roomp,dir) ((CAN_GO_ROOM(roomp,dir)) ?                           real_roomp(EXIT_ROOM(roomp,dir)->to_room) : nullptr)
 
 struct room_data* forward_square(struct room_data* room) {
 	return ROOMP(room, FORWARD);
@@ -124,7 +131,7 @@ struct char_data* square_contains_enemy(struct room_data* square) {
 			return i;
 		}
 
-	return NULL;
+	return nullptr;
 }
 
 int square_contains_friend(struct room_data* square) {
@@ -150,8 +157,8 @@ int square_empty(struct room_data* square) {
 }
 
 MOBSPECIAL_FUNC(chess_game) {
-	struct room_data* rp = NULL, *crp = real_roomp(ch->in_room);
-	struct char_data* ep = NULL;
+	struct room_data* rp = nullptr, *crp = real_roomp(ch->in_room);
+	struct char_data* ep = nullptr;
 	int move_dir = 0, move_amount = 0, move_found = FALSE;
 	int c = 0;
 
@@ -747,8 +754,6 @@ MOBSPECIAL_FUNC(winger) {
 #define STRAHD_ZOMBIE 30000
 MOBSPECIAL_FUNC(strahd_zombie) {
 	struct char_data* mobtmp;
-	char buf[128];
-
 	if(cmd) {
 		return(FALSE);
 	}
@@ -768,8 +773,8 @@ MOBSPECIAL_FUNC(strahd_zombie) {
 				act("A body part falls from $n and forms into $N!", FALSE, ch, 0, mobtmp, TO_ROOM);
 				/* avoid same name fighting */
 				if(GET_NAME(ch)!=GET_NAME(ch->specials.fighting)) {
-					sprintf(buf,"kill %s",GET_NAME(ch->specials.fighting));
-					command_interpreter(mobtmp,buf);
+					const std::string killcmd = std::string("kill ") + GET_NAME(ch->specials.fighting);
+					command_interpreter(mobtmp, killcmd.c_str());
 				}
 			}
 			return(TRUE);
@@ -798,7 +803,6 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 	struct char_data* mobtmp;
 	static struct char_data* tmp;
 	struct obj_data*  target_obj ;
-	char buf[80];
 	int i,r_num,iVNum,hasitem=FALSE;
 	static int location = -1;
 	static int vampnum = 0;
@@ -918,8 +922,8 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 			act("$n summons one of his faithful followers, $N!", FALSE, ch, 0,
 				mobtmp, TO_ROOM);
 			do_order(ch, "followers guard on", 0);
-			sprintf(buf,"followers kill %s",GET_NAME(tmp));
-			do_order(ch,buf,0);
+			const std::string ordercmd = std::string("followers kill ") + GET_NAME(tmp);
+			do_order(ch, ordercmd.c_str(), 0);
 			return(TRUE);
 			break;
 		} /* end switch */
@@ -928,7 +932,7 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 	if(!ch->specials.fighting) {
 		/* is the holy symbol in game? */
 		if(location == -1) {
-			if((target_obj = get_obj_vis_world(ch, "baabaabowie", NULL)) &&
+			if((target_obj = get_obj_vis_world(ch, "baabaabowie", nullptr)) &&
 					target_obj->in_room != NOWHERE) {
 				/* items already loaded! */
 				location = target_obj->in_room;
@@ -960,8 +964,31 @@ MOBSPECIAL_FUNC(strahd_vampire) {
 	return(magic_user(mob,cmd,arg,mob,type));
 } /* end strahd */
 
-MOBSPECIAL_FUNC(banshee) {
+/* Ritratto di Lorelai (Invisible Kingdom): artifact, indossabile da tutti.
+ * Chi lo porta addosso non subisce il level drop della banshee di Lorelai. */
+#define PORTRAIT_LORELAI_IK  18458
 
+/* true se la vittima ha addosso, in qualunque slot, un oggetto il cui iVNum
+ * compare in wards (lista terminata da -1). */
+static bool victim_wears_ward(struct char_data* victim, const int* wards) {
+	for(int slot = 0; slot < MAX_WEAR; slot++) {
+		struct obj_data* obj = victim->equipment[slot];
+		if(!obj || obj->item_number < 0) {
+			continue;
+		}
+		const int iVNum = obj_index[obj->item_number].iVNum;
+		for(const int* w = wards; *w != -1; w++) {
+			if(iVNum == *w) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/* Corpo comune delle banshee. Il level drop e' inibito se la vittima indossa
+ * uno degli oggetti in wards; in quel caso alla stanza va refuse_msg. */
+static int banshee_common(struct char_data* ch, int cmd, const char* arg, struct char_data* mob, int type, const int* wards, const char* refuse_msg) {
 	struct char_data* tmp;
 
 	if(cmd) {
@@ -971,40 +998,42 @@ MOBSPECIAL_FUNC(banshee) {
 		return(FALSE);
 	}
 
-	if(ch->specials.fighting &&
-			(ch->specials.fighting->in_room == ch->in_room)) {
-		if(IS_DARK(ch->in_room))  {
+	if(ch->specials.fighting && (ch->specials.fighting->in_room == ch->in_room)) {
+		if(IS_DARK(ch->in_room)) {
 			for(tmp = real_roomp(ch->in_room)->people; tmp; tmp = tmp->next_in_room) {
 				if(tmp == ch || IS_IMMORTAL(tmp)) {
 					continue;
 				}
-				else {
-					act("$n wails loudly draining the life from your body!", TRUE, ch, 0, 0, TO_ROOM);
-					/* do wail damage stuff here */
-				}
-			} /* end for */
-
-
-		} /* not dark */   else if(number(0,1))  {
-			return(magic_user(mob,cmd,arg,mob,type));
-		}
-		else  {
-			tmp=ch->specials.fighting;
-			if(GetMaxLevel(tmp) <=1) {
-				mudlog(LOG_CHECK, "Banshee tried to drain char below level 1");
+				act("$n wails loudly draining the life from your body!", TRUE, ch, 0, 0, TO_ROOM);
 			}
-			else { /* if GetmaxLevel */
+		} else if(number(0,1)) {
+			return(magic_user(mob,cmd,arg,mob,type));
+		} else {
+			tmp = ch->specials.fighting;
+			if(victim_wears_ward(tmp, wards)) {
+				act(refuse_msg, FALSE, ch, 0, tmp, TO_ROOM);
+				return(FALSE);
+			}
+			if(GetMaxLevel(tmp) <= 1) {
+				mudlog(LOG_CHECK, "Banshee tried to drain char below level 1");
+			} else {
 				act("$n bites $N who looks drained!", FALSE, ch, 0, tmp, TO_ROOM);
 				act("$n bites you hard!", FALSE, ch, 0, tmp, TO_CHAR);
 				drop_level(tmp,BestClassBIT(tmp),FALSE);
-			} /* else GetMaxLevel */
+			}
 			set_title(tmp);
 			do_save(tmp,"",0);
 		}
-
-	} /* end she is fighting */
+	}
 
 	return(FALSE);
+} /* end banshee_common */
+
+/* Banshee di Ravenloft: protetta dalla Holy Item (la spada del sole e' per Strahd). */
+MOBSPECIAL_FUNC(banshee) {
+	static const int wards_ravenloft[] = { HOLY_ITEM_RAVENLOFT, -1 };
+	return(banshee_common(ch, cmd, arg, mob, type, wards_ravenloft,
+		"$n tries to bite $N, but is repelled by some powerful force!"));
 } /* end banshee */
 
 
@@ -1117,22 +1146,22 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					obj_from_room(xobj);
 					obj_to_char(xobj,lowjoe);
 
-					sprintf(buf,"%s leaps into your hands!\n\r",xobj->short_description);
+					snprintf(buf, sizeof(buf),"%s leaps into your hands!\n\r",xobj->short_description);
 					send_to_char(buf,lowjoe);
 
-					sprintf(buf,"%s jumps from the floor and leaps into %s's hands!\n\r",
+					snprintf(buf, sizeof(buf),"%s jumps from the floor and leaps into %s's hands!\n\r",
 							xobj->short_description,GET_NAME(lowjoe));
 					act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 
 					if(!EgoBladeSave(lowjoe)) {
 						if(!lowjoe->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",xobj->short_description);
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",xobj->short_description);
 							send_to_char(buf,lowjoe);
 							wear(lowjoe, xobj, 12);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attept to make you wield it.\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attept to make you wield it.\n\r",
 									xobj->short_description);
 							send_to_char(buf,lowjoe);
 							return(FALSE);
@@ -1150,10 +1179,10 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				/*held*/
 				if(holder->equipment[WIELD]) {
 					if((!EgoBladeSave(holder)) && (!EgoBladeSave(holder))) {
-						sprintf(buf,"%s gets pissed off that you are wielding another weapon!\n\r",
+						snprintf(buf, sizeof(buf),"%s gets pissed off that you are wielding another weapon!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s knocks %s out of your hands!!\n\r",xobj->short_description,
+						snprintf(buf, sizeof(buf),"%s knocks %s out of your hands!!\n\r",xobj->short_description,
 								holder->equipment[WIELD]->short_description);
 						send_to_char(buf,holder);
 						blade = unequip_char(holder,WIELD);
@@ -1161,7 +1190,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 							obj_to_room(blade,holder->in_room);
 						}
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1172,7 +1201,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				if(!EgoBladeSave(holder)) {
 					if(!EgoBladeSave(holder)) {
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you yto wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you yto wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1182,7 +1211,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				}
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1196,34 +1225,34 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				xobj = holder->equipment[WIELD];
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
 				if(holder->specials.fighting) {
-					sprintf(buf,"%s almost sings in your hand!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hand!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
-					sprintf(buf,"You can hear $n's %s almost sing with joy!",xobj->short_description);
+					snprintf(buf, sizeof(buf),"You can hear $n's %s almost sing with joy!",xobj->short_description);
 					act(buf,FALSE, holder, 0, 0, TO_ROOM);
 					if((holder == ch) && (cmd == CMD_FLEE)) {
 						if(EgoBladeSave(ch) && EgoBladeSave(ch)) {
-							sprintf(buf,"You can feel %s attempt to stay in the fight!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay in the fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"%s laughs at your attempt to flee from a fight!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt to flee from a fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 							GET_HIT(ch) -= 25;
@@ -1241,16 +1270,16 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					one_argument(arg, arg1);
 					if(strcmp(arg1,"all") == 0) {
 						if(!EgoBladeSave(ch)) {
-							sprintf(buf,"%s laughs at your attempt remove it!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt remove it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1264,7 +1293,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 							return(TRUE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
@@ -1273,16 +1302,16 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					else {
 						if(isname(arg1,xobj->name)) {
 							if(!EgoBladeSave(ch)) {
-								sprintf(buf,"%s laughs at your attempt to remove it!\n\r",
+								snprintf(buf, sizeof(buf),"%s laughs at your attempt to remove it!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s gives you a little warning...\n\r",
+								snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s twists around and smacks you!\n\r",
+								snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+								snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 										xobj->short_description);
 								act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1296,7 +1325,7 @@ OBJSPECIAL_FUNC(EvilBlade) {
 								return(TRUE);
 							}
 							else {
-								sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
+								snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
 								send_to_char(buf,ch);
 								return(FALSE);
 							}
@@ -1320,15 +1349,15 @@ OBJSPECIAL_FUNC(EvilBlade) {
 				if(lowjoe) {
 					if(!EgoBladeSave(holder)) {
 						if(GET_POS(holder) != POSITION_STANDING) {
-							sprintf(buf,"%s yanks you yo your feet!\n\r",
+							snprintf(buf, sizeof(buf),"%s yanks you yo your feet!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							GET_POS(holder) = POSITION_STANDING;
 						}
-						sprintf(buf,"%s leaps out of control!!\n\r",
+						snprintf(buf, sizeof(buf),"%s leaps out of control!!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s jumps for $n's neck!",xobj->short_description);
+						snprintf(buf, sizeof(buf),"%s jumps for $n's neck!",xobj->short_description);
 						act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 						do_hit(holder,lowjoe->player.name, 0);
 						return(TRUE);
@@ -1338,10 +1367,10 @@ OBJSPECIAL_FUNC(EvilBlade) {
 					}
 				}
 				if((cmd == CMD_HIT) && (holder == ch)) {
-					sprintf(buf,"%s almost sings in your hands!!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hands!!\n\r",
 							xobj->short_description);
 					send_to_char(buf,ch);
-					sprintf(buf,"You can hear $n's %s almost sing with joy!",
+					snprintf(buf, sizeof(buf),"You can hear $n's %s almost sing with joy!",
 							xobj->short_description);
 
 					act(buf,FALSE, ch, 0, 0, TO_ROOM);
@@ -1395,22 +1424,22 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					obj_from_room(xobj);
 					obj_to_char(xobj,lowjoe);
 
-					sprintf(buf,"%s leaps into your hands!\n\r",xobj->short_description);
+					snprintf(buf, sizeof(buf),"%s leaps into your hands!\n\r",xobj->short_description);
 					send_to_char(buf,lowjoe);
 
-					sprintf(buf,"%s jumps from the floor and leaps into %s's hands!\n\r",
+					snprintf(buf, sizeof(buf),"%s jumps from the floor and leaps into %s's hands!\n\r",
 							xobj->short_description,GET_NAME(lowjoe));
 					act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 
 					if(!EgoBladeSave(lowjoe)) {
 						if(!lowjoe->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",xobj->short_description);
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",xobj->short_description);
 							send_to_char(buf,lowjoe);
 							wear(lowjoe, xobj, 12);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attept to make you wield it.\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attept to make you wield it.\n\r",
 									xobj->short_description);
 							send_to_char(buf,lowjoe);
 							return(FALSE);
@@ -1424,14 +1453,14 @@ OBJSPECIAL_FUNC(GoodBlade) {
 			holder = holder->next_in_room) {
 		for(xobj = holder->carrying; xobj ; xobj = xobj->next_content) {
 			if(xobj->item_number >= 0 && obj_index[xobj->item_number].func &&
-					(void*)obj_index[xobj->item_number].func != (void*)board) {
+					reinterpret_cast<void*>(obj_index[xobj->item_number].func) != reinterpret_cast<void*>(board)) {
 				/*held*/
 				if(holder->equipment[WIELD]) {
 					if((!EgoBladeSave(holder)) && (!EgoBladeSave(holder))) {
-						sprintf(buf,"%s gets pissed off that you are wielding another weapon!\n\r",
+						snprintf(buf, sizeof(buf),"%s gets pissed off that you are wielding another weapon!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s knocks %s out of your hands!!\n\r",xobj->short_description,
+						snprintf(buf, sizeof(buf),"%s knocks %s out of your hands!!\n\r",xobj->short_description,
 								holder->equipment[WIELD]->short_description);
 						send_to_char(buf,holder);
 						blade = unequip_char(holder,WIELD);
@@ -1439,7 +1468,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 							obj_to_room(blade,holder->in_room);
 						}
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you to wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you to wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1450,7 +1479,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				if(!EgoBladeSave(holder)) {
 					if(!EgoBladeSave(holder)) {
 						if(!holder->equipment[WIELD]) {
-							sprintf(buf,"%s forces you yto wield it!\n\r",
+							snprintf(buf, sizeof(buf),"%s forces you yto wield it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,holder);
 							wear(holder, xobj, 12);
@@ -1460,7 +1489,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				}
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the effects of %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the effects of %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1469,14 +1498,14 @@ OBJSPECIAL_FUNC(GoodBlade) {
 		if(holder->equipment[WIELD]) {
 			if(holder->equipment[WIELD]->item_number >= 0 &&
 					obj_index[holder->equipment[WIELD]->item_number].func &&
-					(void*)obj_index[holder->equipment[WIELD]->item_number].func != (void*)board) {
+					reinterpret_cast<void*>(obj_index[holder->equipment[WIELD]->item_number].func) != reinterpret_cast<void*>(board)) {
 				/*YES! I am being held!*/
 				xobj = holder->equipment[WIELD];
 
 				/* remove charm */
 				if(affected_by_spell(holder,SPELL_CHARM_PERSON)) {
 					affect_from_char(holder,SPELL_CHARM_PERSON);
-					sprintf(buf,"Due to the effects of %s, you feel less enthused about your master.\n\r",
+					snprintf(buf, sizeof(buf),"Due to the effects of %s, you feel less enthused about your master.\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1484,7 +1513,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove blindness */
 				if(affected_by_spell(holder,SPELL_BLINDNESS)) {
 					affect_from_char(holder,SPELL_BLINDNESS);
-					sprintf(buf,"%s hums in your hands, you can see!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, you can see!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1492,7 +1521,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove chill touch */
 				if(affected_by_spell(holder,SPELL_CHILL_TOUCH)) {
 					affect_from_char(holder,SPELL_CHILL_TOUCH);
-					sprintf(buf,"%s hums in your hands, you feel warm again!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, you feel warm again!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1501,7 +1530,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove slow */
 				if(affected_by_spell(holder,SPELL_SLOW)) {
 					affect_from_char(holder,SPELL_SLOW);
-					sprintf(buf,"%s hums in your hands, you feel yourself speed back up!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, you feel yourself speed back up!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1509,7 +1538,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				/* remove poison */
 				if(affected_by_spell(holder,SPELL_POISON)) {
 					affect_from_char(holder,SPELL_POISON);
-					sprintf(buf,"%s hums in your hands, the sick feeling fades!\n\r",
+					snprintf(buf, sizeof(buf),"%s hums in your hands, the sick feeling fades!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
 				}
@@ -1524,29 +1553,29 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				}
 
 				if(holder->specials.fighting) {
-					sprintf(buf,"%s almost sings in your hand!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hand!\n\r",
 							xobj->short_description);
 					send_to_char(buf,holder);
-					sprintf(buf,"You can hear %s almost sing with joy in $n's hands!",xobj->short_description);
+					snprintf(buf, sizeof(buf),"You can hear %s almost sing with joy in $n's hands!",xobj->short_description);
 					act(buf,FALSE, holder, 0, 0, TO_ROOM);
 					if((holder == ch) && (cmd == CMD_FLEE)) {
 						if(EgoBladeSave(ch) && EgoBladeSave(ch)) {
-							sprintf(buf,"You can feel %s attempt to stay in the fight!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay in the fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
 						}
 						else {
-							sprintf(buf,"%s laughs at your attempt to flee from a fight!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt to flee from a fight!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 							GET_HIT(ch) -= 10;
@@ -1564,16 +1593,16 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					one_argument(arg, arg1);
 					if(strcmp(arg1,"all") == 0) {
 						if(!EgoBladeSave(ch)) {
-							sprintf(buf,"%s laughs at your attempt remove it!\n\r",
+							snprintf(buf, sizeof(buf),"%s laughs at your attempt remove it!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s gives you a little warning...\n\r",
+							snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"%s twists around and smacks you!\n\r",
+							snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
-							sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+							snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 									xobj->short_description);
 							act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1587,7 +1616,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 							return(TRUE);
 						}
 						else {
-							sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",
+							snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							return(FALSE);
@@ -1596,16 +1625,16 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					else {
 						if(isname(arg1,xobj->name)) {
 							if(!EgoBladeSave(ch)) {
-								sprintf(buf,"%s laughs at your attempt to remove it!\n\r",
+								snprintf(buf, sizeof(buf),"%s laughs at your attempt to remove it!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s gives you a little warning...\n\r",
+								snprintf(buf, sizeof(buf),"%s gives you a little warning...\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"%s twists around and smacks you!\n\r",
+								snprintf(buf, sizeof(buf),"%s twists around and smacks you!\n\r",
 										xobj->short_description);
 								send_to_char(buf,ch);
-								sprintf(buf,"Wow! $n's %s just whipped around and smacked $m one!",
+								snprintf(buf, sizeof(buf),"Wow! $n's %s just whipped around and smacked $m one!",
 										xobj->short_description);
 								act(buf,FALSE, ch, 0, 0, TO_ROOM);
 
@@ -1619,7 +1648,7 @@ OBJSPECIAL_FUNC(GoodBlade) {
 								return(TRUE);
 							}
 							else {
-								sprintf(buf,"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
+								snprintf(buf, sizeof(buf),"You can feel %s attempt to stay wielded!\n\r",xobj->short_description);
 								send_to_char(buf,ch);
 								return(FALSE);
 							}
@@ -1643,15 +1672,15 @@ OBJSPECIAL_FUNC(GoodBlade) {
 				if(lowjoe) {
 					if(!EgoBladeSave(holder)) {
 						if(GET_POS(holder) != POSITION_STANDING) {
-							sprintf(buf,"%s yanks you yo your feet!\n\r",
+							snprintf(buf, sizeof(buf),"%s yanks you yo your feet!\n\r",
 									xobj->short_description);
 							send_to_char(buf,ch);
 							GET_POS(holder) = POSITION_STANDING;
 						}
-						sprintf(buf,"%s leaps out of control!!\n\r",
+						snprintf(buf, sizeof(buf),"%s leaps out of control!!\n\r",
 								xobj->short_description);
 						send_to_char(buf,holder);
-						sprintf(buf,"%s howls out for $n's neck!",xobj->short_description);
+						snprintf(buf, sizeof(buf),"%s howls out for $n's neck!",xobj->short_description);
 						act(buf,FALSE, lowjoe, 0, 0, TO_ROOM);
 						do_hit(holder,lowjoe->player.name, 0);
 						return(TRUE);
@@ -1661,10 +1690,10 @@ OBJSPECIAL_FUNC(GoodBlade) {
 					}
 				}
 				if((cmd == CMD_HIT) && (holder == ch)) {
-					sprintf(buf,"%s almost sings in your hands!!\n\r",
+					snprintf(buf, sizeof(buf),"%s almost sings in your hands!!\n\r",
 							xobj->short_description);
 					send_to_char(buf,ch);
-					sprintf(buf,"You can hear $n's %s almost sing with joy!",
+					snprintf(buf, sizeof(buf),"You can hear $n's %s almost sing with joy!",
 							xobj->short_description);
 
 					act(buf,FALSE, ch, 0, 0, TO_ROOM);
@@ -1797,7 +1826,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	   is the same as the victim....  */
 
 	if(IS_AFFECTED(ch, AFF_BLIND) && lspell > 15) {
-		sprintf(buf,"'remove blind' %s",GET_NAME(ch));
+		snprintf(buf, sizeof(buf),"'remove blind' %s",GET_NAME(ch));
 		do_cast(ch,buf,0);
 		return TRUE;
 	}
@@ -1808,14 +1837,14 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 
 	if(IS_AFFECTED(vict, AFF_SANCTUARY) && lspell > 10 &&
 			GetMaxLevel(ch) > GetMaxLevel(vict)) {
-		sprintf(buf," 'dispel magic' %s",GET_NAME(vict));
+		snprintf(buf, sizeof(buf)," 'dispel magic' %s",GET_NAME(vict));
 		do_cast(ch,buf,0);
 		return(FALSE);
 	}
 
 	if(IS_AFFECTED(vict, AFF_FIRESHIELD) && lspell > 10 &&
 			GetMaxLevel(ch) > GetMaxLevel(vict)) {
-		sprintf(buf," 'dispel magic' %s",GET_NAME(vict));
+		snprintf(buf, sizeof(buf)," 'dispel magic' %s",GET_NAME(vict));
 		do_cast(ch,buf,0);
 		return(FALSE);
 	}
@@ -1823,7 +1852,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	if(!IS_PC(ch)) {
 		if(GET_HIT(ch) < (GET_MAX_HIT(ch) / 4) && lspell > 28 &&
 				!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
-			sprintf(buf," 'teleport' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'teleport' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			return(FALSE);
 		}
@@ -1832,7 +1861,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	if(!IS_PC(ch)) {
 		if(GET_HIT(ch) < (GET_MAX_HIT(ch) / 4) && lspell > 15 &&
 				!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
-			sprintf(buf," 'teleport' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'teleport' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			return(FALSE);
 		}
@@ -1843,47 +1872,47 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 			GetMaxLevel(vict) < GetMaxLevel(ch) && number(0,1)) {
 		/*  Non-damaging case: */
 		if(((lspell>8) && (lspell<50)) && (number(0,6)==0)) {
-			sprintf(buf," 'web' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'web' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>5) && (lspell<10)) && (number(0,6)==0)) {
-			sprintf(buf," 'weakness' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'weakness' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>5) && (lspell<10)) && (number(0,7)==0)) {
-			sprintf(buf," 'armor' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'armor' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>12) && (lspell<20)) && (number(0,7)==0)) {
-			sprintf(buf," 'curse' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'curse' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(((lspell>10) && (lspell < 20)) && (number(0,5)==0)) {
-			sprintf(buf," 'blind' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'blind' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			return TRUE;
 		}
 
 		if(lspell>8 && lspell < 40 && number(0,5) == 0 &&
 				vict->specials.fighting != ch) {
-			sprintf(buf," 'charm monster' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'charm monster' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			if(IS_AFFECTED(vict, AFF_CHARM)) {
 				if(!vict->specials.fighting) {
-					sprintf(buf, "%s kill %s",
+					snprintf(buf, sizeof(buf), "%s kill %s",
 							GET_NAME(vict), GET_NAME(ch->specials.fighting));
 					do_order(ch, buf, 0);
 				}
 				else {
-					sprintf(buf, "%s remove all", GET_NAME(vict));
+					snprintf(buf, sizeof(buf), "%s remove all", GET_NAME(vict));
 					do_order(ch, buf, 0);
 				}
 			}
@@ -1902,7 +1931,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 8:
 		case 9:
 		case 10:
-			sprintf(buf," 'monsum one'");
+			snprintf(buf, sizeof(buf)," 'monsum one'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1910,14 +1939,14 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 11:
 		case 12:
 		case 13:
-			sprintf(buf," 'monsum two'");
+			snprintf(buf, sizeof(buf)," 'monsum two'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
 			break;
 		case 14:
 		case 15:
-			sprintf(buf," 'monsum three'");
+			snprintf(buf, sizeof(buf)," 'monsum three'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1925,7 +1954,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 16:
 		case 17:
 		case 18:
-			sprintf(buf," 'monsum four'");
+			snprintf(buf, sizeof(buf)," 'monsum four'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1934,7 +1963,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 20:
 		case 21:
 		case 22:
-			sprintf(buf," 'monsum five'");
+			snprintf(buf, sizeof(buf)," 'monsum five'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1942,14 +1971,14 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 23:
 		case 24:
 		case 25:
-			sprintf(buf," 'monsum six'");
+			snprintf(buf, sizeof(buf)," 'monsum six'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
 			break;
 		case 26:
 		default:
-			sprintf(buf," 'monsum seven'");
+			snprintf(buf, sizeof(buf)," 'monsum seven'");
 			do_cast(ch,buf,0);
 			do_order(ch, "followers guard on", 0);
 			return(TRUE);
@@ -1961,47 +1990,47 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 	switch(lspell) {
 		case 1:
 		case 2:
-			sprintf(buf," 'magic missile' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'magic missile' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 3:
 		case 4:
 		case 5:
-			sprintf(buf," 'shocking grasp' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'shocking grasp' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 6:
 		case 7:
 		case 8:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'web' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'web' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'burning hands' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'burning hands' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
 		case 9:
 		case 10:
-			sprintf(buf," 'acid blast' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'acid blast' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 11:
 		case 12:
 		case 13:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'lightning bolt' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'lightning bolt' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'ice storm' %s", GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'ice storm' %s", GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
 		case 14:
 		case 15:
-			sprintf(buf," 'teleport' %s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf)," 'teleport' %s",GET_NAME(ch));
 			do_cast(ch,buf,0);
 			break;
 		case 16:
@@ -2019,11 +2048,11 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 28:
 		case 29:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'colour spray' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'colour spray' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'cone of cold' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'cone of cold' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
@@ -2035,7 +2064,7 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 35:
 		case 36:
 		case 37:
-			sprintf(buf," 'fireball' %s",GET_NAME(vict));
+			snprintf(buf, sizeof(buf)," 'fireball' %s",GET_NAME(vict));
 			do_cast(ch,buf,0);
 			break;
 		case 38:
@@ -2043,17 +2072,17 @@ MOBSPECIAL_FUNC(magic_user_imp) {
 		case 40:
 		case 41:
 			if(IS_EVIL(ch)) {
-				sprintf(buf," 'energy drain' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'energy drain' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
 		default:
 			if(ch->attackers <= 2) {
-				sprintf(buf," 'meteor swarm' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'meteor swarm' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			else {
-				sprintf(buf," 'fireball' %s",GET_NAME(vict));
+				snprintf(buf, sizeof(buf)," 'fireball' %s",GET_NAME(vict));
 				do_cast(ch,buf,0);
 			}
 			break;
@@ -2116,9 +2145,9 @@ MOBSPECIAL_FUNC(cleric_imp) {
 
 	/* Find a dude to to evil things upon ! */
 
-	if((vict = ch->specials.fighting) == NULL)
-		if((vict = FindAHatee(ch)) == NULL)
-			if((vict = FindVictim(ch)) == NULL) {
+	if((vict = ch->specials.fighting) == nullptr)
+		if((vict = FindAHatee(ch)) == nullptr)
+			if((vict = FindVictim(ch)) == nullptr) {
 				return FALSE;
 			}
 
@@ -2330,12 +2359,12 @@ MOBSPECIAL_FUNC(medusa) {
 	}
 
 	for(i=0; i<8; i++) {
-		if((tar = FindAHatee(ch)) == NULL) {
+		if((tar = FindAHatee(ch)) == nullptr) {
 			tar = FindVictim(ch);
 		}
 
 		if(tar && (tar->in_room == ch->in_room)) {
-			if(HitOrMiss(ch, tar, CalcThaco(ch, NULL))) {
+			if(HitOrMiss(ch, tar, CalcThaco(ch, nullptr))) {
 				act("$n glares at $N with an evil eye!", 1, ch, 0, tar, TO_NOTVICT);
 				act("$n glares at you with and evil eye!", 1, ch, 0, tar, TO_VICT);
 				if(!IS_AFFECTED(tar, AFF_PARALYSIS)) {
@@ -2362,14 +2391,14 @@ MOBSPECIAL_FUNC(Cockatrice) {
 
 	for(i=0; i<8; i++) {
 		/* Se � attaccato se la prende con l'avversario, altrimenti cerca qualcuno da beccare */
-		if((tar = (ch->specials.fighting)) == NULL) {
-			if((tar = FindAHatee(ch)) == NULL) {
+		if((tar = (ch->specials.fighting)) == nullptr) {
+			if((tar = FindAHatee(ch)) == nullptr) {
 				tar = FindVictim(ch);
 			}
 		}
 
 		if(tar && (tar->in_room == ch->in_room) && !IS_AFFECTED(tar, AFF_PARALYSIS)) {
-			if(HitOrMiss(ch, tar, CalcThaco(ch, NULL))) {
+			if(HitOrMiss(ch, tar, CalcThaco(ch, nullptr))) {
 				act("Becchi abilmente $N!", 1, ch, 0, tar, TO_CHAR);
 				act("$n becca abilmente $N!", 1, ch, 0, tar, TO_NOTVICT);
 				act("$n ti becca abilmente e ti viene a mancare il respiro!", 1, ch, 0, tar, TO_VICT);
@@ -2484,7 +2513,7 @@ MOBSPECIAL_FUNC(TreeThrowerMob) {
 				act("$n blocca la tua strada!", FALSE, mob, 0, ch, TO_VICT);
 				act("$n blocca la strada di $N.", FALSE, mob, 0, ch, TO_NOTVICT);
 				do_say(mob,"Se vuoi passare, dovrai prima prima sconfiggermi!",1);
-				do_action(mob,NULL,97); /*evil grin ;) */
+				do_action(mob,nullptr,97); /*evil grin ;) */
 				return(TRUE);
 			}
 			break;
@@ -2575,14 +2604,14 @@ MOBSPECIAL_FUNC(Paladin) {
 
 		/* well, if we in battle, do some nice things on ourself..      */
 		if(!affected_by_spell(ch, SKILL_BLESSING)) {
-			sprintf(buf, "%s", GET_NAME(ch));     /* bless myself */
+			snprintf(buf, sizeof(buf), "%s", GET_NAME(ch));     /* bless myself */
 			do_blessing(ch, buf, 0);
 			return TRUE;
 		}
 
 		if(!affected_by_spell(ch, SKILL_LAY_ON_HANDS) &&
 				GET_HIT(ch) < (GET_MAX_HIT(ch) / 2)) {
-			sprintf(buf,"%s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf),"%s",GET_NAME(ch));
 			do_lay_on_hands(ch,buf,0);
 			return(TRUE);
 		}
@@ -2616,7 +2645,7 @@ MOBSPECIAL_FUNC(Paladin) {
 		/* check our hps */
 		if(GET_HIT(ch) < GET_MAX_HIT(ch) / 2 &&
 				!affected_by_spell(ch, SKILL_LAY_ON_HANDS)) {
-			sprintf(buf,"%s",GET_NAME(ch));
+			snprintf(buf, sizeof(buf),"%s",GET_NAME(ch));
 			do_lay_on_hands(ch,buf,0);
 			return(TRUE);
 		}
@@ -2656,7 +2685,7 @@ MOBSPECIAL_FUNC(Paladin) {
 				if(!IS_NPC(tch) && !number(0, 4)) {
 					if(GetMaxLevel(tch) > 5 && CAN_SEE(ch, tch)) {
 						if(GET_ALIGNMENT(tch) >= 900) {
-							sprintf(buf, "bow %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "bow %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							if(tch->player.sex == SEX_FEMALE) {
 								do_say(ch, "Greetings, noble m'lady!",0);
@@ -2666,28 +2695,28 @@ MOBSPECIAL_FUNC(Paladin) {
 							}
 						}
 						else if(GET_ALIGNMENT(tch) >= 350) {
-							sprintf(buf, "smile %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "smile %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "Greetings, adventurer",0);
 						}
 						else if(GET_ALIGNMENT(tch) >= -350) {
-							sprintf(buf, "wink %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "wink %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "Your doing well on your path of Neutrality", 0);
 						}
 						else if(GET_ALIGNMENT(tch) >= -750) {
-							sprintf(buf, "nod %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "nod %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "May the prophet smile upon you",0);
 						}
 						else if(GET_ALIGNMENT(tch) >= -900) {
-							sprintf(buf, "wink %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "wink %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "You falling in hands of evil, beware!", 0);
 						}
 						else {
 							/* hmm, not nice guy.. */
-							sprintf(buf, "glare %s", GET_NAME(tch));
+							snprintf(buf, sizeof(buf), "glare %s", GET_NAME(tch));
 							command_interpreter(ch, buf);
 							do_say(ch, "I sense great evil here!", 0);
 						}
@@ -2714,10 +2743,10 @@ MOBSPECIAL_FUNC(Paladin) {
 #define NOTAFF_N_LEARNED(ch,spell,skill) (!affected_by_spell((ch),(spell))        && ((ch)->skills[(skill)].learned))
 
 /* SP(el)L_(and target's)N(a)ME :: puts spell name and target's name together*/
-#define SPL_NME(tname,spell) (strcat( strcat( strcat( strcpy(buf,"'"),         spells[(spell)]), "' "), (tname)))
+#define SPL_NME(tname,spell) (snprintf(buf, sizeof(buf), "'%s' %s", spells[(spell)], (tname)), buf)
 
 /* (Psychic)C(rush)_OR_B(last) if psi can do a crush he does, if not blast!*/
-#define C_OR_B(ch,vict) ((ch)->skills[SKILL_PSYCHIC_CRUSH].learned ?         (mind_psychic_crush(PML,(ch),(vict),NULL)) :         (do_blast((ch),(vict)->player.name,1)) )
+#define C_OR_B(ch,vict) ((ch)->skills[SKILL_PSYCHIC_CRUSH].learned ?         (mind_psychic_crush(PML,(ch),(vict),nullptr)) :         (do_blast((ch),(vict)->player.name,1)) )
 
 /* CAST_OR_BLAST checks to see if psi can cast special attack spell, if not
    it will either do a psyhic crush or it will do a psionic blast */
@@ -2882,17 +2911,17 @@ MOBSPECIAL_FUNC(Psionist) {
 		if(PSI_CAN(SKILL_CELL_ADJUSTMENT, PML) && (cmana > Qmana) &&
 				(mob->points.hit < hpcan)) {
 			do_say(mob,"That was too close for comfort.",1);
-			mind_teleport(PML,mob,mob,NULL);
-			mind_cell_adjustment(PML, mob, mob, NULL);
+			mind_teleport(PML,mob,mob,nullptr);
+			mind_cell_adjustment(PML, mob, mob, nullptr);
 			return(TRUE);
 		}
 		if(cmana <= Qmana) {
 			if((mob->points.hit>(hpcan+1))&&(mob->skills[SKILL_CANIBALIZE].learned)) {
 				if((cmana + 2*(mob->points.hit - hpcan)) >= mob->points.max_mana) {
-					sprintf(buf,"24");    /*Qmana=51>=cm, cm+(2*24) <= 99 */
+					snprintf(buf, sizeof(buf),"24");    /*Qmana=51>=cm, cm+(2*24) <= 99 */
 				}
 				else {
-					sprintf(buf,"%d",(mob->points.hit - hpcan -1));
+					snprintf(buf, sizeof(buf),"%d",(mob->points.hit - hpcan -1));
 				}
 				do_canibalize(mob,buf,1);
 				return(TRUE);
@@ -2906,30 +2935,30 @@ MOBSPECIAL_FUNC(Psionist) {
 			do_psi_shield(mob,mob->player.name,1);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SKILL_MINDBLANK,SKILL_MINDBLANK)) {
-			mind_mindblank(PML,mob,mob,NULL);
+			mind_mindblank(PML,mob,mob,nullptr);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SKILL_TOWER_IRON_WILL,SKILL_TOWER_IRON_WILL)) {
-			mind_tower_iron_will(PML,mob,mob,NULL);
+			mind_tower_iron_will(PML,mob,mob,nullptr);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SPELL_SENSE_LIFE,SKILL_GREAT_SIGHT) &&
 				!IS_AFFECTED(mob, AFF_SENSE_LIFE)) {
 			do_great_sight(mob,mob->player.name,1);
 		}
 		else if(NOTAFF_N_LEARNED(mob,SKILL_PSI_STRENGTH,SKILL_PSI_STRENGTH)) {
-			mind_psi_strength(PML, mob, mob, NULL);
+			mind_psi_strength(PML, mob, mob, nullptr);
 		}
 		else if(IS_SET(mob->hatefield, HATE_CHAR) && (mob->points.hit>hpcan)) {
 			do_say(mob,"It's payback time!",1);
 			GET_MANA(mob) = 100;
 			if(PSI_CAN(SKILL_PORTAL,PML) || PSI_CAN(SKILL_SUMMON,PML)) {
-				return(Summoner(mob,0,NULL,mob,0));
+				return(Summoner(mob,0,nullptr,mob,0));
 			}
 		}
 		else if(NOTAFF_N_LEARNED(mob,SPELL_INVISIBLE,SKILL_INVIS)) {
 			do_invisibililty(mob,mob->player.name,1);
 		}
 		else if(mob->skills[SKILL_CHAMELEON].learned) {
-			mind_chameleon(PML,mob,mob,NULL);
+			mind_chameleon(PML,mob,mob,nullptr);
 		}
 		return(TRUE);
 	} /* end peace time castings */
@@ -2988,10 +3017,10 @@ MOBSPECIAL_FUNC(Psionist) {
 			}
 		}
 		else if(mob->skills[SKILL_ULTRA_BLAST].learned) {
-			mind_ultra_blast(PML,mob,targ,NULL);
+			mind_ultra_blast(PML,mob,targ,nullptr);
 		}
 		else if(mob->skills[SKILL_MIND_BURN].learned) {
-			mind_burn(PML, mob, targ, NULL);
+			mind_burn(PML, mob, targ, nullptr);
 		}
 		else {
 			do_blast(mob, targ->player.name, 1);
@@ -3130,9 +3159,9 @@ OBJSPECIAL_FUNC(AntiSunItem) {
        !IS_AFFECTED(ch, AFF_GLOBE_DARKNESS)) {
 		/* frag the item! */
 		act("The sun strikes $p, causing it to fall appart!", FALSE, ch, obj,
-			NULL, TO_CHAR);
+			nullptr, TO_CHAR);
 		act("The sun strikes $p worn by $n, causing it to fall appart!", FALSE,
-			ch, obj, NULL, TO_ROOM);
+			ch, obj, nullptr, TO_ROOM);
 		MakeScrap(ch, 0, obj);
 		return TRUE; /* if not TRUE mud will CRASH! */
 	}
@@ -3161,54 +3190,54 @@ MOBSPECIAL_FUNC(Beholder) {
 		action = number(1, 100);
 
 		if(action >= 90) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_fear(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 					  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 80) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_slow(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 					  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 75) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_disintegrate(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 							  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 50) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_dispel_magic(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 							  mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 30) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			cast_charm_monster(GetMaxLevel(mob), mob, "", SPELL_TYPE_SPELL,
 							   mob->specials.fighting, 0);
 			return TRUE;
 		}
 		else if(action >= 10) {
-			act("$n turns one of $m eye stalks at $N!", FALSE, mob, NULL,
+			act("$n turns one of $m eye stalks at $N!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_NOTVICT);
-			act("$n turns a evil looking eye stalk at you!", FALSE, mob, NULL,
+			act("$n turns a evil looking eye stalk at you!", FALSE, mob, nullptr,
 				mob->specials.fighting, TO_VICT);
 			CastClericHarm(GetMaxLevel(mob), mob, mob->specials.fighting, ClericEnergyPower::Major);
 			return TRUE;
@@ -3308,8 +3337,8 @@ int pick_archer_target(struct char_data* ch, int maxr,
 
 /* added - changed */
 int archer_sub(struct char_data* ch) {
-	struct obj_data* bow = NULL, *missile = NULL, *thrown = NULL,
-						 *spid = NULL, *obj_object = NULL, *next_obj = NULL;
+	struct obj_data* bow = nullptr, *missile = nullptr, *thrown = nullptr,
+						 *spid = nullptr, *obj_object = nullptr, *next_obj = nullptr;
 	int r, trng, tdir, found;
 	struct char_data* td;
 
@@ -3414,7 +3443,7 @@ int archer_sub(struct char_data* ch) {
 				if(!special(ch, CMD_GET, fname(pObj->name))) {
 					obj_from_room(pObj);
 					obj_to_char(pObj, ch);
-					act("$n raccoglie $p.", TRUE, ch, pObj, NULL, TO_ROOM);
+					act("$n raccoglie $p.", TRUE, ch, pObj, nullptr, TO_ROOM);
 					return TRUE;
 				}
 			}
@@ -3438,7 +3467,7 @@ int archer_sub(struct char_data* ch) {
 }
 
 int archer_hth(struct char_data* ch) {
-	struct obj_data* spid, *hth=NULL;
+	struct obj_data* spid, *hth=nullptr;
 
 	/* What to do if you are an archer and find yourself in HTH combat */
 	/* I. If you are wielding a bow ditch it */
@@ -3544,19 +3573,19 @@ int ObjIsOnGround(struct char_data* ch, const char* argument) {
 	if(*arg1) {
 		if(*arg2) {
 			if(str_cmp(arg2, "all") == 0 ||
-					(get_obj_in_list_vis(ch, arg2, ch->carrying) == NULL &&
+					(get_obj_in_list_vis(ch, arg2, ch->carrying) == nullptr &&
 					 get_obj_in_list_vis(ch, arg2,
-										 real_roomp(ch->in_room)->contents) != NULL)) {
+										 real_roomp(ch->in_room)->contents) != nullptr)) {
 				return TRUE;
 			}
 		}
 		else { /* !*arg2 */
 			if(str_cmp(arg1, "all")) {
 				if(getall(arg1, arg2) == TRUE || getabunch(arg1, arg2) != 0) {
-					strcpy(arg1, arg2);
+					snprintf(arg1, sizeof(arg1), "%s", arg2);
 				}
 				if(get_obj_in_list_vis(ch, arg1,
-									   real_roomp(ch->in_room)->contents) != NULL) {
+									   real_roomp(ch->in_room)->contents) != nullptr) {
 					return TRUE;
 				}
 			}
@@ -3584,15 +3613,15 @@ int ObjIsOnGround(struct char_data* ch, const char* argument) {
 
 #define MINVALUETOHEAL 1000
 MOBSPECIAL_FUNC(PrimoAlbero) {
-	typedef struct tagAvvertiti {
+	struct Avvertiti {
 		struct char_data* pAvvertito;
-		struct tagAvvertiti* pNext;
+		Avvertiti* pNext;
 		int nTimer;
-	} Avvertiti;
+	};
 
 	Avvertiti* pCurr;
 
-	if(mob == NULL || ch == NULL) {
+	if(mob == nullptr || ch == nullptr) {
 		mudlog(LOG_SYSERR,
 			   "Grave errore in ObjectsGuardian (spec_procs3). ch or mob == NULL");
 		return FALSE;
@@ -3602,7 +3631,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 			!mob->specials.fighting && AWAKE(mob) && !IS_IMMORTAL(ch) &&
 			CAN_SEE(mob, ch) && ch != mob) {
 		if(ObjIsOnGround(ch, arg)) {
-			for(pCurr = (Avvertiti*) mob->act_ptr; pCurr; pCurr = pCurr->pNext) {
+			for(pCurr = static_cast<Avvertiti*>(mob->act_ptr); pCurr; pCurr = pCurr->pNext) {
 				/* Se il carattere che ha dato il comando GET e' gia' stato avvertito,
 				 * viene attaccato dal mob */
 				if(pCurr->pAvvertito == ch) {
@@ -3614,11 +3643,11 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 					break;
 				}
 			}
-			if(pCurr == NULL) {
+			if(pCurr == nullptr) {
 				/* Non e' stato avvertito. Lo avverte e lo inserisce nella lista
 				 * degli avvertiti. La testa della lista e' in mob->act_ptr */
 				CREATE(pCurr, Avvertiti, 1);
-				pCurr->pNext = (Avvertiti*)mob->act_ptr;
+				pCurr->pNext = static_cast<Avvertiti*>(mob->act_ptr);
 				mob->act_ptr = pCurr;
 				pCurr->pAvvertito = ch;
 				pCurr->nTimer = (SECS_PER_MUD_HOUR * 8) / PULSE_MOBILE;
@@ -3658,8 +3687,8 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 							"indecisione, ti avvolge", 0, ch, 0, 0, TO_CHAR);
 						/* globo anti-magia: il vortice svanisce, niente cure ne' dispel */
 						if(!blocked_by_anti_magic(mob, ch)) {
-							spell_dispel_magic(MAESTRO_DEI_CREATORI, mob, ch, NULL);
-							spell_remove_poison(MAESTRO_DEI_CREATORI, mob, ch, NULL);
+							spell_dispel_magic(MAESTRO_DEI_CREATORI, mob, ch, nullptr);
+							spell_remove_poison(MAESTRO_DEI_CREATORI, mob, ch, nullptr);
 							CastClericHeal(MAESTRO_DEI_CREATORI, mob, ch,
 											ClericEnergyPower::Major);
 						}
@@ -3694,7 +3723,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 			send_to_char("Inciampi nelle grosse radici dell'albero e cadi in "
 						 "terra.\n\r", ch);
 			act("$n cerca di fuggire ma inciampa nelle grosse radici dell'albero.",
-				TRUE, ch, NULL, NULL, TO_ROOM);
+				TRUE, ch, nullptr, nullptr, TO_ROOM);
 			WAIT_STATE(ch, PULSE_VIOLENCE);
 			GET_POS(ch) = POSITION_SITTING;
 			return TRUE;
@@ -3705,16 +3734,16 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 		 * Quando il timer raggiunge lo zero il carattere viene tolto
 		 * dalla lista */
 		Avvertiti* pNextCurr;
-		for(pCurr = (Avvertiti*)mob->act_ptr; pCurr; pCurr = pNextCurr) {
+		for(pCurr = static_cast<Avvertiti*>(mob->act_ptr); pCurr; pCurr = pNextCurr) {
 			pNextCurr = pCurr->pNext;
 			pCurr->nTimer--;
 			if(pCurr->nTimer == 0) {
-				if(pCurr == (Avvertiti*)mob->act_ptr) {
+				if(pCurr == static_cast<Avvertiti*>(mob->act_ptr)) {
 					mob->act_ptr = pCurr->pNext;
 				}
 				else {
 					Avvertiti* pTmp;
-					for(pTmp = (Avvertiti*)mob->act_ptr; pTmp && pTmp->pNext != pCurr;
+					for(pTmp = static_cast<Avvertiti*>(mob->act_ptr); pTmp && pTmp->pNext != pCurr;
 							pTmp = pTmp->pNext);
 					if(pTmp) {
 						pTmp->pNext = pCurr->pNext;
@@ -3726,7 +3755,7 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 
 		if(mob->specials.hunting) {
 			mob->persist = 0;
-			mob->specials.hunting = NULL;
+			mob->specials.hunting = nullptr;
 			mob->hunt_dist = 0;
 		}
 
@@ -3740,8 +3769,8 @@ MOBSPECIAL_FUNC(PrimoAlbero) {
 	}
 	else if(type == EVENT_DEATH) {
 		/* In caso di morte del mob, libera la memoria. */
-		while(mob->act_ptr != NULL) {
-			pCurr = (Avvertiti*)mob->act_ptr;
+		while(mob->act_ptr != nullptr) {
+			pCurr = static_cast<Avvertiti*>(mob->act_ptr);
 			mob->act_ptr = pCurr->pNext;
 			free(pCurr);
 		}
@@ -3765,7 +3794,7 @@ MOBSPECIAL_FUNC(LegionariV) {
 				struct char_data* pMob;
 				int nNumber;
 
-				sprintf(szBuf, "$c0015%s$c0009 grida 'Legionari a me! "
+				snprintf(szBuf, sizeof(szBuf), "$c0015%s$c0009 grida 'Legionari a me! "
 						"Ho bisogno del vostro aiuto'\n\r",
 						GET_NAME_DESC(mob));
 				CAP(szBuf);
@@ -3831,7 +3860,7 @@ ROOMSPECIAL_FUNC(sTeleport) {
 		}
 		else {
 			if(!msg[0]) {
-				sprintf(msg,"Una forza oscura ti impedisce di passare");
+				snprintf(msg, sizeof(msg),"Una forza oscura ti impedisce di passare");
 			}
 
 			std::string out_msg = msg;
@@ -3866,7 +3895,7 @@ ROOMSPECIAL_FUNC(BlockWay) {
 		}
 		else {
 			if(!msg[0]) {
-				sprintf(msg,"Una forza oscura ti impedisce di passare");
+				snprintf(msg, sizeof(msg),"Una forza oscura ti impedisce di passare");
 			}
 
 			std::string out_msg = msg;
@@ -3902,7 +3931,7 @@ MOBSPECIAL_FUNC(MobBlockWay) {
 		}
 		else {
 			if(!msg[0]) {
-				sprintf(msg,"Una forza oscura ti impedisce di passare");
+				snprintf(msg, sizeof(msg),"Una forza oscura ti impedisce di passare");
 			}
 			std::string out_msg = msg;
 			out_msg += "\r\n";
@@ -3915,7 +3944,7 @@ MOBSPECIAL_FUNC(MobBlockWay) {
 }
 MOBSPECIAL_FUNC(spTest) {
 	char msg[256];
-	sprintf(msg,"Char=%s Mob=%s Arg=%s evento=%d comando=%d",
+	snprintf(msg, sizeof(msg),"Char=%s Mob=%s Arg=%s evento=%d comando=%d",
 			GET_NAME(ch),GET_NAME(mob),arg,type,cmd);
 	act(msg, FALSE, mob, 0, ch, TO_ROOM);
 	return(FALSE);
@@ -3949,7 +3978,7 @@ MOBSPECIAL_FUNC(spGeneric) {
 		return(FALSE);
 	}
 	p=GET_SPEC_PARM(mob);
-	sprintf(msg,"Char=%s Mob=%s Arg=%s evento=%d comando=%d parms=%s",
+	snprintf(msg, sizeof(msg),"Char=%s Mob=%s Arg=%s evento=%d comando=%d parms=%s",
 			GET_NAME(ch),GET_NAME(mob),arg,type,cmd,p?p:"");
 	act(msg, FALSE, mob, 0, ch, TO_ROOM);
 	return(FALSE);
@@ -4004,15 +4033,15 @@ MOBSPECIAL_FUNC(ForceMobToAction)
 					return(FALSE);
 				}
 				if(ntrg2) {
-					sprintf(buf,"%s %s",cmd2,GET_NAME(ch));
+					snprintf(buf, sizeof(buf),"%s %s",cmd2,GET_NAME(ch));
 					command_interpreter(killer,buf);
-					sprintf(buf,"%s",msg);
+					snprintf(buf, sizeof(buf),"%s",msg);
 					command_interpreter(killer,buf);
 				}
 				else {
-					sprintf(buf,"%s",msg);
+					snprintf(buf, sizeof(buf),"%s",msg);
 					command_interpreter(killer,buf);
-					sprintf(buf,"%s %s",cmd2,GET_NAME(ch));
+					snprintf(buf, sizeof(buf),"%s %s",cmd2,GET_NAME(ch));
 					command_interpreter(killer,buf);
 				}
 
@@ -4037,7 +4066,7 @@ OBJSPECIAL_FUNC(TrueDam) {
 	}
 	sscanf(obj_index[cmd].specparms," %dd%d %d",&numero,&faccie,&bonus);
 	if(IsTest()) {
-		sprintf(buf,"Applicato dam da proc: %dd%d %d\n\r",numero,faccie,bonus);
+		snprintf(buf, sizeof(buf),"Applicato dam da proc: %dd%d %d\n\r",numero,faccie,bonus);
 		act(buf, FALSE, ch, 0, 0, TO_CHAR);
 	}
 
@@ -4086,7 +4115,7 @@ void trap_obj_damage(struct char_data* v, int damtype, int amnt, struct obj_data
 			mudlog(LOG_CHECK, "%s killed by an obj_trap.", GET_NAME_DESC(v));
 		}
 
-		die(v, 0, NULL);
+		die(v, 0, nullptr);
 	}
 }
 
@@ -4188,7 +4217,7 @@ OBJSPECIAL_FUNC(ModHit) {
 	}
 	sscanf(obj_index[cmd].specparms," %d ",&bonus);
 	if(IsTest()) {
-		sprintf(buf,"Applicato bonus da proc: %d\n\r",bonus);
+		snprintf(buf, sizeof(buf),"Applicato bonus da proc: %d\n\r",bonus);
 		act(buf, FALSE, ch, 0, 0, TO_CHAR);
 	}
 	return (bonus);
@@ -4205,10 +4234,10 @@ MOBSPECIAL_FUNC(banshee_lorelai) {
 			char_to_room(pWarlock, WARLOCK_ROOM);
 			act("Come $n muore, senti un lamento agghiacciante e il cadavere nella bara, "
 				"in preda alle convulsioni, riesce angosciosamente a mettersi "
-				"in posizione eretta.", FALSE, mob, NULL, pWarlock, TO_ROOM);
+				"in posizione eretta.", FALSE, mob, nullptr, pWarlock, TO_ROOM);
 			act("$c0015[$c0013$n$c0015] dice 'Maledetti, avete ucciso la mia Principessa!\n\r"
 				"La vostra ricompensa sara' la $c0011MORTE$c0015!'",
-				FALSE, pWarlock, NULL, NULL, TO_ROOM);
+				FALSE, pWarlock, nullptr, nullptr, TO_ROOM);
 
 			vict = FindVictim(pWarlock);
 			if(!vict) {
@@ -4230,7 +4259,9 @@ MOBSPECIAL_FUNC(banshee_lorelai) {
 		return(FALSE);
 	}
 
-	return(banshee(ch,cmd,arg,mob,type));
+	static const int wards_ik[] = { PORTRAIT_LORELAI_IK, -1 };
+	return(banshee_common(ch, cmd, arg, mob, type, wards_ik,
+		"$n vede il ritratto di Lorelai indossato da $N e si ritrae con un lamento."));
 
 }
 
@@ -4340,82 +4371,82 @@ MOBSPECIAL_FUNC(Capo_Fucina) {
 
 	//Tabella delle combinazioni possibili
 	struct tab_lingotti ctab[N_TAB]= {
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{1,19508,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{2,19507,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{3,19506,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{4,19505,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{5,19504,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{6,19500,NULL},
-		{7,19500,NULL},
-		{7,19500,NULL},
-		{7,19500,NULL},
-		{7,19504,NULL},
-		{7,19504,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{8,19501,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{9,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19502,NULL},
-		{10,19503,NULL},
-		{10,19503,NULL},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{1,19508,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{2,19507,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{3,19506,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{4,19505,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{5,19504,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{6,19500,nullptr},
+		{7,19500,nullptr},
+		{7,19500,nullptr},
+		{7,19500,nullptr},
+		{7,19504,nullptr},
+		{7,19504,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{8,19501,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{9,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19502,nullptr},
+		{10,19503,nullptr},
+		{10,19503,nullptr},
 	};
 
 	long lingotto[NUM_COMB+1];   //tabella dei lingotti prodotti dalle varie combinazioni
@@ -4960,11 +4991,1408 @@ OBJSPECIAL_FUNC(thion_loader) {
  dei premi, creiamo ora delle procedure per la creazione e l'assegnazione
  delle quest dai mob. */
 
+/* REQUIEM 2026: helper per le quest di caccia (spawn lazy + bilanciamento
+ * all'ingresso zona + rigenerazione deterministica dell'identita' della preda).
+ *
+ * Descrittore della caccia salvato in STATUS_QUEST->modifier. Il campo e'
+ * altrimenti inutilizzato e location resta APPLY_NONE, quindi NON viene
+ * applicato ad alcuna statistica: nessun cambio al formato del personaggio.
+ * 0 = nessuna caccia armata.
+ * Codifica: 1 + tipo*QUEST_DESC_TYPE_MUL + zona*QUEST_DESC_ZONE_MUL + offset_vnum
+ * (offset in [0,99], tipo: 0 caccia, 1 salvataggio, altri futuri). */
+static constexpr int QUEST_DESC_ZONE_MUL = 100;
+static constexpr int QUEST_DESC_TYPE_MUL = 10000000;
+
+static int QuestDescPack(int qtype, int zone_idx, int vnum_off) {
+    return 1 + (qtype * QUEST_DESC_TYPE_MUL) + (zone_idx * QUEST_DESC_ZONE_MUL) + vnum_off;
+}
+static bool QuestDescValid(long m)  { return m > 0; }
+static int  QuestDescType(long m)   { return static_cast<int>((m - 1) / QUEST_DESC_TYPE_MUL); }
+static int  QuestDescZone(long m)   { return static_cast<int>(((m - 1) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
+static int  QuestDescOffset(long m) { return static_cast<int>((m - 1) % QUEST_DESC_ZONE_MUL); }
+
+/* Affect STATUS_QUEST sul personaggio (nullptr se assente). */
+static struct affected_type* QuestAffect(struct char_data* ch) {
+    if(ch == nullptr) {
+        return nullptr;
+    }
+    for(struct affected_type* af = ch->affected; af; af = af->next) {
+        if(af->type == STATUS_QUEST) {
+            return af;
+        }
+    }
+    return nullptr;
+}
+
+/* Soggetto reale su cui ragionare (originale se in polymorph). */
+static struct char_data* QuestRealSelf(struct char_data* ch) {
+    if(ch != nullptr && IS_POLY(ch) && ch->desc != nullptr && ch->desc->original != nullptr) {
+        return ch->desc->original;
+    }
+    return ch;
+}
+
+/* PRNG deterministico (xorshift32) sul seed: stessa base => stesso
+ * vnum/nome/descrizione ad ogni respawn/relog, senza memorizzare stringhe. */
+static unsigned int QuestSeed(struct char_data* ch, long descriptor) {
+    unsigned int h = 2166136261u;  /* FNV-1a sul nome del personaggio */
+    const char* nm = (ch && ch->player.name) ? ch->player.name : "?";
+    for(const char* p = nm; *p; ++p) {
+        h ^= static_cast<unsigned char>(*p);
+        h *= 16777619u;
+    }
+    h ^= static_cast<unsigned int>(descriptor) * 2654435761u;
+    return h ? h : 1u;
+}
+static int QuestPick(unsigned int* s, int n) {  /* indice deterministico in [0, n-1] */
+    if(n <= 0) {
+        return 0;
+    }
+    unsigned int x = *s;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    *s = x ? x : 1u;
+    return static_cast<int>(x % static_cast<unsigned int>(n));
+}
+
+/* Nome generato deterministicamente dal seed (come NameGenStart/Mid/End). */
+static std::string QuestMobName(unsigned int seed) {
+    unsigned int s = seed;
+    int cs, cm, ce;
+    for(cs = 0; NameGenStart[cs] != nullptr; cs++);
+    for(cm = 0; NameGenMid[cm]   != nullptr; cm++);
+    for(ce = 0; NameGenEnd[ce]   != nullptr; ce++);
+    std::string out = NameGenStart[QuestPick(&s, cs)];
+    out += NameGenMid[QuestPick(&s, cm)];
+    out += NameGenEnd[QuestPick(&s, ce)];
+    return out;
+}
+
+/* Stanza casuale dentro una zona (vnum-range della zona), -1 se nessuna valida. */
+static int QuestRandomRoomInZone(int zone_idx) {
+    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+        return -1;
+    }
+    const int lo = zone_table[zone_idx].bottom;
+    const int hi = zone_table[zone_idx].top;
+    if(hi < lo) {
+        return -1;
+    }
+    for(int tries = 0; tries < 300; tries++) {
+        const int vnum = number(lo, hi);
+        struct room_data* rp = real_roomp(vnum);
+        if(rp == nullptr || rp->zone != zone_idx) {
+            continue;
+        }
+        /* stanza effettivamente usata: deve avere una descrizione pertinente
+         * (molte stanze nei range sono segnaposto inutilizzati, desc vuota) */
+        if(rp->description == nullptr || strlen(rp->description) < 10) {
+            continue;
+        }
+        /* no_mob/deathtrap/private/peaceful e stanze teleport */
+        if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
+            continue;
+        }
+        /* niente spawn in stanze subacquee */
+        if(rp->sector_type == SECT_UNDERWATER) {
+            continue;
+        }
+        if(IS_SET(TELE_COUNT, rp->tele_mask)) {
+            continue;
+        }
+        /* serve almeno un'uscita: evita stanze scollegate dal mondo */
+        bool has_exit = false;
+        for(int d = 0; d < 6; d++) {
+            if(rp->dir_option[d]) { has_exit = true; break; }
+        }
+        if(!has_exit) {
+            continue;
+        }
+        /* la stanza di caricamento non deve contenere altri mob (ne' aggressivi
+         * ne' boss ne' innocui): deve essere "pulita" per la preda/il disperso */
+        bool has_mob = false;
+        for(struct char_data* p = rp->people; p; p = p->next_in_room) {
+            if(IS_MOB(p)) {
+                has_mob = true;
+                break;
+            }
+        }
+        if(has_mob) {
+            continue;
+        }
+        return vnum;
+    }
+    return -1;
+}
+
+/* Un offset vnum valido nel range QUEST_ZONE..+99 (evita il loop infinito
+ * della vecchia do/while), -1 se nessun template esiste. */
+static int QuestPickVnumOffset() {
+    int candidates[100];
+    int n = 0;
+    for(int off = 0; off < 100; off++) {
+        if(real_mobile(QUEST_ZONE + off) >= 0) {
+            candidates[n++] = off;
+        }
+    }
+    if(n == 0) {
+        return -1;
+    }
+    return candidates[number(0, n - 1)];
+}
+
+/* Offset di un oggetto questitem valido (QUEST_ZONE+off), escluso il contratto
+ * (offset 99). Per le quest di ricerca: -1 se nessuno e' definito. */
+static int QuestPickObjOffset() {
+    int cand[99];
+    int n = 0;
+    /* off < 97: esclude 97 (sacca del mercenario 9797), 98 (pagina atlante 9798) e 99
+     * (contratto 9799). Gli oggetti ricerca validi sono i questitem sotto. */
+    for(int off = 0; off < 97; off++) {
+        if(real_object(QUEST_ZONE + off) >= 0) {
+            cand[n++] = off;
+        }
+    }
+    if(n == 0) {
+        return -1;
+    }
+    return cand[number(0, n - 1)];
+}
+
+/* true se l'oggetto e' un oggetto-quest di proprieta' di un altro questante:
+ * solo il proprietario (e gli immortali) possono raccoglierlo. */
+bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj) {
+    if(ch == nullptr || obj == nullptr) {
+        return false;
+    }
+    if(obj->char_vnum < QUEST_ZONE || obj->char_vnum > QUEST_ZONE + 99) {
+        return false;  /* non e' un oggetto-quest */
+    }
+    if(!IS_OBJ_STAT2(obj, ITEM2_PERSONAL) || obj->personal_owner[0] == '\0') {
+        return false;  /* non assegnato a nessuno */
+    }
+    struct char_data* self = QuestRealSelf(ch);
+    if(self == nullptr) {
+        return true;
+    }
+    if(IS_PC(self) && GetMaxLevel(self) >= IMMORTALE) {
+        return false;  /* gli immortali (giocatori) possono sempre; i mob no */
+    }
+    if(GET_NAME(self) && str_cmp(obj->personal_owner, GET_NAME(self)) == 0) {
+        return false;  /* e' il proprietario */
+    }
+    return true;
+}
+
+static bool QuestBadAreaName(const char* nm);  /* fwd */
+
+/* Nome della zona dato il suo indice: cerca la prima stanza reale del range
+ * e ne ricava il nome con zonename_by_room. nullptr se la zona non ha stanze. */
+static const char* QuestZoneNameByIndex(int zone_idx) {
+    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+        return nullptr;
+    }
+    for(int v = zone_table[zone_idx].bottom; v <= zone_table[zone_idx].top; v++) {
+        struct room_data* rp = real_roomp(v);
+        if(rp && rp->zone == zone_idx) {
+            return zonename_by_room(v);
+        }
+    }
+    return nullptr;
+}
+
+/* Indizio derivato dal DESCRITTORE della quest (non dall'istanza del bersaglio,
+ * che per caccia/salvataggio esiste solo dentro la zona e per la ricerca non
+ * esiste affatto). Restituisce la zona bersaglio (il miglior indizio noto
+ * all'ingaggio) ed il nome del bersaglio/oggetto. Stringa vuota se non c'e'
+ * una quest valida armata. */
+std::string QuestHintLine(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return {};
+    }
+    const int qtype = QuestDescType(af->modifier);
+    const int zone_idx = QuestDescZone(af->modifier);
+    const char* zname = QuestZoneNameByIndex(zone_idx);
+    if(zname == nullptr || QuestBadAreaName(zname)) {
+        zname = "terre lontane";
+    }
+
+    /* niente prefisso col nome del PG: comm_direct_deliver incapsula gia' il tell
+     * col destinatario, il nome finirebbe nel testo parlato dal mercenario. */
+    std::ostringstream os;
+    if(qtype == 2) {
+        os << "Cio' che cerchi si troverebbe da qualche parte verso " << zname << ".";
+    } else {
+        const std::string tgt = QuestMobName(QuestSeed(QuestRealSelf(ch), af->modifier));
+        if(qtype == 1) {
+            os << tgt << "? L'ultima volta pare si trovasse verso " << zname << ".";
+        } else {
+            os << tgt << "? Pare si aggiri da qualche parte verso " << zname << ".";
+        }
+    }
+    return os.str();
+}
+
+/* Nomi di zona non validi come bersaglio quest: segnaposto "free", aree
+ * speciali e l'errore di lookup. Evita ingaggi verso zone vuote/senza senso. */
+static bool QuestBadAreaName(const char* nm) {
+    if(nm == nullptr) {
+        return true;
+    }
+    return strcmp(nm, "free") == 0
+        || strcmp(nm, "last_area") == 0
+        || strcmp(nm, "polymorph & change form") == 0
+        || strcmp(nm, "Scratch zone for static game") == 0
+        || strncmp(nm, "un posto che non esiste", 23) == 0;
+}
+
+/* Sceglie una stanza bersaglio in una zona con nome reale (non "free"/speciale).
+ * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = zona. */
+static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_only) {
+    for(int tries = 0; tries < 80; tries++) {
+        const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only);
+        struct room_data* rp = real_roomp(r);
+        if(rp == nullptr) {
+            continue;
+        }
+        if(QuestBadAreaName(zonename_by_room(r))) {
+            continue;
+        }
+        *zone_out = rp->zone;
+        return r;
+    }
+    return -1;
+}
+
+/* Vnum dell'oggetto "Contratto di caccia": ultimo slot del range quest
+ * (9700-9799) nell'area QuestFisse in Aree. Clonato e personalizzato
+ * all'ingaggio, distrutto a fine quest. */
+static constexpr int QUEST_CONTRACT_VNUM = QUEST_ZONE + 99;  /* 9799 */
+
+/* Cacciatori gia' avvisati che un passo (a piedi) uscirebbe dalla zona: il
+ * primo tentativo viene ignorato con un avviso, il successivo lasciato passare.
+ * Transiente (per nome pg), non persiste e non tocca il formato del pg. */
+static std::unordered_set<std::string> g_quest_leave_warned;
+
+/* PG che hanno gia' ricevuto l'indizio per la quest in corso: un solo indizio
+ * per quest, e nessuno a quest conclusa (durante il cooldown di STATUS_QUEST).
+ * Transiente (per nome reale), azzerato all'ingaggio e a fine quest. */
+static std::unordered_set<std::string> g_quest_hint_used;
+
+static const char* QuestHintKey(struct char_data* ch) {
+    struct char_data* self = QuestRealSelf(ch);
+    return GET_NAME(self ? self : ch);
+}
+bool QuestHintAlreadyGiven(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_hint_used.count(k) > 0;
+}
+void QuestHintMarkGiven(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_hint_used.insert(k); }
+}
+void QuestHintResetGiven(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_hint_used.erase(k); }
+}
+
+/* PG che hanno gia' COMPLETATO (con successo) la quest in corso. STATUS_QUEST
+ * resta come cooldown, ma la preda NON va piu' re-istanziata rientrando in zona
+ * (altrimenti ricompaiono i messaggi d'ingresso e il mob sarebbe ri-uccidibile
+ * e ri-pagabile). Transiente (per nome reale), azzerato all'ingaggio e a fine
+ * quest, come g_quest_hint_used. */
+static std::unordered_set<std::string> g_quest_completed;
+bool QuestIsCompleted(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_completed.count(k) > 0;
+}
+static void QuestMarkCompleted(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_completed.insert(k); }
+}
+static void QuestClearCompleted(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_completed.erase(k); }
+}
+
+/* --- Parley "squarciato" (solo caccia): stato per nome player, come g_quest_completed ---
+ * Quando la preda scende sotto il 20% HP si tira un dado; se passa, entrambi
+ * smettono di combattere e la preda offre un patto (vedi MobCaccia). */
+static const int QUEST_PARLEY_PCT     = 20;   /* prob. di offerta parley su preda squarciata */
+static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
+static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
+static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
+
+static bool QuestParleyActive(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_parley.count(k) > 0;
+}
+static int QuestParleyTicks(struct char_data* ch) {
+    if(ch == nullptr) { return 0; }
+    const char* k = QuestHintKey(ch);
+    if(k == nullptr) { return 0; }
+    auto it = g_quest_parley.find(k);
+    return (it == g_quest_parley.end()) ? 0 : it->second;
+}
+static void QuestParleyEnter(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley[k] = 0; }
+}
+static void QuestParleyBumpTick(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k == nullptr) { return; }
+    auto it = g_quest_parley.find(k);
+    if(it != g_quest_parley.end()) { it->second++; }
+}
+static void QuestParleyClear(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley.erase(k); }
+}
+static bool QuestParleyRolled(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_parley_rolled.count(k) > 0;
+}
+static void QuestParleyMarkRolled(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley_rolled.insert(k); }
+}
+static void QuestParleyForgetAll(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); }
+}
+
+/* Trigger del parley "squarciato" (solo caccia). Chiamato dall'EVENT_TICK di
+ * MobCaccia e anche dal ramo lag di check_mobile_activity: cosi' scatta pure
+ * se la preda e' in lag (bash/disarm) e salterebbe il tick, evitando di morire
+ * a <20% HP prima dell'offerta. Auto-protetto: un solo tiro per quest. */
+void QuestHuntTryParley(struct char_data* mob) {
+    if(mob == nullptr || !IS_NPC(mob)) { return; }
+    struct char_data* t = mob->specials.quest_ref;
+    if(!char_is_live(t)) { return; }
+    if(mob->specials.fighting != t) { return; }          /* deve combattere il questante */
+    if(QuestParleyActive(t) || QuestParleyRolled(t)) { return; }
+    if(GET_HIT(mob) >= GET_MAX_HIT(mob) / 5) { return; }  /* non ancora squarciato (<20%) */
+    struct affected_type* af = QuestAffect(t);
+    if(af == nullptr || !QuestDescValid(af->modifier) || QuestDescType(af->modifier) != 0) {
+        return;  /* solo caccia */
+    }
+    QuestParleyMarkRolled(t);
+    if(number(1, 100) <= QUEST_PARLEY_PCT) {
+        if(mob->specials.fighting) { stop_fighting(mob); }
+        if(t->specials.fighting)   { stop_fighting(t); }  /* evita SYSERR se t non sta gia' combattendo */
+        QuestParleyEnter(t);
+        send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'aria e' tesa....$c0007\n\r", t);
+        /* Proposta recapitata col send_to_char diretto (canale garantito): do_tell
+         * verrebbe soppresso se la preda e' cieca/silenziata/stunnata/addormentata
+         * o il PG e' invisibile, facendo perdere al PG l'istruzione per il nod. */
+        std::string msg = std::string("$c0014La tua preda, a corto di fiato, ti dice:$c0007 '") +
+            "Non deve per forza finire cosi'... lasciami andare e ti daro' qualcosa di prezioso. "
+            "Annuisci senza movimenti bruschi se ci stai, o fatti sotto'\n\r";
+        send_to_char(msg.c_str(), t);
+    }
+}
+
+/* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
+ * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
+ * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
+ * l'oggetto consegnato (per il gesto di consegna) o nullptr se l'oggetto base
+ * non e' nel mondo (Aree non aggiornate): in tal caso la quest resta valida. */
+static struct obj_data* QuestGiveContract(struct char_data* ch, int quest_type,
+                                          const std::string& subject, const std::string& area,
+                                          const std::string& room = "") {
+    const int rnum = real_object(QUEST_CONTRACT_VNUM);
+    if(rnum < 0) {
+        return nullptr;
+    }
+    struct obj_data* contract = read_object(rnum, REAL);
+    if(contract == nullptr) {
+        return nullptr;
+    }
+
+    std::string kind_kw;
+    std::string kind_short;
+    std::string body = "$c0015--- Gilda dei Mercenari ---$c0007\n\r\n\r";
+
+    switch(quest_type) {
+        case 0:  /* caccia */
+            kind_kw    = "caccia";
+            kind_short = "un $c0003contratto di caccia$c0007 per " + subject;
+            body += "La Gilda ha vidimato un nuovo ingaggio a tuo nome.\n\r\n\r";
+            body += "  $c0011Obiettivo:$c0007   " + subject + "\n\r";
+            body += "  $c0011Avvistato a:$c0007 " + area + "\n\r\n\r";
+            body += "Mettiti sulle sue tracce. Quando sentirai la preda vicina non\n\r";
+            body += "darle tregua: al primo tentennamento ti sfuggira' per sempre.\n\r\n\r";
+            body += "$c0008Che gli Dei guidino la tua lama.$c0007\n\r";
+            break;
+        case 1:  /* salvataggio */
+            kind_kw    = "salvataggio";
+            kind_short = "un $c0003contratto di salvataggio$c0007 per " + subject;
+            body += "La Gilda ti affida una missione di salvataggio.\n\r\n\r";
+            body += "  $c0011Da ritrovare:$c0007 " + subject + "\n\r";
+            body += "  $c0011Smarrito a:$c0007   " + area + "\n\r\n\r";
+            body += "Raggiungilo e proteggilo: se cade prima che tu lo metta in\n\r";
+            body += "salvo, l'ingaggio e' fallito.\n\r\n\r";
+            body += "$c0008Che gli Dei veglino sui tuoi passi.$c0007\n\r";
+            break;
+        case 2:  /* ricerca */
+            kind_kw    = "ricerca";
+            kind_short = "un $c0003contratto di ricerca$c0007 per " + subject;
+            body += "La Gilda ti affida una missione di recupero.\n\r\n\r";
+            body += "  $c0011Da recuperare:$c0007 " + subject + "\n\r";
+            if(!room.empty()) {
+                body += "  $c0011Zona:$c0007 " + area + "\n\r";
+                body += "  $c0011Stanza:$c0007 " + room + "\n\r\n\r";
+            } else {
+                body += "  $c0011Si troverebbe a:$c0007 " + area + "\n\r\n\r";
+            }
+            body += "Solo tu puoi raccogliere cio' che cerchi: nessun altro potra'\n\r";
+            body += "metterci le mani. Recuperalo e riportamelo consegnandomelo in\n\r";
+            body += "mano, e la ricompensa sara' tua.\n\r\n\r";
+            body += "$c0008Che gli Dei guidino i tuoi passi.$c0007\n\r";
+            break;
+        default: /* consegna o futuri: contratto generico */
+            kind_kw    = "ingaggio";
+            kind_short = "un $c0003contratto d'ingaggio$c0007 per " + subject;
+            body += "La Gilda ti affida un incarico.\n\r\n\r";
+            body += "  $c0011Dettagli:$c0007 " + subject + "\n\r";
+            body += "  $c0011Luogo:$c0007    " + area + "\n\r\n\r";
+            body += "$c0008Che gli Dei guidino i tuoi passi.$c0007\n\r";
+            break;
+    }
+
+    obj_replace_dup_cstr(contract->name, "contratto " + kind_kw + " pergamena " + subject);
+    obj_replace_dup_cstr(contract->short_description, kind_short);
+    obj_replace_dup_cstr(contract->description, "Un contratto della Gilda dei Mercenari giace qui. $c0015[$c0009quest$c0015]$c0007");
+    obj_replace_dup_cstr(contract->action_description, body);
+
+    obj_to_char(contract, ch);
+    return contract;
+}
+
+/* Vnum della "pagina dell'atlante delle nebbie": penultimo slot del range quest,
+ * nota leggibile personalizzata con le direzioni dal Crocevia alla zona. */
+static constexpr int QUEST_ATLAS_VNUM = QUEST_ZONE + 98;  /* 9798 */
+
+/* Indice-zona bersaglio della quest attiva su ch (dal descrittore), o -1. */
+int QuestTargetZoneIndex(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return -1;
+    }
+    return QuestDescZone(af->modifier);
+}
+
+/* Crea e consegna una pagina dell'atlante con le direzioni (a piedi) dal Crocevia
+ * all'ingresso della zona zone_idx. Ritorna l'oggetto (per il gesto di consegna)
+ * o nullptr se non c'e' rotta per quella zona o l'oggetto base non e' nel mondo. */
+struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx) {
+    if(ch == nullptr) {
+        return nullptr;
+    }
+    const char* route = QuestAtlasRoute(zone_idx);
+    if(route == nullptr || route[0] == '\0') {
+        return nullptr;
+    }
+    const int rnum = real_object(QUEST_ATLAS_VNUM);
+    if(rnum < 0) {
+        return nullptr;
+    }
+    struct obj_data* page = read_object(rnum, REAL);
+    if(page == nullptr) {
+        return nullptr;
+    }
+    const char* zn = QuestZoneNameByIndex(zone_idx);
+    if(zn == nullptr || QuestBadAreaName(zn)) {
+        zn = "terre lontane";
+    }
+
+    /* il marker di troncamento (se presente) va su riga propria, attenuato */
+    std::string rt(route);
+    std::string cut;
+    const std::string MARK = "la mappa si interrompe";
+    const std::size_t mp = rt.find(MARK);
+    if(mp != std::string::npos) {
+        cut = "...la mappa si interrompe";
+        rt.erase(mp);
+        while(!rt.empty() && (rt.back() == ' ' || rt.back() == '.')) {
+            rt.pop_back();
+        }
+    }
+
+    std::ostringstream os;
+    os << "$c0015--- Atlante delle Nebbie ---$c0007\n\r\n\r";
+    os << "Una pagina vergata a mano, con il cammino da $c0011Il Crocevia$c0007\n\r";
+    os << "fino a " << zn << ":\n\r\n\r";
+    os << "  $c0003" << rt << "$c0007\n\r";
+    if(!cut.empty()) {
+        os << "  $c0008" << cut << "$c0007\n\r";
+    }
+    os << "\n\r$c0008(n nord, e est, s sud, w ovest, u alto, d basso)$c0007\n\r";
+
+    obj_replace_dup_cstr(page->action_description, os.str());
+    obj_to_char(page, ch);
+    return page;
+}
+
+/* Distrugge i fogli-quest in mano al PG: contratto d'ingaggio e pagine
+ * dell'atlante delle nebbie. Mostra un messaggio per cio' che si dissolve.
+ * Le mappe spariscono negli stessi punti del contratto (fine quest). */
+static void QuestDustCarriedPapers(struct char_data* ch) {
+    if(ch == nullptr) {
+        return;
+    }
+    bool had_contract = false;
+    bool had_map = false;
+    for(struct obj_data* o = ch->carrying; o != nullptr; ) {
+        struct obj_data* nxt = o->next_content;
+        const int ivn = (o->item_number >= 0) ? obj_index[o->item_number].iVNum : -1;
+        if(ivn == QUEST_CONTRACT_VNUM) {
+            had_contract = true;
+            extract_obj(o);
+        } else if(ivn == QUEST_ATLAS_VNUM) {
+            had_map = true;
+            extract_obj(o);
+        }
+        o = nxt;
+    }
+    if(had_contract) {
+        send_to_char("\n\r$c0008Il tuo contratto si sbriciola magicamente nell'aria...$c0007\n\r", ch);
+    }
+    if(had_map) {
+        send_to_char("\n\r$c0008Le pagine dell'atlante si dissolvono nella nebbia...$c0007\n\r", ch);
+    }
+}
+
+/* Bilanciamento della preda sulle potenzialita' del cacciatore. */
+/* Riduzione di difficolta' della preda, per "banda" (moltiplicatore su
+ * HP e danno, come il bump monaco ma al contrario). Preda monaca: -1 banda;
+ * avversario caster puro (monoclasse): -2 bande; cumulabili. */
+static const float QUEST_DIFFICULTY_BAND = 0.80f;  /* ogni banda in meno ~= -20% */
+
+static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
+    const int lvl = GetMaxLevel(ch);
+    const bool caster = OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
+                                  CLASS_PSI | CLASS_SORCERER);
+
+    /* --- profilo "sudata ma vinta" (manopole, ritoccabili in gioco) --- */
+    const float HIT     = 0.55f;                  /* tasso con cui il mob colpisce il PG */
+    const int   ROUNDS  = caster ? 7 : 10;        /* durata target del combattimento */
+    const float SURVIVE = caster ? 0.45f : 0.35f; /* HP residui del PG a vittoria */
+    const float HPFACT  = caster ? 0.60f : 1.0f;  /* correzione HP mob per profilo */
+    const float PG_HIT  = 0.80f;                   /* tasso-colpire stimato del PG sul mob */
+
+    GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = lvl;
+
+    /* 1) HITROLL dall'AC del PG. Il to-hit richiede d20 >= (20 - hitroll_mob) - AC/10,
+     *    quindi per P(hit)=HIT: hitroll_mob = (20*HIT - 1) - AC/10. */
+    const int ac10 = GET_AC(ch) / 10;  /* basso = buona difesa */
+    quest_tgt->points.hitroll =
+        std::clamp(static_cast<int>(20.0f * HIT) - 1 - ac10, 0, 30);
+
+    /* 2) DANNO per colpo dall'HP del PG: portarlo a SURVIVE in ROUNDS a tasso HIT.
+     *    Il grosso dai dadi, una quota dal damroll. */
+    const float dmg_hit = static_cast<float>(GET_MAX_HIT(ch)) * (1.0f - SURVIVE) /
+                          (static_cast<float>(ROUNDS) * HIT);
+    const int dsize = std::clamp(lvl / 8, 4, 12);
+    const int dnum  = std::clamp(
+        static_cast<int>(dmg_hit * 0.75f / ((dsize + 1) / 2.0f)), 1, 50);
+    quest_tgt->specials.damnodice   = dnum;
+    quest_tgt->specials.damsizedice = std::clamp(dsize, 1, 127);
+    quest_tgt->points.damroll       = std::clamp(static_cast<int>(dmg_hit * 0.25f), 0, 80);
+
+    /* AC del mob: neutra (facile da colpire: la sfida sta in HP/danno, non nello schivare) */
+    quest_tgt->points.armor = 0;
+
+    /* 3) HP del mob: durata ~ROUNDS contro l'offesa del PG. Per i melee stimo il DPS
+     *    (arma + damroll) * attacchi * PG_HIT; i caster feriscono con le spell (non
+     *    stimabili qui), quindi uso una base sul livello. */
+    int hp_mob;
+    if(caster) {
+        hp_mob = static_cast<int>(lvl * 22 * HPFACT);
+    } else {
+        int weap_avg = 0;
+        if(WIELDING(ch)) {
+            const struct obj_data* w = WIELDING(ch);
+            weap_avg = w->obj_flags.value[1] * (w->obj_flags.value[2] + 1) / 2;
+        }
+        const int   pg_dmg_hit = std::max(1, weap_avg + GET_DAMROLL(ch));
+        const int   attacks    = std::clamp(1 + lvl / 20, 1, 4);  /* stima attacchi/round */
+        const float pg_dps     = PG_HIT * static_cast<float>(pg_dmg_hit) * static_cast<float>(attacks);
+        hp_mob = static_cast<int>(pg_dps * ROUNDS * HPFACT);
+    }
+    quest_tgt->points.max_hit = std::max(1, hp_mob);
+    GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+
+    quest_tgt->points.max_move = NewMobMov(quest_tgt);
+    GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
+
+    /* Monaco: preda piu' dura, come i boss ARANCIONI delle dimensioni effimere
+     * (combat_ratio: HP e damroll * ratio, dadi e hitroll * sqrt(ratio)). */
+    if(HasClass(ch, CLASS_MONK)) {
+        const float ratio = procarea_rewards_config().crystal[3].mob_mult;  /* 3 = Arancione */
+        if(ratio > 1.0f) {
+            const float root = sqrt(ratio);
+            quest_tgt->points.max_hit =
+                std::max(1, static_cast<int>(quest_tgt->points.max_hit * ratio));
+            GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+            quest_tgt->points.damroll =
+                std::clamp(static_cast<int>(quest_tgt->points.damroll * ratio), -30, 80);
+            quest_tgt->points.hitroll =
+                std::clamp(static_cast<int>(quest_tgt->points.hitroll * root), 0, 50);
+            if(quest_tgt->specials.damnodice > 0) {
+                quest_tgt->specials.damnodice =
+                    std::clamp(static_cast<int>(quest_tgt->specials.damnodice * root), 1, 50);
+            }
+            if(quest_tgt->specials.damsizedice > 0) {
+                quest_tgt->specials.damsizedice =
+                    std::clamp(static_cast<int>(quest_tgt->specials.damsizedice * root), 1, 127);
+            }
+        }
+    }
+
+    /* Riduzioni di difficolta' per banda: preda monaca -1 banda; avversario
+     * caster puro (monoclasse chierico/druido/psi/mago/stregone) -2 bande. */
+    int bands_down = 0;
+    if(IS_SET(quest_tgt->specials.act, ACT_MONK)) {  /* classe preda negli action_bits, non iClass */
+        bands_down += 1;
+    }
+    {
+        const int cls = GET_CLASS(ch);
+        if(cls == CLASS_MAGIC_USER || cls == CLASS_CLERIC || cls == CLASS_DRUID ||
+                cls == CLASS_PSI || cls == CLASS_SORCERER) {
+            bands_down += 2;
+        }
+    }
+    if(bands_down > 0) {
+        float f = 1.0f;
+        for(int b = 0; b < bands_down; b++) { f *= QUEST_DIFFICULTY_BAND; }
+        const float broot = sqrt(f);
+        quest_tgt->points.max_hit =
+            std::max(1, static_cast<int>(quest_tgt->points.max_hit * f));
+        GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+        quest_tgt->points.damroll =
+            std::clamp(static_cast<int>(quest_tgt->points.damroll * f), -30, 80);
+        quest_tgt->points.hitroll =
+            std::clamp(static_cast<int>(quest_tgt->points.hitroll * broot), 0, 50);
+        if(quest_tgt->specials.damnodice > 0) {
+            quest_tgt->specials.damnodice =
+                std::clamp(static_cast<int>(quest_tgt->specials.damnodice * broot), 1, 50);
+        }
+        if(quest_tgt->specials.damsizedice > 0) {
+            quest_tgt->specials.damsizedice =
+                std::clamp(static_cast<int>(quest_tgt->specials.damsizedice * broot), 1, 127);
+        }
+    }
+}
+
+/* Bilanciamento del disperso (salvataggio) sulle potenzialita' del questante. */
+static void QuestScaleRescueTarget(struct char_data* ch, struct char_data* quest_tgt) {
+    if(GetMaxLevel(ch) < IMMORTALE) {
+        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = GetMaxLevel(ch);
+    }
+    if(HasClass(ch, CLASS_MONK)) {
+        quest_tgt->points.max_hit = GET_MAX_HIT(ch);
+    } else if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
+                       CLASS_BARBARIAN | CLASS_THIEF)) {
+        quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
+    } else {
+        quest_tgt->points.max_hit = GET_MAX_HIT(ch)*2;
+    }
+    GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+    quest_tgt->points.max_move = NewMobMov(quest_tgt);
+    GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
+}
+
+/* REQUIEM 2026: chiusura centralizzata di una quest.
+ * Slinca i riferimenti, rimuove (se presente) il mob/oggetto quest ancora vivo,
+ * toglie STATUS_QUEST dal personaggio cosi' che possa richiederne un'altra, e
+ * conteggia il fallimento se richiesto. Da NON usare nel death-handler del mob
+ * quest stesso (li' il mob viene gia' estratto dal normale flusso di morte). */
+/* Rimuove dal mondo l'oggetto di una ricerca (ovunque sia: a terra, in mano o in
+ * un contenitore), identificato dal vnum nel descrittore e dal proprietario. Usato
+ * sia da EndQuest sia alla scadenza naturale di STATUS_QUEST (fallimento/timeout),
+ * dove non si puo' estrarre il mob ma l'oggetto deve comunque sparire. */
+void QuestRemovePlacedObject(struct char_data* ch, long modifier) {
+    if(ch == nullptr || !QuestDescValid(modifier) || QuestDescType(modifier) != 2) {
+        return;
+    }
+    const int ovnum = QUEST_ZONE + QuestDescOffset(modifier);
+    struct char_data* self = QuestRealSelf(ch);
+    const char* owner = GET_NAME(self ? self : ch);
+    if(owner == nullptr) {
+        return;
+    }
+    for(struct obj_data* o = object_list; o != nullptr; ) {
+        struct obj_data* nxt = o->next;
+        if(o->item_number >= 0 && obj_index[o->item_number].iVNum == ovnum
+           && IS_OBJ_STAT2(o, ITEM2_PERSONAL)
+           && str_cmp(o->personal_owner, owner) == 0) {
+            extract_obj(o);
+        }
+        o = nxt;
+    }
+}
+
+void EndQuest(struct char_data* ch, bool failed) {
+    if(ch == nullptr) {
+        return;
+    }
+
+    /* Distruggi il contratto eventualmente in mano al questante e, se stava
+     * trasportando l'oggetto di una ricerca, togli anche quello. L'oggetto
+     * ricerca eventualmente ancora a terra nel mondo viene rimosso piu' sotto
+     * (scansione di object_list, solo per il tipo ricerca). */
+    {
+        struct affected_type* qaf = QuestAffect(ch);
+        const bool had_quest = (qaf && QuestDescValid(qaf->modifier));
+        QuestDustCarriedPapers(ch);  /* contratto + pagine atlante */
+        /* ricerca: oggetto cercato eventualmente ancora in mano */
+        for(struct obj_data* o = ch->carrying; o != nullptr; ) {
+            struct obj_data* nxt = o->next_content;
+            const bool is_questobj = (o->char_vnum >= QUEST_ZONE && o->char_vnum <= QUEST_ZONE + 99
+                                      && IS_OBJ_STAT2(o, ITEM2_PERSONAL));
+            if(is_questobj) {
+                extract_obj(o);
+            }
+            o = nxt;
+        }
+        /* ricerca: rimuovi l'oggetto cercato ovunque sia nel mondo (anche a terra) */
+        if(had_quest) {
+            QuestRemovePlacedObject(ch, qaf->modifier);
+        }
+    }
+
+    g_quest_leave_warned.erase(GET_NAME(ch));
+    QuestHintResetGiven(ch);
+    QuestClearCompleted(ch);
+    QuestParleyForgetAll(ch);  /* parley squarciato: pulizia a fine quest */
+
+    struct char_data* mob = ch->specials.quest_ref;
+    unlink_quest_refs(ch);
+
+    if(char_is_live(mob) && !IS_PC(mob)) {
+        struct room_data* rp = real_roomp(mob->in_room);
+        if(rp && rp->people) {
+            act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
+        }
+        extract_char(mob);
+    }
+
+    if(affected_by_spell(ch, STATUS_QUEST)) {
+        affect_from_char(ch, STATUS_QUEST);
+    }
+
+    if(failed) {
+        CheckQuestFail(ch);
+    }
+}
+
+/* Ricompensa base di una CACCIA per il questante t con affetto af (oro, xp,
+ * rune). E' il riferimento ("una caccia") su cui si scalano salvataggio (75%)
+ * e ricerca (50%). Niente aggiustamento eq_val qui: resta nella morte della
+ * caccia. */
+static void QuestComputeHuntPremio(struct char_data* t, struct affected_type* af, int premio[3]) {
+    premio[0] = premio[1] = premio[2] = 0;
+    if(t == nullptr || af == nullptr) {
+        return;
+    }
+    const int x = GetMaxLevel(t) / 2;
+    premio[0] = (x * 20010) - ((x - af->duration) * 20000);
+    if(IS_PKILLER(t)) {
+        premio[1] = (x * 100000) - ((x - af->duration) * 100000);
+    }
+    if(IS_PRINCE(t) && af->duration >= x - 2) {
+        premio[2] = 1;
+    }
+}
+
+/* Paga una ricompensa base scalata a pct% (oro, xp e rune). Le rune frazionarie
+ * vengono pagate in frammenti (PROCAREA_RUNE_FRAGMENTS_PER_RUNE frammenti = 1
+ * runa): es. 75% di 1 runa = 750 frammenti. Solo le componenti positive. */
+/* Scala un valore (>=0) a pct%. Usa aritmetica unsigned per la divisione cosi'
+ * da non incorrere in -Wstrict-overflow (overflow signed assunto assente). */
+static long long QuestScalePct(long long base, int pct) {
+    if(base <= 0) {
+        return 0;
+    }
+    return static_cast<long long>(static_cast<unsigned long long>(base) *
+                                  static_cast<unsigned>(pct) / 100u);
+}
+
+/* true se l'area bersaglio della quest ha una rotta d'atlante TRONCATA
+ * ("...la mappa si interrompe"): mete piu' ardue da raggiungere, per cui la
+ * Gilda raddoppia oro/xp/rune. */
+static bool QuestMapTruncated(struct char_data* t) {
+    struct affected_type* af = QuestAffect(t);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return false;
+    }
+    const char* route = QuestAtlasRoute(QuestDescZone(af->modifier));
+    return route != nullptr && strstr(route, "la mappa si interrompe") != nullptr;
+}
+
+static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], int pct) {
+    if(t == nullptr) {
+        return;
+    }
+    int base[3] = { premio_base[0], premio_base[1], premio_base[2] };
+    if(QuestMapTruncated(t)) {
+        base[0] *= 2;
+        base[1] *= 2;
+        base[2] *= 2;
+        send_to_char("\n\r$c0014La meta era ardua da raggiungere: la Gilda raddoppia la ricompensa.$c0007\n\r", t);
+    }
+    /* malus indizio: se il PG ha chiesto l'indizio per questa quest, il premio
+     * finale e' ulteriormente dimezzato (oltre al frazionamento per tipo). Il
+     * flag di completamento viene marcato dopo il pagamento, quindi qui riflette
+     * solo l'uso effettivo dell'indizio. */
+    if(QuestHintAlreadyGiven(t)) {
+        pct /= 2;
+        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+    }
+    const long long gold = QuestScalePct(base[0], pct);
+    const long long xp   = QuestScalePct(base[1], pct);
+    const long long frag = QuestScalePct(static_cast<long long>(base[2]) *
+                                         PROCAREA_RUNE_FRAGMENTS_PER_RUNE, pct);
+    const int cls = std::max(1, HowManyClasses(t));
+    bool paid = false;
+
+    if(gold > 0) {
+        GET_GOLD(t) += static_cast<int>(gold);
+        std::string r = "$c0011Ricevi " + format_thousands(static_cast<long long>(gold)) + " monete d'oro!$c0007\n\r";
+        send_to_char(r.c_str(), t);
+        paid = true;
+    }
+    if(xp > 0) {
+        const int xp_added = add_exp_checked(t, static_cast<int>(xp) / cls);
+        if(xp_added > 0) {
+            std::string r = "$c0011Ottieni " + format_thousands(static_cast<long long>(xp_added) * cls) + " punti esperienza!$c0007\n\r";
+            send_to_char(r.c_str(), t);
+            paid = true;
+        }
+    }
+    if(frag > 0) {
+        const int whole = static_cast<int>(frag / PROCAREA_RUNE_FRAGMENTS_PER_RUNE);
+        const int rem   = static_cast<int>(frag % PROCAREA_RUNE_FRAGMENTS_PER_RUNE);
+        std::string r = std::string("$c0011Vieni marchiat") + SSLF(t) + " con ";
+        if(whole > 0) {
+            GET_RUNEDEI(t) += whole;
+            r += format_thousands(whole) + (whole == 1 ? " runa" : " rune");
+            if(rem > 0) {
+                r += " e ";
+            }
+        }
+        if(rem > 0) {
+            (void)procarea_rune_fragments_add(t, rem);
+            r += format_thousands(rem) + (rem == 1 ? " frammento" : " frammenti");
+        }
+        r += " degli Dei!$c0007\n\r";
+        send_to_char(r.c_str(), t);
+        paid = true;
+    }
+
+    if(!paid) {
+        send_to_char("\n\r$c0011...non vinci un piffero. Cerca di essere piu' veloce e piu' coerente!$c0007\n\r", t);
+    } else {
+        save_char(t, AUTO_RENT, 0);
+    }
+}
+
+/* Ricompensa per una ricerca consegnata: 50% di una caccia equivalente. */
+/* vnum della "sacca del mercenario": container del premio extra a tempo record,
+ * definito nella zona QuestFisse (Aree). Escluso dal pool oggetti-ricerca
+ * (QuestPickObjOffset, off < 97) e non usato come premio altrove. */
+static constexpr int QUEST_CHEST_VNUM = QUEST_ZONE + 97;  /* 9797 */
+/* Tempo massimo per il premio 'a tempo record': tick trascorsi sullo spell
+ * STATUS_QUEST (1 tick = 75s; cadenza globale, quindi ~75s di tolleranza).
+ * 2 => ~2-2.5 min; alza o abbassa il valore per regolare la finestra. */
+static constexpr int QUEST_RECORD_MAX_TICKS = 2;
+
+/* Premio extra "sacca del mercenario", per chi conclude la quest in tempo
+ * RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell). Indipendente da oro/
+ * xp/rune: va anche agli immortali (per i test). Contenuto cumulativo:
+ *   - POZIONI (tutti i livelli): senza indizio 40% tre pozioni; con indizio 50%
+ *     una pozione (altrimenti nulla);
+ *   - GEMMA (solo >= 51, senza indizio): 10% (achievement, no granato/diamante);
+ *   - EQUIP (solo pkiller): tiro a parte 50% (25% con indizio), un oggetto come
+ *     una dimensione effimera solo (procarea_mint_quest_reward).
+ * La sacca si istanzia se esce qualcosa; altrimenti i singoli vanno al PG. */
+static void QuestTryRecordChest(struct char_data* t) {
+    if(t == nullptr) {
+        return;
+    }
+    struct affected_type* af = QuestAffect(t);
+    if(af == nullptr) {
+        return;
+    }
+    const int lvl   = GetMaxLevel(t);
+    const int qtype = QuestDescValid(af->modifier) ? QuestDescType(af->modifier) : 0;
+    const bool hint = QuestHintAlreadyGiven(t);
+
+    /* tempo record (tick trascorsi sullo spell quest, 1 tick = 75s): caccia 2,
+     * ricerca 3, salvataggio 4. */
+    const int max_ticks = (qtype == 1) ? 4 : (qtype == 2) ? 3 : QUEST_RECORD_MAX_TICKS;
+    const int x = GetMaxLevel(t) / 2;
+    if(af->duration < x - max_ticks) {
+        return;  /* non e' tempo record */
+    }
+
+    /* pozioni (tutti i livelli) e gemma (solo >= 51), stessa tabella d100 */
+    int gem_vnum = -1;
+    int n_pot = 0;
+    const int roll = number(1, 100);
+    if(hint) {
+        if(roll <= 50) {
+            n_pot = 1;  /* indizio: 50% nulla, 50% una sola pozione */
+        }
+    } else if(roll <= 10 && lvl >= 51) {
+        /* gemma solo >= 51; gemme achievement escluse granato (19533) e diamante (19537) */
+        static const int gems[] = {
+            19509, 19510, 19511, 19512, 19513, 19514, 19515, 19516, 19517, 19518,
+            19519, 19520, 19521, 19522, 19523, 19524, 19525, 19526, 19527, 19528,
+            19529, 19530, 19531, 19532, 19534, 19535, 19536
+        };
+        gem_vnum = gems[number(0, static_cast<int>(sizeof(gems) / sizeof(gems[0])) - 1)];
+    } else if(roll <= 50) {
+        n_pot = 3;  /* 40% tre pozioni */
+    }
+
+    /* equip: tiro a parte, pkiller (immortali inclusi per i test); 50% (25% se
+     * chiesto l'indizio). Oggetto come una dimensione effimera solo (vedi
+     * procarea_mint_quest_reward). */
+    struct obj_data* equip = nullptr;
+    if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
+        if(number(1, 100) <= (hint ? 25 : 50)) {
+            equip = procarea_mint_quest_reward(t, qtype, QuestZoneBandMalus(QuestDescZone(af->modifier)));
+        }
+    }
+
+    if(gem_vnum < 0 && n_pot == 0 && equip == nullptr) {
+        return;  /* nulla */
+    }
+
+    struct obj_data* chest = nullptr;
+    const int crn = real_object(QUEST_CHEST_VNUM);
+    if(crn >= 0) {
+        chest = read_object(crn, REAL);
+    }
+
+    if(gem_vnum >= 0) {
+        const int grn = real_object(gem_vnum);
+        if(grn >= 0) {
+            struct obj_data* gem = read_object(grn, REAL);
+            if(gem) {
+                if(chest) { obj_to_obj(gem, chest); } else { obj_to_char(gem, t); }
+            }
+        }
+    }
+    for(int i = 0; i < n_pot; i++) {
+        const int pv  = POT_REWARD_STAFF_BASE + number(0, POT_REWARD_STAFF_COUNT - 1);
+        const int prn = real_object(pv);
+        if(prn >= 0) {
+            struct obj_data* pot = read_object(prn, REAL);
+            if(pot) {
+                if(chest) { obj_to_obj(pot, chest); } else { obj_to_char(pot, t); }
+            }
+        }
+    }
+    if(equip != nullptr) {
+        if(chest) { obj_to_obj(equip, chest); } else { obj_to_char(equip, t); }
+    }
+    /* standard: il premio (equip, gemma o pozioni) sta sempre in una sacca, cosi' il
+     * testo e' sempre coerente. Il ramo sciolto scatta solo se la sacca non si
+     * istanzia (deploy mancante dell'obj 9797), e li' il messaggio non la nomina. */
+    if(chest) {
+        obj_to_char(chest, t);
+        send_to_char("\n\r$c0014Per la tua prestazione da record, la Gilda ti lascia una sacca del mercenario.$c0007\n\r", t);
+        act("$c0014La Gilda dei Mercenari lascia a $n una sacca del mercenario.$c0007", FALSE, t, 0, 0, TO_ROOM);
+    } else {
+        send_to_char("\n\r$c0014Per la tua prestazione da record, la Gilda ti lascia una ricompensa.$c0007\n\r", t);
+        act("$c0014La Gilda dei Mercenari ricompensa $n per la sua prestazione.$c0007", FALSE, t, 0, 0, TO_ROOM);
+    }
+    mudlog(LOG_PLAYERS, "%s earns a mercenary's pouch (record quest).", GET_NAME(t));
+    save_char(t, AUTO_RENT, 0);
+}
+
+static void QuestRicercaReward(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    int premio[3] = { 0 };
+    QuestComputeHuntPremio(ch, af, premio);
+    QuestPayScaledReward(ch, premio, 50);
+}
+
+/* Consegna di una ricerca: il questante passa l'oggetto cercato al questor con
+ * 'give'. Verifica tipo-quest, destinatario (il questor) e identita' dell'oggetto
+ * (vnum del questitem riservato nel descrittore). Ritorna true se gestita. */
+static bool QuestRicercaTryDeliver(struct char_data* ch, struct char_data* questor, const char* arg) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier) || QuestDescType(af->modifier) != 2) {
+        return false;
+    }
+    char a_obj[MAX_INPUT_LENGTH];
+    char a_vict[MAX_INPUT_LENGTH];
+    const char* rest = one_argument(arg, a_obj);
+    one_argument(rest, a_vict);
+    if(!*a_obj || !*a_vict) {
+        return false;
+    }
+    if(get_char_room_vis(ch, a_vict) != questor) {
+        return false;  /* non lo sta dando al questor */
+    }
+    struct obj_data* item = get_obj_in_list_vis(ch, a_obj, ch->carrying);
+    if(item == nullptr) {
+        return false;
+    }
+    const int ovnum = QUEST_ZONE + QuestDescOffset(af->modifier);
+    if(item->item_number < 0 || obj_index[item->item_number].iVNum != ovnum) {
+        return false;  /* non e' l'oggetto della ricerca */
+    }
+
+    /* Immortali: possono concludere la quest (il questor accetta l'oggetto) ma
+     * la Gilda non li paga, e non maturano achievement. */
+    const bool immortal = (GetMaxLevel(ch) >= IMMORTALE);
+    if(immortal) {
+        send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", ch);
+        act("$n prende $p e lo ripone, senza versarti ricompensa.", FALSE, questor, item, ch, TO_VICT);
+    } else {
+        char buf[MAX_STRING_LENGTH];
+        snprintf(buf, sizeof(buf), "%s Ottimo lavoro! Ecco la tua ricompensa.", GET_NAME(ch));
+        do_tell(questor, buf, CMD_TELL);
+        act("$n prende $p e annuisce soddisfatto.", FALSE, questor, item, ch, TO_VICT);
+        QuestRicercaReward(ch);
+
+        struct char_data* self = QuestRealSelf(ch);
+        if(IS_POLY(ch) && ch->desc && ch->desc->original) {
+            self = ch->desc->original;
+        }
+        if(self) {
+            self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_COMPLETE] += 1;
+            self->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+        }
+        CheckAchie(ch, ACHIE_QUEST_RESEARCH_COMPLETE, OTHER_ACHIE);
+        CheckAchie(ch, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
+    }
+
+    extract_obj(item);
+
+    /* Successo: NON rimuovo STATUS_QUEST. Come caccia e salvataggio, l'effetto
+     * resta sul PG e scade da se', facendo da cooldown prima di poterne chiedere
+     * un'altra (EndQuest, che lo toglie, e' per morte/fallimento). Consumo
+     * contratto e pagine dell'atlante. */
+    QuestTryRecordChest(ch);  /* premio oggetto a tempo record: consegnato anche agli immortali */
+    QuestDustCarriedPapers(ch);
+    QuestHintMarkGiven(ch);  /* quest conclusa: niente altri indizi nel cooldown */
+    QuestMarkCompleted(ch);  /* cooldown: non re-istanziare */
+    g_quest_leave_warned.erase(GET_NAME(ch));
+    unlink_quest_refs(ch);
+    return true;
+}
+
+/* Istanzia e bilancia il bersaglio quando il questante entra nella zona.
+ * Dispatcha per tipo (0 caccia, 1 salvataggio). Identita' (vnum/nome/descr)
+ * rigenerata in modo deterministico dal descrittore + nome del pg, cosi' resta
+ * identica ad ogni respawn/relog. */
+static void QuestSpawnTarget(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return;
+    }
+    if(char_is_live(ch->specials.quest_ref)) {
+        return;  /* gia' spawnato */
+    }
+
+    const int qtype    = QuestDescType(af->modifier);
+    const bool rescue  = (qtype == 1);
+    const int zone_idx = QuestDescZone(af->modifier);
+    const int vnum     = QUEST_ZONE + QuestDescOffset(af->modifier);
+
+    if(real_mobile(vnum) < 0) {
+        send_to_char("\n\r$c0014Il bersaglio della tua missione sembra svanito nel nulla...$c0007\n\r", ch);
+        EndQuest(ch, true);
+        return;
+    }
+
+    AssignMob(vnum, rescue ? MobSalvataggio : MobCaccia,
+              rescue ? "MobSalvataggio" : "MobCaccia", "");
+
+    struct char_data* quest_tgt = read_mobile(real_mobile(vnum), REAL);
+    if(quest_tgt == nullptr) {
+        send_to_char("\n\r$c0014Il bersaglio della tua missione sembra svanito nel nulla...$c0007\n\r", ch);
+        EndQuest(ch, true);
+        return;
+    }
+
+    int dest = QuestRandomRoomInZone(zone_idx);
+    if(dest < 0) {
+        dest = ch->in_room;  /* fallback: stanza del questante */
+    }
+    char_to_room(quest_tgt, dest);
+
+    /* identita' deterministica: stesso vnum/nome/descrizione ad ogni respawn */
+    const std::string gen = QuestMobName(QuestSeed(QuestRealSelf(ch), af->modifier));
+    quest_tgt->player.name = strdup(gen.c_str());
+    {
+        std::string full = gen + ", " + quest_tgt->player.short_descr;
+        quest_tgt->player.short_descr = strdup(full.c_str());
+    }
+
+    /* link bersaglio <-> questante */
+    ch->specials.quest_ref = quest_tgt;
+    quest_tgt->specials.quest_ref = ch;
+    QuestParleyForgetAll(ch);  /* preda nuova: stato parley pulito (anche al resume post-relogin) */
+
+    /* EqValueIndex del pg al momento dello spawn: bilanciamento d'ingresso */
+    quest_tgt->specials.eq_val_idx = GetCharBonusIndex(ch);
+
+    /* sentinella + non aggressivo in entrambi i casi */
+    SET_BIT(quest_tgt->specials.act, ACT_SENTINEL);
+    REMOVE_BIT(quest_tgt->specials.act, ACT_AGGRESSIVE);
+    REMOVE_BIT(quest_tgt->specials.act, ACT_META_AGG);
+    REMOVE_BIT(quest_tgt->specials.act, ACT_HATEFUL);
+    REMOVE_BIT(quest_tgt->specials.act, ACT_WIMPY);  /* niente fuga automatica a basso HP: la preda resta e combatte (poi eventuale parley) */
+
+    /* fly + water breath: il bersaglio non resta bloccato su acqua/vuoto */
+    SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING | AFF_WATERBREATH);
+
+    if(rescue) {
+        QuestScaleRescueTarget(ch, quest_tgt);
+        /* niente pin/volo e niente print: il player entra/esce liberamente */
+        spell_quest(GetMaxLevel(ch)/4, quest_tgt, quest_tgt, 0);
+        /* true sight permanente (livello >= 52): il disperso vede sempre il
+         * player, anche invisibile, cosi' il follow e la consegna non restano
+         * bloccati su un CAN_SEE fallito. Serve l'affect, non il solo flag:
+         * su player invisibile CAN_SEE usa il modifier dell'affect
+         * SPELL_TRUE_SIGHT per bucare l'invisibilita'. */
+        {
+            struct affected_type taf;
+            taf.type      = SPELL_TRUE_SIGHT;
+            taf.duration  = -1;                             /* permanente */
+            taf.modifier  = MAX(52, GetMaxLevel(ch)) + 10;  /* buca qualunque invis */
+            taf.location  = APPLY_NONE;
+            taf.bitvector = AFF_TRUE_SIGHT;
+            affect_to_char(quest_tgt, &taf);
+        }
+    } else {
+        QuestScaleHuntTarget(ch, quest_tgt);
+        /* preda pinnata nella zona: non deve uscire dall'area */
+        SET_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
+        SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
+        SET_BIT(quest_tgt->specials.affected_by, AFF_WATERBREATH);
+        spell_quest(GetMaxLevel(ch)/2, quest_tgt, quest_tgt, 0);
+        /* Caster di alto livello: la preda guadagna difese extra. Player
+         * druido/mago/stregone/chierico di livello >= 50 -> scudo di fuoco;
+         * da >= 51 anche globo di tenebre. Affect permanenti e silenziosi
+         * (come fly/waterbreath/truesight). */
+        if(GetMaxLevel(ch) >= 50 &&
+                HasClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_SORCERER | CLASS_CLERIC)) {
+            struct affected_type af;
+            af.type      = SPELL_FIRESHIELD;
+            af.duration  = -1;
+            af.modifier  = 0;
+            af.location  = APPLY_NONE;
+            af.bitvector = AFF_FIRESHIELD;
+            affect_to_char(quest_tgt, &af);
+            if(GetMaxLevel(ch) >= 51) {
+                af.type      = SPELL_GLOBE_DARKNESS;
+                af.duration  = -1;
+                af.modifier  = 5;
+                af.location  = APPLY_HIDE;
+                af.bitvector = AFF_GLOBE_DARKNESS;
+                affect_to_char(quest_tgt, &af);
+            }
+        }
+        send_to_char("\n\r$c0011Senti che la tua preda e' vicina... allontanarsi da quest'area potrebbe farla scappare!$c0007\n\r", ch);
+    }
+
+    mudlog(LOG_CHECK, "%s quest spawn (tipo %d): %s in %s", GET_NAME(ch), qtype, GET_NAME(quest_tgt), zonename_by_room(quest_tgt->in_room));
+}
+
+/* Equip bloccato finche' il cacciatore e' nella zona della preda spawnata:
+ * impedisce di ri-tarare il combattimento cambiando equipaggiamento. */
+bool QuestHuntGearLocked(struct char_data* ch) {
+    struct char_data* self = QuestRealSelf(ch);
+    if(self == nullptr || !IS_PC(self)) {
+        return false;
+    }
+    struct affected_type* af = QuestAffect(self);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return false;
+    }
+    if(QuestDescType(af->modifier) != 0) {
+        return false;  /* solo la caccia blocca l'equip; il salvataggio no */
+    }
+    struct char_data* mob = self->specials.quest_ref;
+    if(!char_is_live(mob) || IS_PC(mob)) {
+        return false;  /* preda non ancora spawnata */
+    }
+    struct room_data* prp = real_roomp(ch->in_room);
+    struct room_data* mrp = real_roomp(mob->in_room);
+    if(prp == nullptr || mrp == nullptr) {
+        return false;
+    }
+    return prp->zone == mrp->zone;
+}
+
+/* Chiamata da char_to_room per ogni PC, cosi' da coprire TUTTI i modi di
+ * entrare/uscire da una zona (camminata, portal, astral walk, transport via
+ * tree/plant, doorway, skill psioniche, goto immortale): spawn della preda
+ * all'ingresso della zona bersaglio, fallimento all'uscita dall'area. */
+static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t);
+static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t);
+
+void QuestHuntOnEnterRoom(struct char_data* ch) {
+    if(ch == nullptr || !IS_PC(ch)) {
+        return;
+    }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return;  /* nessuna caccia armata (o salvataggio) */
+    }
+    if(QuestDescType(af->modifier) == 2) {
+        return;  /* ricerca: l'oggetto e' piazzato all'ingaggio, nessuno spawn qui */
+    }
+    if(QuestIsCompleted(ch)) {
+        return;  /* quest gia' conclusa con successo: STATUS_QUEST e' solo cooldown */
+    }
+    struct room_data* prp = real_roomp(ch->in_room);
+    if(prp == nullptr) {
+        return;
+    }
+
+    if(char_is_live(ch->specials.quest_ref)) {
+        /* solo la caccia fallisce uscendo dall'area; il salvataggio e' libero:
+         * il player puo' entrare e uscire a piacimento senza far fallire. */
+        if(QuestDescType(af->modifier) == 0) {
+            /* parley aperto: se il player ha cambiato stanza (la preda e' rimasta
+             * indietro) la preda coglie l'attimo e fugge, quest fallita. */
+            if(QuestParleyActive(ch) && ch->specials.quest_ref->in_room != ch->in_room) {
+                send_to_char("\n\r$c0014Lasci la stanza: la preda coglie l'attimo e fugge. La caccia fallisce.$c0007\n\r", ch);
+                EndQuest(ch, true);
+                return;
+            }
+            struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
+            if(mrp == nullptr || mrp->zone != prp->zone) {
+                send_to_char("\n\r$c0014Hai lasciato l'area: la tua preda ti sfugge e la caccia fallisce.$c0007\n\r", ch);
+                EndQuest(ch, true);
+            } else {
+                g_quest_leave_warned.erase(GET_NAME(ch));  /* di nuovo in zona */
+            }
+        } else {
+            /* salvataggio: percorso istantaneo, niente attesa del tick. Se porto
+             * il disperso in una stanza col receptionist consegno subito;
+             * altrimenti, se sono nella sua stanza, avvio il follow. */
+            struct char_data* dmob = ch->specials.quest_ref;
+            if(!QuestRescueTryDeliver(dmob, ch)) {
+                QuestRescueTryFollow(dmob, ch);
+            }
+        }
+        return;
+    }
+
+    /* armata ma non spawnata: entrando nella zona bersaglio istanzio il bersaglio */
+    if(prp->zone == QuestDescZone(af->modifier)) {
+        QuestSpawnTarget(ch);
+    }
+}
+
+/* Camminata (RawMove): se il passo porterebbe fuori dalla zona della preda, la
+ * prima volta ignora il comando con un avviso; al tentativo successivo lo
+ * lascia passare (sara' char_to_room/QuestHuntOnEnterRoom a far fallire).
+ * Solo per la caccia a piedi: gli altri trasferimenti non sono inibiti. */
+bool QuestHuntWalkBlocked(struct char_data* ch, long new_room) {
+    if(ch == nullptr || !IS_PC(ch)) {
+        return false;
+    }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return false;
+    }
+    if(QuestDescType(af->modifier) != 0) {
+        return false;  /* solo la caccia e' vincolata all'area */
+    }
+    if(!char_is_live(ch->specials.quest_ref)) {
+        return false;  /* preda non ancora spawnata: nessun vincolo */
+    }
+    struct room_data* mrp = real_roomp(ch->specials.quest_ref->in_room);
+    struct room_data* drp = real_roomp(new_room);
+    if(mrp == nullptr || drp == nullptr) {
+        return false;
+    }
+    if(drp->zone == mrp->zone) {
+        g_quest_leave_warned.erase(GET_NAME(ch));  /* resta in zona */
+        return false;
+    }
+    const std::string key = GET_NAME(ch);
+    if(g_quest_leave_warned.find(key) == g_quest_leave_warned.end()) {
+        g_quest_leave_warned.insert(key);
+        send_to_char("\n\r$c0014Stai per lasciare la zona, la tua preda potrebbe fuggire...$c0007\n\r", ch);
+        return true;   /* ignora il comando (prima volta) */
+    }
+    return false;      /* gia' avvisato: lascia uscire */
+}
+
+/* DEBUG immortali: forza il completamento con successo della quest attiva, con lo
+ * STESSO esito del completamento naturale per un immortale (niente paga, ma sacca
+ * a tempo record, contratto/mappa consumati, bersaglio/oggetto rimosso,
+ * STATUS_QUEST lasciato come cooldown). true se gestito. */
+static bool QuestImmoForceComplete(struct char_data* ch, struct char_data* questor) {
+    if(ch == nullptr || !IS_PC(ch) || GetMaxLevel(ch) < IMMORTALE) {
+        return false;  /* solo immortali */
+    }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        if(questor != nullptr) {
+            do_tell(questor, "Non risulti avere un incarico in corso.", CMD_TELL);
+        }
+        return true;
+    }
+    if(QuestIsCompleted(ch)) {
+        if(questor != nullptr) {
+            do_tell(questor, "Hai gia' concluso il tuo incarico.", CMD_TELL);
+        }
+        return true;
+    }
+    const long modifier = af->modifier;
+
+    /* stesso esito del ramo immortale naturale (caccia/salvataggio/ricerca) */
+    send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", ch);
+    QuestTryRecordChest(ch);
+    QuestDustCarriedPapers(ch);
+    QuestHintMarkGiven(ch);
+    QuestMarkCompleted(ch);
+
+    /* rimuovo il bersaglio gia' istanziato (caccia/salvataggio) e l'oggetto di
+     * una ricerca ovunque sia. */
+    struct char_data* mob = ch->specials.quest_ref;
+    unlink_quest_refs(ch);
+    if(char_is_live(mob)) {
+        extract_char(mob);
+    }
+    QuestRemovePlacedObject(ch, modifier);
+
+    act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, ch, 0, 0, TO_ROOM);
+    g_quest_leave_warned.erase(GET_NAME(ch));
+    return true;
+}
+
 MOBSPECIAL_FUNC(AssignQuest) {
-	char buf[MAX_STRING_LENGTH], buf2[MAX_STRING_LENGTH];
+	char buf[MAX_STRING_LENGTH];
 	struct char_data* questor;
-    struct char_data* quest_tgt;
-    int x, y, t, durata;
+    struct obj_data* given_contract = nullptr;  /* contratto consegnato, per il gesto finale */
+    int durata;
     int quest_type;     /* 0.Caccia 1.salvataggio 2.ricerca 3.Consegna */
 
 	questor = FindMobInRoomWithFunction(ch->in_room, reinterpret_cast<genericspecial_func>(AssignQuest));
@@ -4972,6 +6400,25 @@ MOBSPECIAL_FUNC(AssignQuest) {
 	if(!questor) {
 		return(FALSE);
 	}
+
+    /* DEBUG immortali: 'say completa' (o ''completa') a un mercenario risolve la
+     * quest attiva con lo stesso esito del completamento naturale. */
+    if(type == EVENT_COMMAND && (cmd == CMD_SAY || cmd == CMD_SAY_APICE)
+       && IS_PC(ch) && IS_IMMORTALE(ch)) {
+        char said[MAX_INPUT_LENGTH];
+        one_argument(arg, said);
+        if(!str_cmp(said, "completa")) {
+            return QuestImmoForceComplete(ch, questor) ? TRUE : FALSE;
+        }
+    }
+
+    /* Consegna di una ricerca: il questante fa 'give <oggetto> <questor>'. */
+    if(type == EVENT_COMMAND && cmd == CMD_GIVE && IS_PC(ch)) {
+        if(QuestRicercaTryDeliver(ch, questor, arg)) {
+            return(TRUE);
+        }
+        return(FALSE);
+    }
 
     if(type == EVENT_COMMAND && cmd == CMD_ASK && IS_PC(ch)) {
 
@@ -4986,92 +6433,53 @@ MOBSPECIAL_FUNC(AssignQuest) {
         }
 
         if(GetMaxLevel(ch) < INIZIATO) {
-            sprintf(buf,"%s Torna quando cresci.",GET_NAME(ch));
+            snprintf(buf, sizeof(buf),"%s Torna quando cresci.",GET_NAME(ch));
             do_tell(questor, buf, CMD_TELL);
             return(FALSE);
         }
 
-        if(strstr(arg, "quest") != NULL) {
+        if(strstr(arg, "quest") != nullptr) {
 
             if(!affected_by_spell(ch, STATUS_QUEST)) {
 
-            switch(GET_RACE(questor)) {
-
-                case RACE_HUMAN     :
-                    quest_type = number(0,3);
-                    break;
-                case RACE_ELVEN     :
-                    quest_type = number(1,3);
-                    break;
-                case RACE_DWARF     :
-                    quest_type = number(0,1);
-                    break;
-                case RACE_HALFLING  :
-                    quest_type = number(1,2);
-                    break;
-                case RACE_LIZARDMAN :
-                    quest_type = 0;
-                    break;
-                case RACE_ORC       :
-                    quest_type = 0;
-                    break;
-                case RACE_GOBLIN    :
-                    quest_type = 0;
-                    break;
-                default:
-                    quest_type = number(0,2);
-                    break;
-            }
-
-                /* forzo il tipo di quest */
-                sprintf(buf2, "%s pensa di affidarti una missione di %s ma poi ci riflette meglio e decide per qualcosa di piu' indicato...", questor->player.short_descr, QuestKind[quest_type]);
-                act(buf2, FALSE, ch, 0, ch, TO_CHAR);
-                sprintf(buf2, "%s indica un cartello con su scritto '$c0009Al momento possiamo affidarti solo un certo tipo di missioni!$c0007'", questor->player.short_descr);
-                act(buf2, FALSE, ch, 0, ch, TO_CHAR);
-                quest_type = number(0,1);
+            /* REQUIEM 2026: scelta diretta caccia/salvataggio/ricerca (rimosso lo
+             * switch per razza + messaggio fuorviante: il tipo veniva comunque
+             * sovrascritto subito dopo). Consegna (3) scartata. */
+            quest_type = number(0,2);
+            QuestHintResetGiven(ch);
+            QuestClearCompleted(ch);  /* nuovo ingaggio: un indizio disponibile */
+            QuestParleyForgetAll(ch);  /* parley squarciato: slate pulito */
 
             switch(quest_type) {
 
                 case 0      : {
 
+                    /* CACCIA (REQUIEM 2026): non spawno ora. Riservo una zona
+                     * bersaglio e armo STATUS_QUEST (descrittore in modifier);
+                     * la preda viene istanziata e bilanciata quando il cacciatore
+                     * entra nella zona -> QuestHuntOnEnterRoom/QuestSpawnTarget. */
+                    int zone_idx = -1;
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, false);  /* caccia: tutte le zone */
+                    const int off = QuestPickVnumOffset();
+
+                    if(zone_idx < 0 || off < 0) {
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho cacce da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int descriptor = QuestDescPack(0, zone_idx, off);
+
                     durata = GetMaxLevel(ch)/2;
+                    spell_quest(durata, ch, ch, 0);
+                    {
+                        struct affected_type* qaf = QuestAffect(ch);
+                        if(qaf) {
+                            qaf->modifier = descriptor;
+                        }
+                    }
 
-                    do {
-                        x = number(QUEST_ZONE,QUEST_ZONE+99);
-                    } while (real_mobile(x) < 0);
-
-                    AssignMob(x, MobCaccia, "MobCaccia","");
-
-                    quest_tgt = read_mobile(real_mobile(x), REAL);
-
-                    char_to_room(quest_tgt, RandomRoomByLevel(GetMaxLevel(ch)));
-
-                    for (y = 0; NameGenStart[y] != NULL; y++);
-                    t = number(0,y-2);
-                    sprintf(buf2, "%s", NameGenStart[t]);
-
-                    for (y = 0; NameGenMid[y] != NULL; y++);
-                    t = number(0,y-2);
-                    strcat(buf2, NameGenMid[t]);
-
-                    for (y = 0; NameGenEnd[y] != NULL; y++);
-                    t = number(0,y-2);
-                    strcat(buf2, NameGenEnd[t]);
-
-                    quest_tgt->player.name = (char*)strdup(buf2);
-
-                    std::string mob_name = buf2;
-                    mob_name += ", ";
-                    mob_name += quest_tgt->player.short_descr;
-                    std::snprintf(buf2, sizeof(buf2), "%s", mob_name.c_str());
-
-                    quest_tgt->player.short_descr = (char*)strdup(buf2);
-
-                    /* creo il link tra preda e cacciatore */
-                    ch->specials.quest_ref = quest_tgt;
-                    quest_tgt->specials.quest_ref = ch;
-
-                    /* smetto di seguire nel caso sono in gruppo */
+                    /* niente caccia al seguito/in gruppo */
                     if(ch->master) {
                         stop_follower(ch);
                     }
@@ -5079,49 +6487,15 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         REMOVE_BIT(ch->specials.affected_by, AFF_GROUP);
                     }
 
-                    /* copio nel mob l'EqValueIndex del pg al momento della richiesta */
-                    quest_tgt->specials.eq_val_idx = GetCharBonusIndex(ch);
+                    /* nome della preda: deterministico dallo stesso seed dello
+                     * spawn, cosi' coincide con quello che il player trovera'. */
+                    const std::string prey_name = QuestMobName(QuestSeed(QuestRealSelf(ch), descriptor));
 
-                    spell_quest(durata,quest_tgt,quest_tgt,0);
+                    /* I dettagli vanno sul contratto (la battuta di do_tell si
+                     * troncava): qui solo nome + "eccoti il contratto". */
+                    given_contract = QuestGiveContract(ch, 0, prey_name, zonename_by_room(target_room));
 
-                    /* adattiamo il mob al questante, questa e' da perfezionare */
-
-                    if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
-                                CLASS_BARBARIAN | CLASS_MONK)) {
-                        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = GetMaxLevel(ch);
-                        quest_tgt->specials.damsizedice = GetMaxLevel(ch)/17;
-                        quest_tgt->specials.damnodice = GetMaxLevel(ch)/5;
-
-                        if(!IS_SET(quest_tgt->specials.act, ACT_MAGIC_USER) && !IS_SET(quest_tgt->specials.act, ACT_DRUID) && !IS_SET(quest_tgt->specials.act, ACT_CLERIC) && !IS_SET(quest_tgt->specials.act, ACT_PSI)) {
-                            quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
-                        }
-
-                    }
-
-                    if(OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
-                                CLASS_PSI | CLASS_SORCERER)) {
-                        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = floor(GetMaxLevel(ch)/2);
-                        quest_tgt->specials.damsizedice = floor(quest_tgt->specials.damsizedice/2);
-                        quest_tgt->specials.damnodice = floor(GetMaxLevel(ch))/2;
-                    }
-
-                    if(HasClass(ch, CLASS_MONK)) {
-                        quest_tgt->points.max_hit = GET_MAX_HIT(ch)*2;
-                    } else if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
-                                       CLASS_BARBARIAN | CLASS_THIEF)) {
-                        quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
-                    } else {
-                        GET_MAX_HIT(ch);
-                    }
-
-                    GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
-
-                    quest_tgt->points.max_move = NewMobMov(quest_tgt);
-                    GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
-                    quest_tgt->points.hitroll = (GetMaxLevel(ch)/2)+ch->points.hitroll;
-                    quest_tgt->points.damroll = (GetMaxLevel(ch)/10)+ch->points.damroll;
-
-                    sprintf(buf, "%s Pare ci sia una grossa taglia su %s, l'ultima volta e' stato vist%s a %s.",GET_NAME(ch), quest_tgt->player.name,SSLF(quest_tgt), zonename_by_room(quest_tgt->in_room));
+                    snprintf(buf, sizeof(buf), "%s Ho un contratto di caccia per te: la tua preda si chiama %s, eccoti il contratto con i dettagli. Mettiti sulle sue tracce, e buona fortuna.", GET_NAME(ch), prey_name.c_str());
 
                 // Quest Achievement
                     if(IS_POLY(ch))
@@ -5143,68 +6517,42 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         }
                     }
 
+                    mudlog(LOG_CHECK, "%s hunt armed: zona %s vnum %d", GET_NAME(ch), zonename_by_room(target_room), QUEST_ZONE + off);
+
                     break;
                 }
                 case 1      : {
-                    durata = GetMaxLevel(ch)/4;
+                    /* SALVATAGGIO (REQUIEM 2026): come la caccia, armo lo stato;
+                     * il disperso viene istanziato e bilanciato all'ingresso
+                     * nella zona (QuestHuntOnEnterRoom -> QuestSpawnTarget). A
+                     * differenza della caccia, il player puo' entrare e uscire
+                     * liberamente: nessun fallimento all'uscita, nessun lock. */
+                    int zone_idx = -1;
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, true);  /* salvataggio: solo zone basse-medie */
+                    const int off = QuestPickVnumOffset();
 
-                    do {
-                        x = number(QUEST_ZONE,QUEST_ZONE+99);
-                    } while (real_mobile(x) < 0);
-
-                    AssignMob(x, MobSalvataggio, "MobSalvataggio","");
-
-                    quest_tgt = read_mobile(real_mobile(x), REAL);
-
-                    char_to_room(quest_tgt, RandomRoomByLevel(GetMaxLevel(ch)));
-
-                    for (y = 0; NameGenStart[y] != NULL; y++);
-                    t = number(0,y-2);
-                    sprintf(buf2, "%s", NameGenStart[t]);
-
-                    for (y = 0; NameGenMid[y] != NULL; y++);
-                    t = number(0,y-2);
-                    strcat(buf2, NameGenMid[t]);
-
-                    for (y = 0; NameGenEnd[y] != NULL; y++);
-                    t = number(0,y-2);
-                    strcat(buf2, NameGenEnd[t]);
-
-                    quest_tgt->player.name = (char*)strdup(buf2);
-
-                    std::string mob_name = buf2;
-                    mob_name += ", ";
-                    mob_name += quest_tgt->player.short_descr;
-                    std::snprintf(buf2, sizeof(buf2), "%s", mob_name.c_str());
-
-                    quest_tgt->player.short_descr = (char*)strdup(buf2);
-
-                    /* creo il link tra mob e pg */
-                    ch->specials.quest_ref = quest_tgt;
-                    quest_tgt->specials.quest_ref = ch;
-
-                    /* adattiamo il mob al questante */
-
-                    if(GetMaxLevel(ch) < IMMORTALE) {
-                        GET_LEVEL(quest_tgt, WARRIOR_LEVEL_IND) = GetMaxLevel(ch);
+                    if(zone_idx < 0 || off < 0) {
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho missioni da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
                     }
 
-                    if(HasClass(ch, CLASS_MONK)) {
-                        quest_tgt->points.max_hit = GET_MAX_HIT(ch);
-                    } else if(HasClass(ch, CLASS_WARRIOR | CLASS_PALADIN | CLASS_RANGER |
-                                       CLASS_BARBARIAN | CLASS_THIEF)) {
-                        quest_tgt->points.max_hit = floor(GET_MAX_HIT(ch)*1.5);
-                    } else {
-                        quest_tgt->points.max_hit = GET_MAX_HIT(ch)*2;
+                    const int descriptor = QuestDescPack(1, zone_idx, off);
+
+                    durata = GetMaxLevel(ch)/2;  /* stesso budget tempo della caccia: premio scalato al 75% */
+                    spell_quest(durata, ch, ch, 0);
+                    {
+                        struct affected_type* qaf = QuestAffect(ch);
+                        if(qaf) {
+                            qaf->modifier = descriptor;
+                        }
                     }
 
-                    GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
-                    quest_tgt->points.max_move = NewMobMov(quest_tgt);
-                    GET_MOVE(quest_tgt) = GET_MAX_MOVE(quest_tgt);
+                    const std::string lost_name = QuestMobName(QuestSeed(QuestRealSelf(ch), descriptor));
 
-                    spell_quest(durata,quest_tgt,quest_tgt,0);
+                    given_contract = QuestGiveContract(ch, 1, lost_name, zonename_by_room(target_room));
 
-                    sprintf(buf, "%s %s si e' smarrit%s, l'ultima volta e' stato vist%s a %s... troval%s!",GET_NAME(ch), quest_tgt->player.name,SSLF(quest_tgt),SSLF(quest_tgt), zonename_by_room(quest_tgt->in_room),SSLF(quest_tgt));
+                    snprintf(buf, sizeof(buf), "%s %s si e' smarrito da qualche parte verso %s... eccoti il contratto, trovalo!", GET_NAME(ch), lost_name.c_str(), zonename_by_room(target_room));
 
                 // Quest Achievement
                     if(IS_POLY(ch))
@@ -5226,61 +6574,135 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         }
                     }
 
+                    mudlog(LOG_CHECK, "%s rescue armed: zona %s vnum %d", GET_NAME(ch), zonename_by_room(target_room), QUEST_ZONE + off);
+
                     break;
                 }
-                case 2      :
+                case 2      : {
+                    /* RICERCA (REQUIEM 2026): come il salvataggio ma con un
+                     * oggetto. Piazzo un questitem in una zona bassa-media, di
+                     * proprieta' del questante (solo lui lo raccoglie, gate in
+                     * obj_run_get). Va riportato al questor e consegnato con
+                     * 'give' (intercettato qui su CMD_GIVE). Entrata/uscita
+                     * libere, nessun lock, nessuno spawn all'ingresso. */
+                    int zone_idx = -1;
+                    const int target_room = QuestPickTargetRoom(ch, &zone_idx, false);  /* ricerca: tutte le zone, come la caccia */
+                    const int ooff = QuestPickObjOffset();
+
+                    if(zone_idx < 0 || ooff < 0) {
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int ovnum = QUEST_ZONE + ooff;
+                    struct obj_data* item = read_object(real_object(ovnum), REAL);
+                    if(item == nullptr) {
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int droom = QuestRandomRoomInZone(zone_idx);
+                    if(droom < 0) {
+                        extract_obj(item);
+                        snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
+                        do_tell(questor, buf, CMD_TELL);
+                        return(TRUE);
+                    }
+
+                    const int descriptor = QuestDescPack(2, zone_idx, ooff);
+
+                    durata = GetMaxLevel(ch)/2;  /* stesso budget tempo della caccia: premio scalato al 50% */
+                    spell_quest(durata, ch, ch, 0);
+                    {
+                        struct affected_type* qaf = QuestAffect(ch);
+                        if(qaf) {
+                            qaf->modifier = descriptor;
+                        }
+                    }
+
+                    /* marca l'oggetto come quest e di proprieta' del questante */
+                    item->char_vnum = QUEST_ZONE;  /* marker oggetto-quest */
+                    SET_BIT(item->obj_flags.extra_flags2, ITEM2_PERSONAL);
+                    {
+                        struct char_data* self = QuestRealSelf(ch);
+                        const char* nm = (self && GET_NAME(self)) ? GET_NAME(self) : GET_NAME(ch);
+                        strncpy(item->personal_owner, nm, sizeof(item->personal_owner) - 1);
+                        item->personal_owner[sizeof(item->personal_owner) - 1] = '\0';
+                    }
+                    obj_to_room(item, droom);
+
+                    const std::string obj_name = (item->short_description && *item->short_description)
+                                                 ? std::string(item->short_description) : std::string("l'oggetto cercato");
+
+                    std::string droom_name;
+                    if(struct room_data* drp = real_roomp(droom)) {
+                        if(drp->name) {
+                            droom_name = drp->name;
+                        }
+                    }
+                    given_contract = QuestGiveContract(ch, 2, obj_name, zonename_by_room(target_room), droom_name);
+
+                    /* $c0013 dopo il nome oggetto: il suo $c0007 interno resetta
+                     * al colore di default, qui ripristino il colore del tell. */
+                    snprintf(buf, sizeof(buf), "%s Recupera %s$c0013 da %s e riportamelo: eccoti il contratto.", GET_NAME(ch), obj_name.c_str(), zonename_by_room(target_room));
+
+                // Quest Achievement
+                    if(IS_POLY(ch))
+                    {
+                        ch->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_TOTAL] += 1;
+                        ch->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_TOTAL] += 1;
+                        if(!IS_SET(ch->desc->original->specials.act,PLR_ACHIE))
+                        {
+                            SET_BIT(ch->desc->original->specials.act, PLR_ACHIE);
+                        }
+                    }
+                    else
+                    {
+                        ch->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESEARCH_TOTAL] += 1;
+                        ch->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_TOTAL] += 1;
+                        if(!IS_SET(ch->specials.act,PLR_ACHIE))
+                        {
+                            SET_BIT(ch->specials.act, PLR_ACHIE);
+                        }
+                    }
+
+                    mudlog(LOG_CHECK, "%s research armed: obj %d zona %s", GET_NAME(ch), ovnum, zonename_by_room(target_room));
+
                     break;
+                }
                 case 3      :
                     break;
                 default:
                     break;
             }
 
-            if(quest_type < 2) {
-                if(!IS_SET(quest_tgt->specials.act, ACT_SENTINEL)) {
-                    SET_BIT(quest_tgt->specials.act, ACT_SENTINEL);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_STAY_ZONE)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_AGGRESSIVE)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_AGGRESSIVE);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_META_AGG)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_META_AGG);
-                }
-                if(IS_SET(quest_tgt->specials.act, ACT_HATEFUL)) {
-                    REMOVE_BIT(quest_tgt->specials.act, ACT_HATEFUL);
-                }
-                if(!IS_SET(quest_tgt->specials.affected_by, AFF_FLYING)) {
-                    SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
-                }
-                if(!IS_SET(quest_tgt->specials.affected_by, AFF_WATERBREATH)) {
-                    SET_BIT(quest_tgt->specials.affected_by, AFF_WATERBREATH);
-                }
-            }
-
-            sprintf(buf2,"%s quest: tipo %s, target: %s",GET_NAME(ch),QuestKind[quest_type],GET_NAME(quest_tgt));
-            mudlog(LOG_CHECK, buf2);
-
-            spell_quest(durata,ch,ch,0);
+            /* Caccia e salvataggio ora armano soltanto lo stato: lo spawn e il
+             * bilanciamento del bersaglio avvengono all'ingresso nella zona
+             * (QuestSpawnTarget), non qui. */
 
             } else {
 
-                sprintf(buf, "%s Non puoi sobbarcarti di tutto il lavoro del regno, torna piu' tardi!",GET_NAME(ch));
+                snprintf(buf, sizeof(buf), "%s Non puoi sobbarcarti di tutto il lavoro del regno, torna piu' tardi!",GET_NAME(ch));
             }
 
-        } else if(strstr(arg, "indizio") != NULL) {
+        } else if(strstr(arg, "indizio") != nullptr) {
             if(!affected_by_spell(ch, STATUS_QUEST)) {
-                sprintf(buf, "%s Indizi? Ma di che parli che non hai alcun affare qui...",GET_NAME(ch));
+                snprintf(buf, sizeof(buf), "%s Indizi? Ma di che parli che non hai alcun affare qui...",GET_NAME(ch));
             } else {
-                sprintf(buf, "%s Affido solamente gli ingaggi. Per le informazioni e' ad orecchie di ladri, cacciatori e mercanti che devi rivolgerti.",GET_NAME(ch));
+                snprintf(buf, sizeof(buf), "%s Affido solamente gli ingaggi. Per le informazioni e' ad orecchie di ladri, cacciatori e mercanti che devi rivolgerti.",GET_NAME(ch));
             }
         } else {
-            sprintf(buf, "%s Se vuoi ho un lavoretto per te. Chiedimi una quest...",GET_NAME(ch));
+            snprintf(buf, sizeof(buf), "%s Se vuoi ho un lavoretto per te. Chiedimi una quest...",GET_NAME(ch));
         }
 
         do_tell(questor, buf, CMD_TELL);
+
+        /* gesto di consegna del contratto, dopo la battuta del questor */
+        if(given_contract != nullptr) {
+            act("$n ti consegna $p.", FALSE, questor, given_contract, ch, TO_VICT);
+        }
 
     } else {
         return(FALSE);
@@ -5407,6 +6829,10 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                     if(GetMaxLevel(t) >= IMMORTALE) {
                         send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                        QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
+                        QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
+                        QuestHintMarkGiven(t);
+                        QuestMarkCompleted(t);  /* immortale: quest conclusa, cooldown senza re-spawn */
                         return FALSE;
                     }
 
@@ -5473,6 +6899,21 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                     ch->specials.eq_val_idx = 0;
 
+                    /* mappa troncata: meta ardua da raggiungere, premio doppio */
+                    if(QuestMapTruncated(t)) {
+                        premio[0] *= 2;
+                        premio[1] *= 2;
+                        premio[2] *= 2;
+                        send_to_char("\n\r$c0014La meta era ardua da raggiungere: la Gilda raddoppia la ricompensa.$c0007\n\r", t);
+                    }
+                    /* malus indizio: dimezza il premio finale della caccia */
+                    if(QuestHintAlreadyGiven(t)) {
+                        premio[0] /= 2;
+                        premio[1] /= 2;
+                        premio[2] /= 2;
+                        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+                    }
+
                     if(premio[0]+premio[1]+premio[2] <= 0) {
                         send_to_char("\n\r$c0011...non vinci un piffero. Cerca di essere piu' veloce e piu' coerente!$c0007\n\r", t);
 
@@ -5533,6 +6974,10 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 }
                 CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
                 CheckAchie(t, ACHIE_QUEST_HUNT_COMPLETE, OTHER_ACHIE);
+                QuestTryRecordChest(t);  /* premio oggetto a tempo record */
+                QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+                QuestMarkCompleted(t);  /* cooldown: non re-istanziare la preda */
+                QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
 
                 return TRUE;
             }
@@ -5548,6 +6993,44 @@ MOBSPECIAL_FUNC(MobCaccia) {
     break;
 
     case EVENT_COMMAND  :
+
+        /* Parley squarciato aperto: il questante decide con la prossima azione.
+         * (prima dell'early-return su arg vuoto: NOD non ha argomento) */
+        if(QuestParleyActive(t) && ch == t) {
+            if(cmd == CMD_NOD) {
+                /* accetta: oggetto di 2 bande sopra la stima (fino a fucsia),
+                 * restring 'di <nome mob>'; quest fallita, nessun altro premio. */
+                struct affected_type* qaf = QuestAffect(ch);
+                const int zone = (qaf && QuestDescValid(qaf->modifier)) ? QuestDescZone(qaf->modifier) : 0;
+                struct obj_data* reward = procarea_mint_quest_reward(ch, 0, QuestZoneBandMalus(zone) - 2, mob->player.name);
+                if(reward != nullptr) {
+                    obj_to_char(reward, ch);
+                }
+                {
+                    const char* nm = (mob->player.name && *mob->player.name) ? mob->player.name : "La preda";
+                    std::string msg = std::string("\n\r$c0014") + nm + " ti consegna un prezioso oggetto, e scappa senza voltarsi....$c0007\n\r";
+                    send_to_char(msg.c_str(), ch);
+                }
+                QuestParleyForgetAll(ch);
+                struct char_data* preda = mob;
+                unlink_quest_refs(ch);   /* rompe il link bilaterale */
+                extract_char(preda);     /* preda via, senza messaggio extra */
+                EndQuest(ch, true);      /* quest fallita: niente altri premi */
+                return TRUE;
+            }
+            if((cmd >= CMD_NORTH && cmd <= CMD_DOWN) || cmd == CMD_FLEE) {
+                /* il player lascia la stanza: la fuga la chiude QuestHuntOnEnterRoom
+                 * al cambio stanza reale. Lascio proseguire il movimento. */
+                return FALSE;
+            }
+            /* qualsiasi altra azione: la preda reagisce e attacca. */
+            QuestParleyClear(ch);
+            do_say(mob, "Tsk! Perle ai porci!", CMD_SAY);
+            if(char_is_live(t) && t->in_room == mob->in_room) {
+                hit(mob, t, 0);
+            }
+            return TRUE;
+        }
 
         if(!*arg) {
             return FALSE;
@@ -5574,6 +7057,20 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
             rp = real_roomp(mob->in_room);
 
+            /* parley squarciato in corso: conta i tick; dopo il timeout la preda
+             * attacca da sola. Niente logica normale di tick mentre e' aperto. */
+            if(QuestParleyActive(t)) {
+                QuestParleyBumpTick(t);
+                if(QuestParleyTicks(t) >= QUEST_PARLEY_TIMEOUT) {
+                    QuestParleyClear(t);
+                    if(char_is_live(t) && t->in_room == mob->in_room) {
+                        do_say(mob, "Il tuo silenzio mi innervosisce...", CMD_SAY);
+                        hit(mob, t, 0);
+                    }
+                }
+                return FALSE;
+            }
+
             if(mob->specials.fighting) {
 
                 if(!rp) {
@@ -5587,8 +7084,19 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         act("\n\r$c0014$n si vede messo alle strette e se la da' a gambe!$c0007", FALSE, mob, 0, p, TO_VICT);
 
                         stop_fighting(mob);
-                        char_from_room(mob);
-                        char_to_room(mob, RandomRoomByLevel(GetMaxLevel(ch)));
+                        {
+                            /* REQUIEM 2026: la preda fugge ma resta nella sua
+                             * zona (altrimenti uscirebbe dall'area e la caccia
+                             * fallirebbe senza che il cacciatore si muova). */
+                            const int oldroom = mob->in_room;
+                            struct room_data* mr = real_roomp(oldroom);
+                            int fdest = mr ? QuestRandomRoomInZone(mr->zone) : -1;
+                            if(fdest < 0) {
+                                fdest = oldroom;
+                            }
+                            char_from_room(mob);
+                            char_to_room(mob, fdest);
+                        }
 
                         if(p->master == t) {
                             do_shout(mob,"Inutile che mandi i tuoi scagnozzi, non mi troverai mai!",CMD_SHOUT);
@@ -5598,6 +7106,9 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
                     }
                 }
+
+                /* trigger parley (anche se laggato: vedi check_mobile_activity) */
+                QuestHuntTryParley(mob);
 
             } else {
 
@@ -5625,11 +7136,159 @@ MOBSPECIAL_FUNC(MobCaccia) {
     return FALSE;
 }
 
-MOBSPECIAL_FUNC(MobSalvataggio) {
+/* ---- Salvataggio: percorsi condivisi tick / ingresso-stanza ----
+ * Entrambi gli helper sono invocati sia dall'EVENT_TICK di MobSalvataggio
+ * (rete di sicurezza) sia da QuestHuntOnEnterRoom (percorso istantaneo lato
+ * player, unico chokepoint char_to_room). mob = disperso, t = PC. */
+
+/* Consegna del disperso in salvo: richiede un receptionist nella stanza del
+ * player e il disperso al seguito (o gia' nella sua stanza). Paga, estrae il
+ * disperso e chiude la quest. Ritorna true se la consegna e' avvenuta.
+ * L'estrazione riguarda il disperso (mai il player): e' sicura anche durante
+ * il movimento del player, perche' stop_follower toglie il disperso da
+ * t->followers prima che MoveGroup ne iteri la lista. */
+static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t) {
     struct affected_type* af;
-    struct char_data* t;
     int premio[3] = { 0 }; /* 0.coin, 1.xp, 2.rune */
-    int x,n;
+    int x;
+
+    if(!mob || !char_is_live(t)) {
+        return false;
+    }
+    if(!FindMobInRoomWithFunction(t->in_room, reinterpret_cast<genericspecial_func>(receptionist))) {
+        return false;
+    }
+    if(mob->master != t && mob->in_room != t->in_room) {
+        return false;
+    }
+
+    {
+        const std::string tell = std::string(GET_NAME(t)) + " Grazie, senza di te non ce l'avrei fatta!";
+        do_tell(mob, tell.c_str(), CMD_TELL);
+    }
+
+    if(mob->master) {
+        stop_follower(mob);
+    }
+    if(IS_AFFECTED(mob, AFF_GROUP)) {
+        REMOVE_BIT(mob->specials.affected_by, AFF_GROUP);
+    }
+    if(t->specials.bodyguarding) {
+        free(t->specials.bodyguarding);
+        t->specials.bodyguarding = nullptr;
+    }
+
+    unlink_quest_refs(mob);
+    extract_char(mob);
+
+    for(af = t->affected; af; af = af->next) {
+        if(af->type == STATUS_QUEST) {
+
+            if(GetMaxLevel(t) >= IMMORTALE) {
+                send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
+                QuestTryRecordChest(t);  /* premio oggetto a tempo record: consegnato anche agli immortali */
+                QuestDustCarriedPapers(t);  /* immortale: niente paga, ma via contratto e mappa */
+                QuestHintMarkGiven(t);
+                QuestMarkCompleted(t);  /* immortale: quest conclusa, cooldown senza re-spawn */
+                return true;
+            }
+
+            x = GetMaxLevel(t)/2;
+
+            /* premio base = una CACCIA; il salvataggio ne paga il 75% */
+            QuestComputeHuntPremio(t, af, premio);
+
+            const int ticks = x - af->duration;
+            mudlog(LOG_CHECK, "%s completes %s quest in %d ticks.", GET_NAME(t), HSHR(t), ticks);
+
+            std::string msg = "\n\r$c0014Completi la tua missione in ";
+            if(ticks < 2) {
+                msg += "un ora";
+            } else {
+                msg += std::to_string(ticks);
+                msg += " ore";
+            }
+            msg += ", la Gilda dei Mercenari valuta la tua prestazione in maniera ";
+            if(af->duration >= x-2) {
+                msg += "eccellente! 'Estremamente veloce ed efficiente, complimenti!'.";
+            } else if(af->duration >= floor(x/2)) {
+                msg += "sufficiente. 'Ti consigliamo di allenarti ulteriormente'.";
+            } else {
+                msg += "scarsa. 'Non ci siamo proprio, ti suggeriamo di chiedere dei consigli in futuro... magari ladri e mercanti sapranno indicarti'.";
+            }
+            msg += "\n\r";
+            send_to_char(msg.c_str(), t);
+
+            QuestPayScaledReward(t, premio, 75);
+            act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, t, 0, 0, TO_ROOM);
+
+        // Quest Achievement
+            if(IS_POLY(t))
+            {
+                t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
+                t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+                if(!IS_SET(t->desc->original->specials.act,PLR_ACHIE))
+                {
+                    SET_BIT(t->desc->original->specials.act, PLR_ACHIE);
+                }
+            }
+            else
+            {
+                t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
+                t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
+                if(!IS_SET(t->specials.act,PLR_ACHIE))
+                {
+                    SET_BIT(t->specials.act, PLR_ACHIE);
+                }
+            }
+            CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
+            CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
+            QuestTryRecordChest(t);  /* premio oggetto a tempo record */
+            QuestHintMarkGiven(t);  /* quest conclusa: niente altri indizi nel cooldown */
+            QuestMarkCompleted(t);  /* cooldown: non re-istanziare la preda */
+            QuestDustCarriedPapers(t);  /* a fine quest: via contratto e pagine atlante */
+
+            return true;
+        }
+    }
+
+    return true;  /* disperso estratto: quest comunque conclusa */
+}
+
+/* Primo incontro col disperso: avvia il follow. Ritorna true se ha gestito
+ * l'incontro (player invisibile, oppure follow avviato). */
+static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t) {
+    if(!mob || !char_is_live(t)) {
+        return false;
+    }
+    if(t->in_room != mob->in_room || GET_POS(mob) != POSITION_STANDING) {
+        return false;  /* non ancora pronti: ci pensera' il tick (sveglia/alza) */
+    }
+    if(!CAN_SEE(mob, t)) {
+        do_say(mob, "Eh? Chi va la'?... Dev'essere stato il vento... o un entita' invisibile!", CMD_SAY);
+        return true;
+    }
+    if(mob->master != t) {
+        const std::string tell = std::string(GET_NAME(t)) +
+            " Speravo mandassero qualcuno a cercarmi, portami alla locanda piu' vicina e da li sapro' cavarmela da sol" +
+            SSLF(mob) + ".";
+        do_tell(mob, tell.c_str(), CMD_TELL);
+
+        send_to_char("\n\r$c0014Riporta il tuo obiettivo a casa, ma ricorda che non puo' seguirti attraverso i portali e negli stagni astrali!$c0007\n\r", t);
+
+        if(mob->master) {
+            stop_follower(mob);
+        }
+
+        add_follower(mob, t);
+
+        return true;
+    }
+    return false;
+}
+
+MOBSPECIAL_FUNC(MobSalvataggio) {
+    struct char_data* t;
 
     if(!mob) {
         return FALSE;
@@ -5717,156 +7376,10 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
 
             if(GET_POS(mob) == POSITION_STANDING) {
                 if(t->in_room == mob->in_room) {
-
-                    if(FindMobInRoomWithFunction(mob->in_room, reinterpret_cast<genericspecial_func>(receptionist))) {
-
-                        {
-                            const std::string tell = std::string(GET_NAME(t)) + " Grazie, senza di te non ce l'avrei fatta!";
-                            do_tell(mob, tell.c_str(), CMD_TELL);
-                        }
-
-                        if(mob->master) {
-                            stop_follower(mob);
-                        }
-                        if(IS_AFFECTED(mob, AFF_GROUP)) {
-                            REMOVE_BIT(mob->specials.affected_by, AFF_GROUP);
-                        }
-
-                        if(t->specials.bodyguarding) {
-                            free(t->specials.bodyguarding);
-                            t->specials.bodyguarding = nullptr;
-                        }
-
-                        unlink_quest_refs(mob);
-                        extract_char(mob);
-
-                        for(af = t->affected; af; af = af->next) {
-                            if(af->type == STATUS_QUEST) {
-
-                                if(GetMaxLevel(t) >= IMMORTALE) {
-                                    send_to_char("\n\r$c0014La Gilda dei Mercenari non ammette immortali!$c0007\n\r", t);
-                                    return FALSE;
-                                }
-
-                                x = GetMaxLevel(t)/4;
-
-                                premio[0] = (x*10010)-((x-af->duration)*10000);
-                                if(IS_PKILLER(t)) {
-                                    premio[1] = (x*50000)-((x-af->duration)*50000);
-                                }
-                                if(IS_PRINCE(t) && af->duration >= x-2) {
-                                    premio[2] = 1;
-                                }
-
-                                const int ticks = x - af->duration;
-                                mudlog(LOG_CHECK, "%s completes %s quest in %d ticks.", GET_NAME(t), HSHR(t), ticks);
-
-                                std::string msg = "\n\r$c0014Completi la tua missione in ";
-                                if(ticks < 2) {
-                                    msg += "un ora";
-                                } else {
-                                    msg += std::to_string(ticks);
-                                    msg += " ore";
-                                }
-                                msg += ", la Gilda dei Mercenari valuta la tua prestazione in maniera ";
-                                if(af->duration >= x-2) {
-                                    msg += "eccellente! 'Estremamente veloce ed efficiente, complimenti!'.";
-                                } else if(af->duration >= floor(x/2)) {
-                                    msg += "sufficiente. 'Ti consigliamo di allenarti ulteriormente'.";
-                                } else {
-                                    msg += "scarsa. 'Non ci siamo proprio, ti suggeriamo di chiedere dei consigli in futuro... magari ladri e mercanti sapranno indicarti'.";
-                                }
-                                msg += "\n\r";
-                                send_to_char(msg.c_str(), t);
-
-                                if(premio[0]+premio[1]+premio[2] <= 0) {
-                                    send_to_char("\n\r$c0011...non vinci un piffero. Cerca di essere piu' veloce!$c0007\n\r", t);
-
-                                } else {
-
-                                    for(n = 0;n < 3;n++) {
-                                        if(premio[n] > 0) {
-                                            std::string reward;
-                                            switch(n) {
-                                                case 0  :
-                                                    GET_GOLD(t) += premio[0];
-                                                    reward = "$c0011Ricevi " + format_thousands(premio[0]) + " monete d'oro!$c0007\n\r";
-                                                    break;
-                                                case 1  : {
-                                                    /* add_exp_checked avvisa da se' (limite/gilda); "Ottieni" solo se entra qualcosa */
-                                                    const int xp_added = add_exp_checked(t, premio[1] / std::max(1, HowManyClasses(t)));
-                                                    if(xp_added > 0) {
-                                                        reward = "$c0011Ottieni " + format_thousands(static_cast<long long>(xp_added) * std::max(1, HowManyClasses(t))) + " punti esperienza!$c0007\n\r";
-                                                    }
-                                                    break;
-                                                }
-                                                case 2  :
-                                                    GET_RUNEDEI(t) += premio[2];
-                                                    reward = std::string("$c0011Vieni marchiat") + SSLF(t) + " con " +
-                                                             format_thousands(premio[2]) + " run" +
-                                                             (premio[2] == 1 ? "a" : "e") + " degli Dei!$c0007\n\r";
-                                                    break;
-                                                default:
-                                                    break;
-                                            }
-                                            if(!reward.empty()) {
-                                    send_to_char(reward.c_str(), t);
-                                }
-                                        }
-                                    }
-                                    save_char(t, AUTO_RENT, 0);
-                                }
-                                act("$c0014$n ha reso onore alla Gilda dei Mercenari!$c0007", FALSE, t, 0, 0, TO_ROOM);
-
-                            // Quest Achievement
-                                if(IS_POLY(t))
-                                {
-                                    t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
-                                    t->desc->original->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
-                                    if(!IS_SET(t->desc->original->specials.act,PLR_ACHIE))
-                                    {
-                                        SET_BIT(t->desc->original->specials.act, PLR_ACHIE);
-                                    }
-                                }
-                                else
-                                {
-                                    t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_RESCUE_COMPLETE] += 1;
-                                    t->specials.achievements[OTHER_ACHIE][ACHIE_QUEST_COMPLETE] += 1;
-                                    if(!IS_SET(t->specials.act,PLR_ACHIE))
-                                    {
-                                        SET_BIT(t->specials.act, PLR_ACHIE);
-                                    }
-                                }
-                                CheckAchie(t, ACHIE_QUEST_COMPLETE, OTHER_ACHIE);
-                                CheckAchie(t, ACHIE_QUEST_RESCUE_COMPLETE, OTHER_ACHIE);
-
-                                return TRUE;
-                            }
-                        }
+                    if(QuestRescueTryDeliver(mob, t)) {
+                        return TRUE;
                     }
-
-                    if(!CAN_SEE(mob, t)) {
-                        do_say(mob, "Eh? Chi va la'?... Dev'essere stato il vento... o un entita' invisibile!", CMD_SAY);
-                        return(FALSE);
-                    }
-
-                    if(mob->master != t) {
-                        const std::string tell = std::string(GET_NAME(t)) +
-                            " Speravo mandassero qualcuno a cercarmi, portami alla locanda piu' vicina e da li sapro' cavarmela da sol" +
-                            SSLF(mob) + ".";
-                        do_tell(mob, tell.c_str(), CMD_TELL);
-
-                        send_to_char("\n\r$c0014Riporta il tuo obiettivo a casa, ma ricorda che non puo' seguirti attraverso i portali e negli stagni astrali!$c0007\n\r", t);
-
-                        if(mob->master) {
-                            stop_follower(mob);
-                        }
-
-                        add_follower(mob, t);
-
-                        return FALSE;
-                    }
-
+                    QuestRescueTryFollow(mob, t);
                 }
             }
 
@@ -5897,7 +7410,7 @@ ROOMSPECIAL_FUNC(MobKillInRoom) {
 
 			if(iTipo == 2) {
 				char buf[80];
-				sprintf(buf,"Complimenti hai vinto %s rune degli eroi.",premio);
+				snprintf(buf, sizeof(buf),"Complimenti hai vinto %s rune degli eroi.",premio);
 				act(buf, FALSE, ch, 0, ch, TO_ROOM);
 			}
 			else {
@@ -5933,7 +7446,7 @@ MOBSPECIAL_FUNC(ItemGiven) {
 			if(GET_OBJ_VNUM(obj) == iOggetto && (mob = get_char_room_vis(ch, mob_name))) {
 				if(iTipo == 2) {
 					char buf[80];
-					sprintf(buf,"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
+					snprintf(buf, sizeof(buf),"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
 					send_to_all(buf);
 				}
 				else {
@@ -5977,7 +7490,7 @@ OBJSPECIAL_FUNC(ItemPut) {
 					if(iTipo == 2)
 					{
 						char buf[80];
-						sprintf(buf,"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
+						snprintf(buf, sizeof(buf),"Complimenti hai vinto %s rune degli eroi.\n\r",premio);
 						send_to_all(buf);
 					}
 					else

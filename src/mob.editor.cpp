@@ -25,14 +25,13 @@
  * Delta combat: canali effective vs proto (ComputeObjCombatChannelDeltas, come
  * stat/listino). Residui anche dopo merge portale HR→HITNDAM (solo +DAM).
  * Es. proto HITROLL+2, pezzo HITNDAM+2 → trasferibile DAMROLL+2.
- * Tetti pezzo destinazione (edit e broker separati, sommati una sola volta ciascuno):
- * - HR effective (HITROLL+HITNDAM+HITNSP): edit <= +2, broker <= +2
- * - DAM effective (DAMROLL+HITNDAM):       edit <= +2, broker <= +2
- * - SP effective (SPELLPOWER+HITNSP):      edit <= +2, broker <= +2
- * - STR/DEX/INT/WIS/CHR:                   edit <= +3, broker <= +3
+ * Tetti pezzo destinazione (edit_caps: edit e broker separati, stesso limite):
+ * - HR effective (HITROLL+HITNDAM+HITNSP):          edit <= +2, broker <= +2
+ * - DAM+SP (DAMROLL+SPELLPOWER+HITNDAM+HITNSP):     edit <= +2, broker <= +2
+ * - STR/DEX/INT/WIS/CHR (ognuna per se'):           edit <= +3, broker <= +3
  * - ARMOR: edit <= -40, broker <= -40 (delta sempre negativo; totale fino a -80)
- * Toon-wide: DAM+SP edit <= 30 (HITNDAM→dam, HITNSP→sp); ok se projected <= before
- * anche oltre 30. Armi/slayer/eat → staff.
+ * Toon-wide (edit + broker): DAM+SP <= 30, HR <= 42; ok se projected <= before
+ * anche oltre il tetto. Armi/slayer/eat → staff.
  *
  * Config trasferimenti: src/edit_broker_whitelist.inc (Enable/Disable per
  * location e per bit). BrokerBitClass = insieme di accorpamento (famiglie
@@ -96,6 +95,7 @@
 #include "magic.hpp"
 #include "multiclass.hpp"
 #include "obj_value.hpp"
+#include "edit_caps.hpp"
 #include "edit_listino.hpp"
 #include "object_instance.hpp"
 #include "procarea.hpp"
@@ -782,6 +782,10 @@ struct SaidColorText {
 		err = "Non puoi usare codici colore nei nomi.";
 		return false;
 	}
+	if(std::string_view(field_label) == "keywords" && !object_edit_keywords_valid_chars(out)) {
+		err = "Nelle keywords sono ammessi solo lettere, cifre e spazi (niente virgolette o simboli).";
+		return false;
+	}
 	if(const char* hit = rename_banned_hit(out)) {
 		(void)hit;
 		err = "Quel testo contiene parole non ammesse.";
@@ -998,7 +1002,8 @@ bool try_handle_name_incise_answer(char_data* ch, char_data* mob, std::string_vi
 			pers_obj(mob, ch, offer.obj, CMD_PERSONALIZE);
 		}
 		tell_from_jeweler(ch, mob, "Fatto: il tuo nome e' inciso nel pezzo.");
-		schedule_inventory_save(ch);
+		clear_inventory_save_pending(ch);
+		do_save_rent(ch);
 		return true;
 	case YesNoAnswer::No:
 		cancel_name_incise_offer(ch, mob, true);
@@ -2206,7 +2211,8 @@ void incastona_apply(char_data* ch, char_data* jeweler, obj_data* obj,
 			<< ((jeweler && GET_NAME(jeweler)) ? GET_NAME(jeweler) : "self") << ")";
 		editor_mudlog(LOG_PLAYERS, log.str());
 	}
-	schedule_inventory_save(ch);
+	clear_inventory_save_pending(ch);
+	do_save_rent(ch);
 }
 
 bool ask_is_for_mob(struct char_data* ch, const char* arg, struct char_data* mob,
@@ -2452,10 +2458,6 @@ struct AffectPick {
 		   (is_bitfield_location(loc) && broker_loc_has_enabled_bits(loc)) ||
 		   is_staff_only_broker_location(loc);
 }
-
-constexpr int kBrokerPieceCombatCap = 2;
-constexpr int kBrokerPieceStatCap = 3;
-constexpr int kBrokerPieceArmorCap = 40;
 
 [[nodiscard]] unsigned or_affect_bits_on_obj(const struct obj_data* obj, int loc);
 
@@ -2791,56 +2793,6 @@ struct CombatEffective {
 										static_cast<int>(sp));
 }
 
-[[nodiscard]] int broker_delta_clamped(unsigned long long iid, int loc, int total_delta) {
-	const long raw = object_instance_sum_broker_delta(iid, loc);
-	if(loc == APPLY_AC) {
-		/* total_delta e broker sono negativi se miglioramento. */
-		if(total_delta >= 0) {
-			return 0;
-		}
-		return static_cast<int>(std::max(static_cast<long>(total_delta),
-										 std::min(0L, raw)));
-	}
-	if(total_delta <= 0) {
-		return 0;
-	}
-	return static_cast<int>(std::max(0L, std::min(static_cast<long>(total_delta), raw)));
-}
-
-struct PieceCombatBreakdown {
-	int hr_total{};
-	int dam_total{};
-	int sp_total{};
-	int hr_broker{};
-	int dam_broker{};
-	int sp_broker{};
-};
-
-[[nodiscard]] PieceCombatBreakdown piece_combat_breakdown(const struct obj_data* obj,
-														  const struct obj_data* proto) {
-	PieceCombatBreakdown b {};
-	if(!obj || !proto) {
-		return b;
-	}
-	const unsigned long long iid = obj->db_instance_id;
-	const CombatEffective d = combat_effective_delta(obj, proto);
-	b.hr_total = static_cast<int>(d.hr);
-	b.dam_total = static_cast<int>(d.dam);
-	b.sp_total = static_cast<int>(d.sp);
-	/* Quota broker per canale: somma history location, clamp al delta effective. */
-	const int br_hr = broker_delta_clamped(iid, APPLY_HITROLL, b.hr_total);
-	const int br_dam = broker_delta_clamped(iid, APPLY_DAMROLL, b.dam_total);
-	const int br_sp = broker_delta_clamped(iid, APPLY_SPELLPOWER, b.sp_total);
-	const int br_hd = broker_delta_clamped(iid, APPLY_HITNDAM,
-										   std::min(b.hr_total, b.dam_total));
-	const int br_hs = broker_delta_clamped(iid, APPLY_HITNSP,
-										   std::min(b.hr_total, b.sp_total));
-	b.hr_broker = std::min(b.hr_total, br_hr + br_hd + br_hs);
-	b.dam_broker = std::min(b.dam_total, br_dam + br_hd);
-	b.sp_broker = std::min(b.sp_total, br_sp + br_hs);
-	return b;
-}
-
 [[nodiscard]] unsigned or_affect_bits_on_obj(const struct obj_data* obj, int loc) {
 	unsigned bits = 0;
 	if(!obj) {
@@ -2881,6 +2833,126 @@ struct PieceCombatBreakdown {
 		}
 	}
 	return -1;
+}
+
+/**
+ * Canali combat presenti su B come slot non nulli (modifier != 0).
+ * Serve alle regole di compatibilita' del trasferimento Soraya.
+ */
+struct BrokerCombatPresence {
+	bool hr{false};
+	bool dam{false};
+	bool sp{false};
+	bool hnd{false};
+	bool hns{false};
+
+	[[nodiscard]] bool any() const noexcept {
+		return hr || dam || sp || hnd || hns;
+	}
+};
+
+[[nodiscard]] BrokerCombatPresence broker_combat_presence(const struct obj_data* obj) {
+	BrokerCombatPresence p {};
+	if(!obj) {
+		return p;
+	}
+	p.hr = has_affect_location(obj, APPLY_HITROLL);
+	p.dam = has_affect_location(obj, APPLY_DAMROLL);
+	p.sp = has_affect_location(obj, APPLY_SPELLPOWER);
+	p.hnd = has_affect_location(obj, APPLY_HITNDAM);
+	p.hns = has_affect_location(obj, APPLY_HITNSP);
+	return p;
+}
+
+/**
+ * Compatibilita' dei canali combat sul pezzo di destinazione.
+ * - B senza combat: tutti e 5 ammessi.
+ * - HIT-N-DAM solo su B vuoto o con solo HIT-N-DAM (idem HIT-N-SP).
+ * - DAMROLL non su SPELLPOWER / HIT-N-*; SPELLPOWER non su DAMROLL / HIT-N-*.
+ * - HITROLL non su HIT-N-* ne' su DAMROLL+SPELLPOWER insieme.
+ * Ritorna nullptr se ammesso, altrimenti il motivo (per il messaggio).
+ */
+[[nodiscard]] const char* broker_combat_incompat_reason(int loc,
+													   const BrokerCombatPresence& p) noexcept {
+	if(!p.any()) {
+		return nullptr;
+	}
+	switch(loc) {
+	case APPLY_HITNDAM:
+		if(p.hnd && !p.hr && !p.dam && !p.sp && !p.hns) {
+			return nullptr;
+		}
+		return "HIT-N-DAM si puo' mettere solo su un pezzo senza effetti combat "
+			   "oppure che ha gia' solo HIT-N-DAM.";
+	case APPLY_HITNSP:
+		if(p.hns && !p.hr && !p.dam && !p.sp && !p.hnd) {
+			return nullptr;
+		}
+		return "HIT-N-SP si puo' mettere solo su un pezzo senza effetti combat "
+			   "oppure che ha gia' solo HIT-N-SP.";
+	case APPLY_DAMROLL:
+		if(!p.hnd && !p.hns && !p.sp) {
+			return nullptr;
+		}
+		return "non mescolo DAMROLL con SPELLPOWER o con HIT-N-DAM / HIT-N-SP "
+			   "gia' presenti sul pezzo.";
+	case APPLY_SPELLPOWER:
+		if(!p.hnd && !p.hns && !p.dam) {
+			return nullptr;
+		}
+		return "non mescolo SPELLPOWER con DAMROLL o con HIT-N-DAM / HIT-N-SP "
+			   "gia' presenti sul pezzo.";
+	case APPLY_HITROLL:
+		if(!p.hnd && !p.hns && !(p.dam && p.sp)) {
+			return nullptr;
+		}
+		return "non aggiungo HITROLL dove c'e' gia' HIT-N-DAM / HIT-N-SP, "
+			   "ne' dove DAMROLL e SPELLPOWER sono insieme.";
+	default:
+		return nullptr;
+	}
+}
+
+/** Slot occupati (modifier != 0) che non sono canali combat. */
+[[nodiscard]] int broker_non_combat_slot_count(const struct obj_data* obj) noexcept {
+	if(!obj) {
+		return 0;
+	}
+	int n = 0;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		const int loc = obj->affected[i].location;
+		if(obj->affected[i].modifier == 0 || loc == APPLY_NONE || loc == APPLY_SKIP ||
+		   is_combat_channel_location(loc)) {
+			continue;
+		}
+		++n;
+	}
+	return n;
+}
+
+/**
+ * Slot combat che rewrite_broker_combat_totals scriverebbe per questi totali
+ * (stessa logica di accorpamento: HIT-N-DAM se hr == dam, HIT-N-SP se
+ * hr == sp e dam == 0, altrimenti slot separati).
+ */
+[[nodiscard]] int broker_combat_slots_needed(int hitroll, int damroll,
+											 int spellpower) noexcept {
+	int hr = std::max(0, hitroll);
+	int dr = std::max(0, damroll);
+	int sp = std::max(0, spellpower);
+	int needed = 0;
+	if(hr > 0 && hr == dr) {
+		++needed;
+		hr = 0;
+		dr = 0;
+	}
+	if(hr > 0 && hr == sp && dr == 0) {
+		++needed;
+		hr = 0;
+		sp = 0;
+	}
+	needed += (hr > 0 ? 1 : 0) + (dr > 0 ? 1 : 0) + (sp > 0 ? 1 : 0);
+	return needed;
 }
 
 /**
@@ -2956,28 +3028,26 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 	return load_edit_prototype(obj);
 }
 
-[[nodiscard]] std::string apply_display_name(int loc) {
-	char buf[MAX_STRING_LENGTH];
-	sprinttype(loc, apply_types, buf);
-	return buf;
+[[nodiscard]] std::string apply_display_name(int loc, const char_data* ch = nullptr) {
+	return format_type_name(loc, ch ? apply_types_for(ch) : apply_types);
 }
 
-[[nodiscard]] std::string bit_display_name(int loc, unsigned bits) {
-	char buf[MAX_STRING_LENGTH];
-	buf[0] = '\0';
+[[nodiscard]] std::string bit_display_name(int loc, unsigned bits, const char_data* ch = nullptr) {
 	if(loc == APPLY_SPELL) {
-		sprintbit(bits, affected_bits, buf);
+		return format_bit_names(bits, ch ? affected_bits_for(ch) : affected_bits);
 	}
-	else if(loc == APPLY_AFF2) {
-		sprintbit(bits, affected_bits2, buf);
+	if(loc == APPLY_AFF2) {
+		return format_bit_names(bits, ch ? affected_bits2_for(ch) : affected_bits2);
 	}
-	else if(loc == APPLY_IMMUNE || loc == APPLY_M_IMMUNE || loc == APPLY_SUSC) {
-		sprintbit(bits, immunity_names, buf);
+	if(loc == APPLY_IMMUNE || loc == APPLY_M_IMMUNE || loc == APPLY_SUSC) {
+		return format_bit_names(bits, ch ? immunity_names_for(ch) : immunity_names);
 	}
-	else {
-		return std::to_string(bits);
-	}
-	return buf;
+	return std::to_string(bits);
+}
+
+[[nodiscard]] std::string format_affect_by_label(int loc, long mod, const char_data* ch = nullptr) {
+	const std::string sign = (mod > 0) ? "+" : "";
+	return apply_display_name(loc, ch) + " " + sign + std::to_string(mod);
 }
 
 [[nodiscard]] bool match_bit_table(const char* const* names, const std::string& key,
@@ -3012,31 +3082,51 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 	while(!cleaned.empty() && std::isspace(static_cast<unsigned char>(cleaned.back()))) {
 		cleaned.pop_back();
 	}
-	const auto pos = cleaned.rfind(" by ");
-	if(pos == std::string::npos) {
-		const auto pos2 = cleaned.rfind(" BY ");
-		if(pos2 == std::string::npos) {
-			return cleaned;
+	auto parse_signed = [](std::string_view s, long& out_v) -> bool {
+		if(s.empty()) {
+			return false;
 		}
-		const std::string num = cleaned.substr(pos2 + 4);
-		char* end = nullptr;
-		const long v = std::strtol(num.c_str(), &end, 10);
-		if(end != num.c_str() && *end == '\0' && v != 0) {
+		if(s.front() == '+') {
+			s.remove_prefix(1);
+		}
+		if(s.empty()) {
+			return false;
+		}
+		long v = 0;
+		const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+		if(ec == std::errc() && ptr == s.data() + s.size() && v != 0) {
+			out_v = v;
+			return true;
+		}
+		return false;
+	};
+	for(const std::string_view sep : {" by ", " BY ", " di ", " DI "}) {
+		const auto pos = cleaned.rfind(sep);
+		if(pos == std::string::npos) {
+			continue;
+		}
+		long v = 0;
+		if(parse_signed(std::string_view(cleaned).substr(pos + sep.size()), v)) {
 			if(requested_amt) {
 				*requested_amt = static_cast<int>(v);
 			}
-			return cleaned.substr(0, pos2);
+			return cleaned.substr(0, pos);
 		}
 		return cleaned;
 	}
-	const std::string num = cleaned.substr(pos + 4);
-	char* end = nullptr;
-	const long v = std::strtol(num.c_str(), &end, 10);
-	if(end != num.c_str() && *end == '\0' && v != 0) {
-		if(requested_amt) {
-			*requested_amt = static_cast<int>(v);
+	/* Supporta anche "DANNO +2" / "CLASSE ARMATURA -10" */
+	const auto sp = cleaned.rfind(' ');
+	if(sp != std::string::npos && sp + 1 < cleaned.size()) {
+		const std::string_view tail = std::string_view(cleaned).substr(sp + 1);
+		if(tail.front() == '+' || tail.front() == '-') {
+			long v = 0;
+			if(parse_signed(tail, v)) {
+				if(requested_amt) {
+					*requested_amt = static_cast<int>(v);
+				}
+				return cleaned.substr(0, sp);
+			}
 		}
-		return cleaned.substr(0, pos);
 	}
 	return cleaned;
 }
@@ -3079,7 +3169,8 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 }
 
 [[nodiscard]] bool resolve_affect_pick(struct obj_data* src, const std::string& raw_name,
-									   AffectPick& out, std::string& err) {
+									   AffectPick& out, std::string& err,
+									   const char_data* ch = nullptr) {
 	out = AffectPick{};
 	int requested_amt = 0;
 	const std::string name_core = strip_by_amount(raw_name, &requested_amt);
@@ -3101,10 +3192,16 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 		return false;
 	};
 
-	/* 1) Match su apply_types (location intera). */
+	const char** const app_names_ch = ch ? apply_types_for(ch) : apply_types;
+	const char** const aff1_names_ch = ch ? affected_bits_for(ch) : affected_bits;
+	const char** const aff2_names_ch = ch ? affected_bits2_for(ch) : affected_bits2;
+	const char** const imm_names_ch = ch ? immunity_names_for(ch) : immunity_names;
+
+	/* 1) Match su apply_types (lingua del PG + inglese). */
 	int matched_loc = APPLY_NONE;
 	for(int i = 0; apply_types[i] && apply_types[i][0] != '\n'; ++i) {
-		if(normalize_affect_key(apply_types[i]) == key) {
+		if(normalize_affect_key(app_names_ch[i]) == key ||
+		   normalize_affect_key(apply_types[i]) == key) {
 			matched_loc = i;
 			break;
 		}
@@ -3138,8 +3235,8 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 			}
 			out.location = matched_loc;
 			out.delta = static_cast<int>(added);
-			out.label = apply_display_name(matched_loc) + " " +
-						bit_display_name(matched_loc, added);
+			out.label = apply_display_name(matched_loc, ch) + " " +
+						bit_display_name(matched_loc, added, ch);
 			extract_obj(proto);
 			return true;
 		}
@@ -3180,7 +3277,7 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 				out.delta = std::min(out.delta, requested_amt);
 			}
 		}
-		out.label = apply_display_name(matched_loc) + " by " + std::to_string(out.delta);
+		out.label = format_affect_by_label(matched_loc, out.delta, ch);
 		extract_obj(proto);
 		return true;
 	}
@@ -3209,7 +3306,9 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 			const std::string ckey = normalize_affect_key(cand);
 			int loc = APPLY_NONE;
 			for(int i = 0; apply_types[i] && apply_types[i][0] != '\n'; ++i) {
-				if(is_bitfield_location(i) && normalize_affect_key(apply_types[i]) == ckey) {
+				if(is_bitfield_location(i) &&
+				   (normalize_affect_key(app_names_ch[i]) == ckey ||
+					normalize_affect_key(apply_types[i]) == ckey)) {
 					loc = i;
 					break;
 				}
@@ -3231,17 +3330,21 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 			}
 			else {
 				bool bits_ok = true;
-				const char* const* bit_names = immunity_names;
+				const char* const* bit_names_en = immunity_names;
+				const char* const* bit_names_ch = imm_names_ch;
 				if(loc == APPLY_SPELL) {
-					bit_names = affected_bits;
+					bit_names_en = affected_bits;
+					bit_names_ch = aff1_names_ch;
 				}
 				else if(loc == APPLY_AFF2) {
-					bit_names = affected_bits2;
+					bit_names_en = affected_bits2;
+					bit_names_ch = aff2_names_ch;
 				}
 				for(std::size_t wi = static_cast<std::size_t>(nprefix); wi < words.size();) {
 					unsigned b = 0;
 					std::size_t consumed = 0;
-					if(!match_bit_table_greedy(bit_names, words, wi, b, consumed)) {
+					if(!match_bit_table_greedy(bit_names_ch, words, wi, b, consumed) &&
+					   !match_bit_table_greedy(bit_names_en, words, wi, b, consumed)) {
 						bits_ok = false;
 						break;
 					}
@@ -3262,7 +3365,7 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 			out.location = loc;
 			out.delta = static_cast<int>(want);
 			out.label =
-				apply_display_name(loc) + " " + bit_display_name(loc, want);
+				apply_display_name(loc, ch) + " " + bit_display_name(loc, want, ch);
 			extract_obj(proto);
 			return true;
 		}
@@ -3271,13 +3374,16 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 	/* 2) Match su singolo bit (SPELL / IMMUNE / AFF2). */
 	unsigned bit = 0;
 	int bit_loc = APPLY_NONE;
-	if(match_bit_table(affected_bits, key, bit)) {
+	if(match_bit_table(aff1_names_ch, key, bit) ||
+	   match_bit_table(affected_bits, key, bit)) {
 		bit_loc = APPLY_SPELL;
 	}
-	else if(match_bit_table(affected_bits2, key, bit)) {
+	else if(match_bit_table(aff2_names_ch, key, bit) ||
+			match_bit_table(affected_bits2, key, bit)) {
 		bit_loc = APPLY_AFF2;
 	}
-	else if(match_bit_table(immunity_names, key, bit)) {
+	else if(match_bit_table(imm_names_ch, key, bit) ||
+			match_bit_table(immunity_names, key, bit)) {
 		const unsigned add_imm =
 			or_affect_bits_on_obj(src, APPLY_IMMUNE) &
 			~or_affect_bits_on_obj(proto, APPLY_IMMUNE);
@@ -3315,7 +3421,7 @@ void clear_zero_modifier_slots(struct obj_data* obj) {
 
 	out.location = bit_loc;
 	out.delta = static_cast<int>(bit);
-	out.label = apply_display_name(bit_loc) + " " + bit_display_name(bit_loc, bit);
+	out.label = apply_display_name(bit_loc, ch) + " " + bit_display_name(bit_loc, bit, ch);
 	extract_obj(proto);
 	return true;
 }
@@ -3734,7 +3840,8 @@ struct BrokerTransferSnap {
 	}
 };
 
-[[nodiscard]] std::vector<AffectPick> collect_transferable_delta_picks(struct obj_data* obj) {
+[[nodiscard]] std::vector<AffectPick> collect_transferable_delta_picks(
+	struct obj_data* obj, const char_data* ch = nullptr) {
 	std::vector<AffectPick> out;
 	if(!obj) {
 		return out;
@@ -3777,13 +3884,13 @@ struct BrokerTransferSnap {
 				if(bits == 0) {
 					return;
 				}
-				std::string names = bit_display_name(loc, bits);
+				std::string names = bit_display_name(loc, bits, ch);
 				while(!names.empty() && (names.back() == ' ' || names.back() == '\r' ||
 										 names.back() == '\n')) {
 					names.pop_back();
 				}
 				push_pick(loc, static_cast<int>(bits),
-						  apply_display_name(loc) + " " + names);
+						  apply_display_name(loc, ch) + " " + names);
 			};
 			/* Location bitfield: una riga per location, solo bit Enable. */
 			push_bits(added & static_cast<unsigned>(broker_bits_enabled_for_loc(loc)));
@@ -3800,7 +3907,7 @@ struct BrokerTransferSnap {
 		}
 		if(delta != 0) {
 			push_pick(loc, static_cast<int>(delta),
-					  apply_display_name(loc) + " by " + std::to_string(delta));
+					  format_affect_by_label(loc, delta, ch));
 		}
 	}
 
@@ -3813,7 +3920,7 @@ struct BrokerTransferSnap {
 		auto push_by = [&](int loc, long amt) {
 			if(amt > 0) {
 				push_pick(loc, static_cast<int>(amt),
-						  apply_display_name(loc) + " by " + std::to_string(amt));
+						  format_affect_by_label(loc, amt, ch));
 			}
 		};
 		push_by(APPLY_HITNDAM, c.hitndam);
@@ -3842,9 +3949,10 @@ struct BrokerTransferSnap {
 	return uniq;
 }
 
-[[nodiscard]] std::vector<std::string> collect_transferable_delta_labels(struct obj_data* obj) {
+[[nodiscard]] std::vector<std::string> collect_transferable_delta_labels(
+	struct obj_data* obj, const char_data* ch = nullptr) {
 	std::vector<std::string> labels;
-	for(const auto& p : collect_transferable_delta_picks(obj)) {
+	for(const auto& p : collect_transferable_delta_picks(obj, ch)) {
 		labels.push_back(p.label);
 	}
 	return labels;
@@ -4387,7 +4495,7 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 	if(pre_resolved != nullptr) {
 		pick = *pre_resolved;
 	}
-	else if(!resolve_affect_pick(obj_a, std::string(aff_name), pick, err)) {
+	else if(!resolve_affect_pick(obj_a, std::string(aff_name), pick, err, ch)) {
 		tell_from_jeweler(ch, mob, err);
 		std::ostringstream log;
 		log << "EditAffectBroker transfer denied " << actor_name << ": " << err
@@ -4443,7 +4551,7 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 		if(overlap != 0) {
 			std::ostringstream os;
 			os << "Il pezzo di destinazione ha gia' questo effetto ("
-			   << bit_display_name(pick.location, overlap)
+			   << bit_display_name(pick.location, overlap, ch)
 			   << "): non posso trasferirlo.";
 			tell_from_jeweler(ch, mob, os.str());
 			std::ostringstream log;
@@ -4487,7 +4595,7 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 			bit_place_ask = true;
 			std::ostringstream hint;
 			hint << "Su " << obj_shortn(obj_b) << " c'e' gia' "
-				 << bit_display_name(pick.location, on_b) << ": di default "
+				 << bit_display_name(pick.location, on_b, ch) << ": di default "
 				 << pick.label << " si somma sullo stesso slot.\n\r"
 				 << "  $c0011si$c0007 / $c0011nod$c0007 = accorpa sullo stesso slot.\n\r"
 				 << "  $c0011nuovo$c0007 = metti su slot liberi.\n\r"
@@ -4532,7 +4640,10 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 			return false;
 		}
 	}
-	else if(!has_affect_location(obj_b, pick.location) &&
+	/* Combat: compatibilita' canali e slot dopo la riscrittura, controllati
+	 * piu' sotto, dopo che i tetti hanno eventualmente ridotto pick.delta. */
+	else if(!is_combat_channel_location(pick.location) &&
+			!has_affect_location(obj_b, pick.location) &&
 			find_free_affect_slot(obj_b) < 0) {
 		tell_from_jeweler(ch, mob,
 						  "Il pezzo di destinazione non ha gia' lo stesso effetto ne' uno "
@@ -4546,7 +4657,7 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 
 	/*
 	 * Tetti pezzo: edit e broker separati (una sola somma ciascuno).
-	 * Combat effective come show edits; stats +3/+3; armor -40/-40.
+	 * Canali e limiti da edit_caps: dam e spellpower dividono lo stesso tetto.
 	 */
 	int existing_cap = 0;
 	int transfer_cap = 0;
@@ -4573,7 +4684,8 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 			return false;
 		}
 		had_stack_cap = true;
-		const unsigned long long iid_b = obj_b->db_instance_id;
+		const EditCapLimits limits = edit_cap_limits();
+		const EditCapPieceState caps_b = edit_cap_piece_state(obj_b, proto_b);
 
 		auto apply_positive_broker_cap = [&](int edit_cap, int broker_cap, int total_now,
 											int broker_now, int want, const char* what,
@@ -4605,128 +4717,95 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 		};
 
 		if(pick.location == APPLY_AC) {
-			existing_cap = kBrokerPieceArmorCap;
-			transfer_cap = kBrokerPieceArmorCap;
-			total_cap = kBrokerPieceArmorCap * 2;
-			const int total_delta = obj_delta_vs_proto(obj_b, proto_b, APPLY_AC);
-			const int broker_delta = broker_delta_clamped(iid_b, APPLY_AC, total_delta);
-			const int total_improve = std::max(0, -total_delta);
-			const int broker_improve = std::max(0, -broker_delta);
-			const int edit_improve = std::max(0, total_improve - broker_improve);
+			const int armor_cap = limits.piece_armor;
+			existing_cap = armor_cap;
+			transfer_cap = armor_cap;
+			total_cap = armor_cap * 2;
+			const int broker_improve = static_cast<int>(caps_b.transfer.armor);
+			const int edit_improve =
+				static_cast<int>(std::max(0L, caps_b.delta.armor));
 			b_prior_edit_delta = -edit_improve;
-			if(edit_improve > kBrokerPieceArmorCap) {
+			if(edit_improve > armor_cap) {
 				extract_obj(proto_b);
 				return refuse_cap(
 					"Quel pezzo e' gia' troppo carico di $c0011armor$c0007 rispetto "
-					"alla sua essenza (oltre -40 da edit). Non posso vincolarne ancora.");
+					"alla sua essenza (oltre -" + std::to_string(armor_cap) +
+					" da edit). Non posso vincolarne ancora.");
 			}
 			const int want = pick.delta < 0 ? -pick.delta : 0;
-			const int room = kBrokerPieceArmorCap - broker_improve;
+			const int room = armor_cap - broker_improve;
 			const int take = std::min(want, room);
 			if(take <= 0) {
 				extract_obj(proto_b);
 				return refuse_cap(
 					"Quel pezzo non regge altro $c0011armor$c0007: ha gia' esaurito "
-					"il budget da edit e da trasferimento (-40 / -40).");
+					"il budget da trasferimento (-" + std::to_string(armor_cap) +
+					" da edit / -" + std::to_string(armor_cap) + " da trasferimento).");
 			}
 			pick.delta = -take;
-			pick.label = apply_display_name(pick.location) + " by " +
-						 std::to_string(pick.delta);
+			pick.label = format_affect_by_label(pick.location, pick.delta, ch);
 		}
-		else if(pick.location == APPLY_STR || pick.location == APPLY_DEX ||
-				pick.location == APPLY_INT || pick.location == APPLY_WIS ||
-				pick.location == APPLY_CHR) {
-			const int total_now = obj_delta_vs_proto(obj_b, proto_b, pick.location);
-			const int broker_now =
-				broker_delta_clamped(iid_b, pick.location, total_now);
+		else if(edit_cap_is_stat_location(pick.location)) {
+			std::size_t idx = 0;
+			while(idx + 1 < kEditCapStatCount &&
+				  edit_cap_stat_location(idx) != pick.location) {
+				++idx;
+			}
+			const int stat_cap = limits.piece_stat[idx];
+			const int total_now = static_cast<int>(caps_b.total.stat[idx]);
+			const int broker_now = static_cast<int>(caps_b.transfer.stat[idx]);
 			b_prior_edit_delta = std::max(0, total_now - broker_now);
 			const int want = pick.delta > 0 ? pick.delta : 0;
 			int take = 0;
-			if(!apply_positive_broker_cap(kBrokerPieceStatCap, kBrokerPieceStatCap,
-										 total_now, broker_now, want,
-										 apply_display_name(pick.location).c_str(),
+			if(!apply_positive_broker_cap(stat_cap, stat_cap, total_now, broker_now, want,
+										 apply_display_name(pick.location, ch).c_str(),
 										 take)) {
 				extract_obj(proto_b);
 				return false;
 			}
 			pick.delta = take;
-			pick.label = apply_display_name(pick.location) + " by " +
-						 std::to_string(pick.delta);
+			pick.label = format_affect_by_label(pick.location, pick.delta, ch);
 		}
 		else {
-			/* Combat: HITROLL / DAMROLL / SPELLPOWER / HITNDAM / HITNSP. */
-			const PieceCombatBreakdown cb = piece_combat_breakdown(obj_b, proto_b);
-			const int want = pick.delta > 0 ? pick.delta : 0;
-			int take = want;
-			existing_cap = kBrokerPieceCombatCap;
-			transfer_cap = kBrokerPieceCombatCap;
-			total_cap = kBrokerPieceCombatCap * 2;
-
-			auto clamp_channel = [&](int total_now, int broker_now, const char* what,
-									 int& take_io) -> bool {
-				int t = 0;
-				if(!apply_positive_broker_cap(kBrokerPieceCombatCap, kBrokerPieceCombatCap,
-											 total_now, broker_now, take_io, what, t)) {
-					return false;
-				}
-				take_io = t;
-				return true;
-			};
-
-			if(pick.location == APPLY_HITROLL) {
-				b_prior_edit_delta = std::max(0, cb.hr_total - cb.hr_broker);
-				if(!clamp_channel(cb.hr_total, cb.hr_broker,
-								  "hitroll (HITROLL+HIT-N-DAM+HIT-N-SP)", take)) {
-					extract_obj(proto_b);
-					return false;
-				}
-			}
-			else if(pick.location == APPLY_DAMROLL) {
-				b_prior_edit_delta = std::max(0, cb.dam_total - cb.dam_broker);
-				if(!clamp_channel(cb.dam_total, cb.dam_broker,
-								  "damroll (DAMROLL+HIT-N-DAM)", take)) {
-					extract_obj(proto_b);
-					return false;
-				}
-			}
-			else if(pick.location == APPLY_SPELLPOWER) {
-				b_prior_edit_delta = std::max(0, cb.sp_total - cb.sp_broker);
-				if(!clamp_channel(cb.sp_total, cb.sp_broker,
-								  "spellpower (SPELLPOWER+HIT-N-SP)", take)) {
-					extract_obj(proto_b);
-					return false;
-				}
-			}
-			else if(pick.location == APPLY_HITNDAM) {
-				b_prior_edit_delta = std::max(0, cb.dam_total - cb.dam_broker);
-				int t_hr = take;
-				int t_dam = take;
-				if(!clamp_channel(cb.hr_total, cb.hr_broker,
-								  "hitroll (via HIT-N-DAM)", t_hr) ||
-				   !clamp_channel(cb.dam_total, cb.dam_broker,
-								  "damroll (via HIT-N-DAM)", t_dam)) {
-					extract_obj(proto_b);
-					return false;
-				}
-				take = std::min(t_hr, t_dam);
-			}
-			else if(pick.location == APPLY_HITNSP) {
-				b_prior_edit_delta = std::max(0, cb.sp_total - cb.sp_broker);
-				int t_hr = take;
-				int t_sp = take;
-				if(!clamp_channel(cb.hr_total, cb.hr_broker,
-								  "hitroll (via HIT-N-SP)", t_hr) ||
-				   !clamp_channel(cb.sp_total, cb.sp_broker,
-								  "spellpower (via HIT-N-SP)", t_sp)) {
-					extract_obj(proto_b);
-					return false;
-				}
-				take = std::min(t_hr, t_sp);
-			}
-			else {
+			/* Combat: HITROLL / DAMROLL / SPELLPOWER / HITNDAM / HITNSP.
+			 * I compound devono stare sia nel tetto hitroll sia in quello dam+sp. */
+			const bool touches_hr = pick.location == APPLY_HITROLL ||
+									pick.location == APPLY_HITNDAM ||
+									pick.location == APPLY_HITNSP;
+			const bool touches_dam_sp = pick.location == APPLY_DAMROLL ||
+										pick.location == APPLY_SPELLPOWER ||
+										pick.location == APPLY_HITNDAM ||
+										pick.location == APPLY_HITNSP;
+			if(!touches_hr && !touches_dam_sp) {
 				extract_obj(proto_b);
 				return refuse_cap(
 					"Questa essenza numerica non si lascia spostare dalle mie mani.");
+			}
+			int take = pick.delta > 0 ? pick.delta : 0;
+
+			auto clamp_channel = [&](int cap, long edit_now, long broker_now,
+									 const char* what) -> bool {
+				const int edit_i = static_cast<int>(std::max(0L, edit_now));
+				const int broker_i = static_cast<int>(broker_now);
+				int t = 0;
+				if(!apply_positive_broker_cap(cap, cap, edit_i + broker_i, broker_i, take,
+											 what, t)) {
+					return false;
+				}
+				b_prior_edit_delta = edit_i;
+				take = t;
+				return true;
+			};
+
+			if((touches_hr &&
+				!clamp_channel(limits.piece_hitroll, caps_b.delta.hr, caps_b.transfer.hr,
+							   "hitroll (HITROLL+HIT-N-DAM+HIT-N-SP)")) ||
+			   (touches_dam_sp &&
+				!clamp_channel(limits.piece_dam_sp, caps_b.delta.dam_sp(),
+							   caps_b.transfer.dam_sp(),
+							   "damroll+spellpower (DAMROLL+SPELLPOWER+HIT-N-DAM+HIT-N-SP)"))) {
+				extract_obj(proto_b);
+				return false;
 			}
 			if(take <= 0) {
 				extract_obj(proto_b);
@@ -4735,75 +4814,147 @@ void supersede_edit_broker_pending(char_data* ch, char_data* mob) {
 					"su questo effetto: non c'e' spazio per il trasferimento.");
 			}
 			pick.delta = take;
-			pick.label = apply_display_name(pick.location) + " by " +
-						 std::to_string(pick.delta);
+			pick.label = format_affect_by_label(pick.location, pick.delta, ch);
 		}
 		extract_obj(proto_b);
 	}
 
-	/* Tetto toon-wide DAM+SP <= 30 (net -A +B). Fail-closed se DB non risponde. */
+	/* Tetti toon-wide DAM+SP e hitroll (net -A +B, edit + trasferimento).
+	 * Fail-closed se DB non risponde. */
 	{
 		const int loc = pick.location;
 		const bool touches_dam =
 			loc == APPLY_DAMROLL || loc == APPLY_HITNDAM;
 		const bool touches_sp =
 			loc == APPLY_SPELLPOWER || loc == APPLY_HITNSP;
-		if(touches_dam || touches_sp) {
-			ObjInstDamSpTotals cur {};
+		const bool touches_hr =
+			loc == APPLY_HITROLL || loc == APPLY_HITNDAM || loc == APPLY_HITNSP;
+		if(touches_dam || touches_sp || touches_hr) {
+			ToonCombatTotals cur {};
 			const char* owner = GET_NAME(ch);
-			if(!object_instance_owner_dam_sp_totals(owner, cur)) {
+			if(!edit_cap_owner_combat_totals(owner, cur)) {
 				tell_from_jeweler(ch, mob,
 								  "Le scritture dell'ombra non mi rispondono: non posso "
-								  "pesare il tuo DAM+SP adesso. Riprova tra poco.");
+								  "pesare il tuo DAM+SP e hitroll adesso. Riprova tra poco.");
 				std::ostringstream log;
 				log << "EditAffectBroker transfer denied "
 					<< (GET_NAME(ch) ? GET_NAME(ch) : "?")
-					<< ": DAM+SP totals unavailable";
+					<< ": combat totals unavailable";
 				editor_mudlog(LOG_SYSERR, log.str());
 				return false;
 			}
-			long long add_dam = 0;
-			long long add_sp = 0;
+			const long long moved = pick.delta;
+			/* Quanto togliamo da A: delta effective del canale, non lo slot grezzo. */
+			long long rem_hr = 0;
 			long long rem_dam = 0;
 			long long rem_sp = 0;
-			if(loc == APPLY_DAMROLL || loc == APPLY_HITNDAM) {
-				add_dam = pick.delta;
-			}
-			if(loc == APPLY_SPELLPOWER || loc == APPLY_HITNSP) {
-				add_sp = pick.delta;
-			}
-			/* Quanto togliamo da A: delta effective del canale, non lo slot grezzo. */
 			struct obj_data* proto_a = load_broker_prototype(obj_a);
 			if(proto_a) {
 				const CombatEffective dA = combat_effective_delta(obj_a, proto_a);
-				if(loc == APPLY_DAMROLL || loc == APPLY_HITNDAM) {
-					rem_dam = std::min(static_cast<long long>(pick.delta),
-									   static_cast<long long>(dA.dam));
+				if(touches_hr) {
+					rem_hr = std::min(moved, static_cast<long long>(dA.hr));
 				}
-				if(loc == APPLY_SPELLPOWER || loc == APPLY_HITNSP) {
-					rem_sp = std::min(static_cast<long long>(pick.delta),
-									  static_cast<long long>(dA.sp));
+				if(touches_dam) {
+					rem_dam = std::min(moved, static_cast<long long>(dA.dam));
+				}
+				if(touches_sp) {
+					rem_sp = std::min(moved, static_cast<long long>(dA.sp));
 				}
 				extract_obj(proto_a);
 			}
-			const long long before = cur.dam + cur.sp;
-			const long long projected =
-				before - rem_dam - rem_sp + add_dam + add_sp;
-			/* Gia' oltre 30: ok se non peggiora (redistribuzione / net-zero). */
-			if(projected > kObjInstListinoMaxDamSp && projected > before) {
+			const EditCapLimits limits = edit_cap_limits();
+			/* Gia' oltre il tetto: ok se non peggiora (redistribuzione / net-zero). */
+			auto refuse_toon = [&](const char* what, long long before, long long projected,
+								   int cap, const char* note) {
 				std::ostringstream os;
-				os << "Il tuo spirito non reggerebbe tanta potenza: DAM+SP "
-				   << "passerebbe a $c0011" << static_cast<long>(projected)
-				   << "$c0007 (massimo $c001130$c0007). Hit-n-dam conta come danno, "
-				   << "hit-n-sp come spellpower.";
+				os << "Il tuo spirito non reggerebbe tanta potenza: " << what
+				   << " passerebbe a $c0011" << projected << "$c0007 (massimo $c0011"
+				   << cap << "$c0007). " << note;
 				tell_from_jeweler(ch, mob, os.str());
 				std::ostringstream log;
 				log << "EditAffectBroker transfer denied "
-					<< (GET_NAME(ch) ? GET_NAME(ch) : "?") << ": DAM+SP toon "
-					<< static_cast<long>(before) << "->" << static_cast<long>(projected);
+					<< (GET_NAME(ch) ? GET_NAME(ch) : "?") << ": " << what << " toon "
+					<< before << "->" << projected;
 				editor_mudlog(LOG_PLAYERS, log.str());
 				return false;
+			};
+			if(touches_dam || touches_sp) {
+				const long long before = cur.dam + cur.sp;
+				const long long projected = before - rem_dam - rem_sp +
+											(touches_dam ? moved : 0) +
+											(touches_sp ? moved : 0);
+				if(edit_cap_toon_exceeded(before, projected, limits.pc_dam_sp)) {
+					return refuse_toon("DAM+SP", before, projected, limits.pc_dam_sp,
+									   "Hit-n-dam conta come danno, hit-n-sp come "
+									   "spellpower.");
+				}
 			}
+			if(touches_hr) {
+				const long long before = cur.hr;
+				const long long projected = before - rem_hr + moved;
+				if(edit_cap_toon_exceeded(before, projected, limits.pc_hitroll)) {
+					return refuse_toon("hitroll", before, projected, limits.pc_hitroll,
+									   "Contano anche hit-n-dam e hit-n-sp.");
+				}
+			}
+		}
+	}
+
+	/* Combat su B: compatibilita' canali e slot necessari dopo la riscrittura
+	 * (con pick.delta gia' ridotto dai tetti), prima di chiedere conferma. */
+	if(is_combat_channel_location(pick.location)) {
+		const BrokerCombatPresence pres_b = broker_combat_presence(obj_b);
+		if(const char* why =
+			   broker_combat_incompat_reason(pick.location, pres_b)) {
+			std::ostringstream os;
+			os << "Non posso spostare " << pick.label << " su "
+			   << obj_shortn(obj_b) << ": " << why;
+			tell_from_jeweler(ch, mob, os.str());
+			std::ostringstream log;
+			log << "EditAffectBroker transfer denied " << actor_name
+				<< ": combat channel incompatible on B " << pick.label;
+			editor_mudlog(LOG_PLAYERS, log.str());
+			return false;
+		}
+		const CombatEffective cur_b = combat_effective_sums(obj_b);
+		long hr_after = cur_b.hr;
+		long dam_after = cur_b.dam;
+		long sp_after = cur_b.sp;
+		switch(pick.location) {
+		case APPLY_HITROLL:
+			hr_after += pick.delta;
+			break;
+		case APPLY_DAMROLL:
+			dam_after += pick.delta;
+			break;
+		case APPLY_SPELLPOWER:
+			sp_after += pick.delta;
+			break;
+		case APPLY_HITNDAM:
+			hr_after += pick.delta;
+			dam_after += pick.delta;
+			break;
+		case APPLY_HITNSP:
+			hr_after += pick.delta;
+			sp_after += pick.delta;
+			break;
+		default:
+			break;
+		}
+		const int needed = broker_combat_slots_needed(
+			static_cast<int>(hr_after), static_cast<int>(dam_after),
+			static_cast<int>(sp_after));
+		const int non_combat = broker_non_combat_slot_count(obj_b);
+		if(non_combat + needed > MAX_OBJ_AFFECT) {
+			tell_from_jeweler(ch, mob,
+							  "Il pezzo di destinazione non ha abbastanza slot liberi "
+							  "per ospitare questo effetto combat.");
+			std::ostringstream log;
+			log << "EditAffectBroker transfer denied " << actor_name
+				<< ": combat slots on B non_combat=" << non_combat
+				<< " needed=" << needed << " " << pick.label;
+			editor_mudlog(LOG_PLAYERS, log.str());
+			return false;
 		}
 	}
 
@@ -5158,7 +5309,8 @@ void execute_transfer(struct char_data* ch, struct char_data* mob, const Transfe
 	 * XP + broker_xfer_done solo via reconcile (stesso path di boot/login):
 	 * evita doppi addebiti se mark_done fallisce dopo aver scalato XP.
 	 */
-	schedule_inventory_save(ch);
+	clear_inventory_save_pending(ch);
+	do_save_rent(ch);
 	const unsigned closed = object_instance_broker_reconcile(actor_name, false);
 	broker_ambient_done(ch, mob);
 	if(closed == 0) {
@@ -5232,7 +5384,8 @@ void execute_destroy(struct char_data* ch, struct char_data* mob, const DestroyP
 		GET_EXP(ch) = static_cast<int>(next);
 	}
 
-	schedule_inventory_save(ch);
+	clear_inventory_save_pending(ch);
+	do_save_rent(ch);
 	save_char(ch, AUTO_RENT, 0);
 
 	broker_ambient_done(ch, mob);
@@ -6027,7 +6180,7 @@ void list_transferable_affects(struct char_data* ch, struct char_data* mob,
 						  "Per trasferire serve un pezzo EDIT, PERSONAL e di tua proprieta'.");
 		return;
 	}
-	const auto labels = collect_transferable_delta_labels(obj_a);
+	const auto labels = collect_transferable_delta_labels(obj_a, ch);
 	const char* shortn = obj_a->short_description ? obj_a->short_description : "oggetto";
 	if(labels.empty()) {
 		std::ostringstream os;
@@ -6237,7 +6390,8 @@ void execute_rename(char_data* ch, char_data* mob, EditBrokerPending& pending) {
 	if(coins > 0) {
 		GET_GOLD(ch) -= static_cast<int>(coins);
 	}
-	schedule_inventory_save(ch);
+	clear_inventory_save_pending(ch);
+	do_save_rent(ch);
 	save_char(ch, AUTO_RENT, 0);
 	broker_ambient_done(ch, mob);
 	{
@@ -6484,7 +6638,7 @@ bool handle_edit_broker_give(char_data* ch, char_data* mob, const char* arg) {
 			tell_from_jeweler(ch, mob, "Contatta lo staff.");
 			return true;
 		}
-		const auto picks = collect_transferable_delta_picks(obj);
+		const auto picks = collect_transferable_delta_picks(obj, ch);
 		if(picks.empty()) {
 			tell_from_jeweler(ch, mob,
 							  "Su questo pezzo non ci sono effetti trasferibili.");
@@ -6649,16 +6803,21 @@ void sweep_edit_broker_pending() {
 
 /* =========================================================================
  * AffectSlotRemover - cancella uno slot affect da oggetto "pulito"
- * (no EDIT / HAS-GEMS / PERSONAL). Costo da configure disincanta (rune/exp/coins).
+ * (no EDIT / HAS-GEMS / PERSONAL / simboli di clan / istanze DB).
+ * Costo da configure disincanta (rune/exp/coins).
  * ========================================================================= */
 namespace {
 
 constexpr time_t kAffectSlotPendingTimeoutSec = kEditBrokerPendingTimeoutSec;
 
+[[nodiscard]] const char* disincanta_rune_word(unsigned long long n) noexcept {
+	return (n == 1) ? "runa" : "rune";
+}
+
 [[nodiscard]] std::string disincanta_fee_cost_text(const DisincantaBalanceConfig& fee) {
 	std::ostringstream os;
-	os << "Costo: $c0011" << fee.rune << "$c0007 runa degli Dei e $c0011"
-	   << format_thousands(fee.coins) << "$c0007 coins";
+	os << "Costo: $c0011" << fee.rune << "$c0007 " << disincanta_rune_word(fee.rune)
+	   << " degli Dei e $c0011" << format_thousands(fee.coins) << "$c0007 coins";
 	if(fee.exp > 0) {
 		os << " e $c0011" << format_thousands(fee.exp)
 		   << "$c0007 punti esperienza";
@@ -6680,8 +6839,8 @@ struct AffectSlotPending {
 	char_data* jeweler{};
 	AffectSlotStep step{AffectSlotStep::WaitGive};
 	time_t expires_at{};
-	std::string obj_name;
-	unsigned long long obj_id{};
+	const obj_data* obj_ptr{};
+	int obj_vnum{-1};
 	std::vector<AffectSlotPick> picks;
 	int chosen_slot{-1};
 	std::string chosen_label;
@@ -6699,8 +6858,28 @@ void touch_affect_slot_pending(AffectSlotPending& p) {
 	return ch && p.jeweler && ch->in_room == p.jeweler->in_room;
 }
 
+[[nodiscard]] obj_data* find_affect_slot_obj(char_data* ch, const AffectSlotPending& pending) {
+	if(!ch || !pending.obj_ptr) {
+		return nullptr;
+	}
+	for(obj_data* o = ch->carrying; o; o = o->next_content) {
+		if(o != pending.obj_ptr) {
+			continue;
+		}
+		if(!CAN_SEE_OBJ(ch, o)) {
+			return nullptr;
+		}
+		const int vnum = (o->item_number >= 0) ? obj_index[o->item_number].iVNum : -1;
+		if(vnum != pending.obj_vnum) {
+			return nullptr;
+		}
+		return o;
+	}
+	return nullptr;
+}
+
 [[nodiscard]] bool obj_slot_empty(const obj_affected_type& af) noexcept {
-	return af.location == APPLY_NONE && af.modifier == 0;
+	return af.location == APPLY_NONE || af.location == APPLY_SKIP || af.modifier == 0;
 }
 
 /** Messaggio specifico per flag vietati. true = rifiutato (tell gia' inviato). */
@@ -6714,7 +6893,13 @@ void touch_affect_slot_pending(AffectSlotPending& p) {
 						  "Non posso lavorare su oggetti con delle gemme incastonate.");
 		return true;
 	}
-	if(IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL)) {
+	if(clan_symbol_is_obj(obj)) {
+		tell_from_jeweler(ch, mob,
+						  "Non posso lavorare sui simboli di clan.");
+		return true;
+	}
+	if(IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL) ||
+	   obj->db_instance_id != 0) {
 		tell_from_jeweler(ch, mob,
 						  "Non posso lavorare su questo oggetto, ha un'aura di potere "
 						  "troppo intensa per me.");
@@ -6723,19 +6908,20 @@ void touch_affect_slot_pending(AffectSlotPending& p) {
 	return false;
 }
 
-[[nodiscard]] std::string format_affect_slot_label(int loc, int mod) {
+[[nodiscard]] std::string format_affect_slot_label(int loc, int mod, const char_data* ch) {
 	if(is_bitfield_location(loc)) {
-		std::string names = bit_display_name(loc, static_cast<unsigned>(mod));
+		std::string names = bit_display_name(loc, static_cast<unsigned>(mod), ch);
 		while(!names.empty() && (names.back() == ' ' || names.back() == '\r' ||
 								 names.back() == '\n')) {
 			names.pop_back();
 		}
-		return apply_display_name(loc) + " " + names;
+		return apply_display_name(loc, ch) + " " + names;
 	}
-	return apply_display_name(loc) + " by " + std::to_string(mod);
+	return format_affect_by_label(loc, mod, ch);
 }
 
-[[nodiscard]] std::vector<AffectSlotPick> collect_removable_slot_picks(const obj_data* obj) {
+[[nodiscard]] std::vector<AffectSlotPick> collect_removable_slot_picks(
+	const obj_data* obj, const char_data* ch) {
 	std::vector<AffectSlotPick> out;
 	if(!obj) {
 		return out;
@@ -6749,7 +6935,7 @@ void touch_affect_slot_pending(AffectSlotPending& p) {
 		p.slot = i;
 		p.location = af.location;
 		p.modifier = af.modifier;
-		p.label = format_affect_slot_label(af.location, af.modifier);
+		p.label = format_affect_slot_label(af.location, af.modifier, ch);
 		out.push_back(std::move(p));
 	}
 	return out;
@@ -6803,7 +6989,7 @@ void show_affect_slot_help(char_data* ch, char_data* mob) {
 	tell_from_jeweler(ch, mob,
 					  "Posso disincantare un oggetto per rimuovere delle caratteristiche "
 					  "che non desideri piu'. Ma tutto ha un costo...");
-	send_to_char(
+	std::string msg =
 		"$c0015Comandi:\n\r"
 		"\n\r"
 		"  Chiedimi $c0011cancella$c0007\n\r"
@@ -6815,17 +7001,17 @@ void show_affect_slot_help(char_data* ch, char_data* mob) {
 		"  Chiedimi $c0011aiuto$c0007            - questo elenco\n\r"
 		"\n\r"
 		"Durante cancella: $c0011shake$c0007 annulla in qualsiasi momento; "
-		"$c0011no$c0007 annulla.\n\r"
-		"Costo: $c00111 runa$c0007 degli Dei e $c0011"
-		"300000$c0007 coins.\n\r",
-		ch);
+		"$c0011no$c0007 annulla.\n\r";
+	msg += disincanta_fee_cost_text(disincanta_balance_config());
+	msg += "\n\r";
+	send_to_char(msg.c_str(), ch);
 }
 
 void list_removable_affects(char_data* ch, char_data* mob, obj_data* obj) {
 	if(!ch || !mob || !obj) {
 		return;
 	}
-	const auto picks = collect_removable_slot_picks(obj);
+	const auto picks = collect_removable_slot_picks(obj, ch);
 	if(picks.empty()) {
 		std::ostringstream os;
 		os << "Su " << obj_shortn(obj) << " non ci sono effetti da cancellare.";
@@ -7060,7 +7246,7 @@ bool handle_affect_slot_give(char_data* ch, char_data* mob, const char* arg) {
 		return true;
 	}
 
-	const auto picks = collect_removable_slot_picks(obj);
+	const auto picks = collect_removable_slot_picks(obj, ch);
 	if(picks.empty()) {
 		tell_from_jeweler(ch, mob, "Su questo pezzo non ci sono effetti da cancellare.");
 		cancel_affect_slot_pending(ch, mob, false);
@@ -7068,8 +7254,8 @@ bool handle_affect_slot_give(char_data* ch, char_data* mob, const char* arg) {
 		return true;
 	}
 
-	pending.obj_name = obj_vis_key(ch, obj);
-	pending.obj_id = obj->db_instance_id;
+	pending.obj_ptr = obj;
+	pending.obj_vnum = (obj->item_number >= 0) ? obj_index[obj->item_number].iVNum : -1;
 	pending.picks = picks;
 	pending.step = AffectSlotStep::WaitAffectPick;
 	touch_affect_slot_pending(pending);
@@ -7088,7 +7274,7 @@ void execute_affect_slot_remove(char_data* ch, char_data* mob, AffectSlotPending
 	if(!ch || !mob) {
 		return;
 	}
-	obj_data* obj = find_broker_obj(ch, pending.obj_name, pending.obj_id);
+	obj_data* obj = find_affect_slot_obj(ch, pending);
 	if(!obj) {
 		broker_ambient_stop(ch, mob);
 		tell_from_jeweler(ch, mob, "Non trovo piu' l'oggetto nel tuo inventario.");
@@ -7117,7 +7303,7 @@ void execute_affect_slot_remove(char_data* ch, char_data* mob, AffectSlotPending
 		{
 			std::ostringstream os;
 			os << "Ti servono almeno $c0011" << fee.rune
-			   << "$c0007 rune degli Dei.";
+			   << "$c0007 " << disincanta_rune_word(fee.rune) << " degli Dei.";
 			tell_from_jeweler(ch, mob, os.str());
 		}
 		return;
@@ -7158,7 +7344,8 @@ void execute_affect_slot_remove(char_data* ch, char_data* mob, AffectSlotPending
 			static_cast<long long>(GET_EXP(ch)) - static_cast<long long>(fee.exp);
 		GET_EXP(ch) = static_cast<int>(std::max(0LL, next));
 	}
-	schedule_inventory_save(ch);
+	clear_inventory_save_pending(ch);
+	do_save_rent(ch);
 	save_char(ch, AUTO_RENT, 0);
 	broker_ambient_done(ch, mob);
 	{
@@ -7170,7 +7357,8 @@ void execute_affect_slot_remove(char_data* ch, char_data* mob, AffectSlotPending
 	{
 		std::ostringstream bill;
 		bill << "Ti ho addebitato $c0011" << fee.rune
-			 << "$c0007 runa degli Dei e $c0011" << format_thousands(fee.coins)
+			 << "$c0007 " << disincanta_rune_word(fee.rune)
+			 << " degli Dei e $c0011" << format_thousands(fee.coins)
 			 << "$c0007 coins";
 		if(fee.exp > 0) {
 			bill << " e $c0011" << format_thousands(fee.exp)
@@ -7238,7 +7426,7 @@ void execute_affect_slot_remove(char_data* ch, char_data* mob, AffectSlotPending
 		}
 	}
 
-	obj_data* obj = find_broker_obj(ch, pending.obj_name, pending.obj_id);
+	obj_data* obj = find_affect_slot_obj(ch, pending);
 	if(!obj) {
 		cancel_affect_slot_pending(ch, mob, false);
 		broker_ambient_stop(ch, mob);

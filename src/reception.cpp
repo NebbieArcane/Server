@@ -44,6 +44,7 @@
 #include "db.hpp"
 #include "handler.hpp"
 #include "character_item_loss.hpp"
+#include "inventory_overflow.hpp"
 #include "spec_procs.hpp"
 #include "version.hpp"
 #include "vt_screen.hpp" /* vt_statusbar_set */
@@ -232,18 +233,27 @@ bool recep_offer(struct char_data* ch,  struct char_data* receptionist,
 			if(CountLims(ch->carrying)) {
 				mudlog(LOG_PLAYERS,"Removing carryed items from %s in force rent.",
 					   GET_NAME(ch));
+				std::vector<struct obj_data*> carry_removed;
 				for(tmp = ch->carrying; tmp; tmp = tmp_next_obj) {
 					tmp_next_obj = tmp->next_content;
 					if(CountLims(tmp) && (i>0)) {
-						std::vector<struct obj_data*> audited;
-						forcerent_limited_audit_tree(tmp, audited);
-						character_item_loss_log_list(ch, audited, kItemLossForcerentLimited,
-													 "carry extract");
 						obj_from_char(tmp);
-						extract_obj(tmp); /* could just drop it in that room... */
+						carry_removed.push_back(tmp);
 						i--;
 					}
 				} /* end for */
+				if(!carry_removed.empty()) {
+					const bool deposited = inventory_overflow_append(ch, carry_removed);
+					std::vector<struct obj_data*> audited;
+					for(struct obj_data* obj : carry_removed) {
+						forcerent_limited_audit_tree(obj, audited);
+					}
+					character_item_loss_log_list(ch, audited, kItemLossForcerentLimited,
+												 deposited ? "carry -> Efesto" : "carry extract");
+					for(struct obj_data* obj : carry_removed) {
+						extract_obj(obj);
+					}
+				}
 			}
 
 			/* check equiped items next if still over max limited */
@@ -251,17 +261,26 @@ bool recep_offer(struct char_data* ch,  struct char_data* receptionist,
 			if(i >MaxLimited(GetMaxLevel(ch))) {
 				mudlog(LOG_PLAYERS,"Removing equiped items from %s in force rent.",
 					   GET_NAME(ch));
+				std::vector<struct obj_data*> equip_removed;
 				for(ii = 0; ii < MAX_WEAR && i > 0; ii++) {
 					if(ch->equipment[ii] && CountLims(ch->equipment[ii])) {
 						struct obj_data* doomed = unequip_char(ch, ii);
-						std::vector<struct obj_data*> audited;
-						forcerent_limited_audit_tree(doomed, audited);
-						character_item_loss_log_list(ch, audited, kItemLossForcerentLimited,
-													 "equip extract");
-						extract_obj(doomed);
+						equip_removed.push_back(doomed);
 						i--;
 					}
 				} /* end EQ for */
+				if(!equip_removed.empty()) {
+					const bool deposited = inventory_overflow_append(ch, equip_removed);
+					std::vector<struct obj_data*> audited;
+					for(struct obj_data* obj : equip_removed) {
+						forcerent_limited_audit_tree(obj, audited);
+					}
+					character_item_loss_log_list(ch, audited, kItemLossForcerentLimited,
+												 deposited ? "equip -> Efesto" : "equip extract");
+					for(struct obj_data* obj : equip_removed) {
+						extract_obj(obj);
+					}
+				}
 			}
 
 			if(i >MaxLimited(GetMaxLevel(ch))) {

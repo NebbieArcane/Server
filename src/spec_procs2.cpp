@@ -819,7 +819,7 @@ MOBSPECIAL_FUNC(magic_user) {
 
 	if(!IS_PC(ch)) {
 		if((GET_HIT(ch) < (GET_MAX_HIT(ch) / 4)) && (lspell > 28) &&
-				!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
+				!IS_SET(ch->specials.act, ACT_AGGRESSIVE) && ch->specials.quest_ref == nullptr) {
 			act("$n checks $s watch.", TRUE, ch, 0, 0, TO_ROOM);
 			act("$n pronuncia le parole, '$c0015Oh my, would you just LOOK at the time!$c0007'.",
 				1, ch, 0, 0, TO_ROOM);
@@ -844,7 +844,7 @@ MOBSPECIAL_FUNC(magic_user) {
 
 	if(!IS_PC(ch)) {
 		if((GET_HIT(ch) < (GET_MAX_HIT(ch) / 4)) && (lspell > 15) &&
-				(!IS_SET(ch->specials.act, ACT_AGGRESSIVE))) {
+				(!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) && ch->specials.quest_ref == nullptr) {
 			act("$n pronuncia le parole, '$c0015Woah! I'm outta here!$c0007'.",
 				1, ch, 0, 0, TO_ROOM);
 			cast_teleport(GetMaxLevel(ch), ch, "", SPELL_TYPE_SPELL, ch, 0);
@@ -1472,7 +1472,7 @@ MOBSPECIAL_FUNC(cleric) {
 
 
 	if(GET_HIT(ch) < GET_MAX_HIT(ch) / 4 && lspell > 31 &&
-			!IS_SET(ch->specials.act, ACT_AGGRESSIVE)) {
+			!IS_SET(ch->specials.act, ACT_AGGRESSIVE) && ch->specials.quest_ref == nullptr) {
 		act("$n pronuncia le parole, '$c0015Woah! Via di qui!$c0007'.",
 			1, ch, 0, 0, TO_ROOM);
 		stop_fighting(ch);

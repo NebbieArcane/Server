@@ -99,7 +99,7 @@ int split_string(char* str, const char* sep, char** argv)
 	}
 	SetLine(__FILE__,__LINE__);
 
-	while((s = strtok(NULL, sep))) {
+	while((s = strtok(nullptr, sep))) {
 		SetLine(__FILE__,__LINE__);
 		argv[argc++] = s;
 	}
@@ -325,7 +325,7 @@ int isname(const char* str, const char* namelist) {
 				SetLine(__FILE__,__LINE__);
 				SetStatus(logbuf,"In");
 
-				/*	    xargv[j] = NULL; Fusse questo? */
+				/*	    xargv[j] = nullptr; Fusse questo? */
 				break;
 			}
 			SetLine(__FILE__,__LINE__);
@@ -353,12 +353,12 @@ int isname2(const char* str, const char* namelist) {
 		return(0);    /* Parm nulli. Torna falso*/
 	}
 	SetLine(__FILE__,__LINE__);
-	strcpy(buf, str);
+	snprintf(buf, sizeof(buf), "%s", str);
 	SetLine(__FILE__,__LINE__);
 	argc = split_string(buf, "- \t\n\r,", argv);
 	SetLine(__FILE__,__LINE__);
 
-	strcpy(names, namelist);
+	snprintf(names, sizeof(names), "%s", namelist);
 	SetLine(__FILE__,__LINE__);
 	xargc = split_string(names, "- \t\n\r,", xargv);
 	SetLine(__FILE__,__LINE__);
@@ -396,7 +396,7 @@ int isname2(const char* str, const char* namelist) {
 			SetLine(__FILE__,__LINE__);
 			if(str_cmp2(argv[i], xargv[j]) == 0) {
 				SetLine(__FILE__,__LINE__);
-				xargv[j] = NULL;
+				xargv[j] = nullptr;
 				SetLine(__FILE__,__LINE__);
 				break;
 			}
@@ -414,7 +414,7 @@ int isname2(const char* str, const char* namelist) {
 }
 
 void init_string_block(struct string_block* sb) {
-	sb->data = (char*)malloc(sb->size=128);
+	sb->data = static_cast<char*>(malloc(sb->size=128));
 	*sb->data = '\0';
 }
 
@@ -425,7 +425,7 @@ void append_to_string_block(struct string_block* sb, const char* str) {
 		if(len > (sb->size*=2)) {
 			sb->size = len;
 		}
-		sb->data = (char*)realloc(sb->data, sb->size);
+		sb->data = static_cast<char*>(realloc(sb->data, sb->size));
 	}
 	strcat(sb->data, str);
 }
@@ -436,7 +436,7 @@ void page_string_block(struct string_block* sb, struct char_data* ch) {
 
 void destroy_string_block(struct string_block* sb) {
 	free(sb->data);
-	sb->data = NULL;
+	sb->data = nullptr;
 }
 
 /* Legacy ubyte points.*_gain (@ ghit e simili): resta 0..255. */
@@ -507,6 +507,13 @@ void affect_modify(struct char_data* ch,byte loc, long mod, long bitv,bool add) 
 		}
 	}
 
+
+	/* APPLY_RES_<TIPO> sugli oggetti: il modifier sono punti di resistenza,
+	 * sommati solo da SyncImmunities (affect_total). Il bitvector dell'oggetto
+	 * e' gia' stato applicato sopra come per gli altri apply numerici. */
+	if(IsApplyResLocation(loc)) {
+		return;
+	}
 
 	switch(loc) {
 	case APPLY_NONE:
@@ -1099,7 +1106,7 @@ void affect_remove(struct char_data* ch, struct affected_type* af) {
 		return;
 	}
 
-	/* Curious to see if af is really non NULL */
+	/* Curious to see if af is really non nullptr */
 	if(!af) {
 		mudlog(LOG_SYSERR, "af is NULL! in affect_remove()");
 		return;
@@ -1163,7 +1170,7 @@ void one_affect_from_char(struct char_data* ch, short skill) {
 
 
 
-/* Return if a char is affected by a spell (SPELL_XXX), NULL indicates
+/* Return if a char is affected by a spell (SPELL_XXX), nullptr indicates
  *  not affected
  * */
 int how_many_spell(struct char_data* ch, short skill) {
@@ -1197,7 +1204,7 @@ bool affected_by_spell(struct char_data* ch, short skill) {
 
 void affect_join(struct char_data* ch, struct affected_type* af,
 				 bool avg_dur, bool avg_mod) {
-	struct affected_type* hjp, *pNext = NULL;
+	struct affected_type* hjp, *pNext = nullptr;
 	bool found = FALSE;
 
 	for(hjp = ch->affected; !found && hjp; hjp = pNext) {
@@ -1240,7 +1247,7 @@ void char_from_room(struct char_data* ch) {
 	}
 	/* Alar: anticipato il check sulla validit� della stanza */
 	rp = real_roomp(ch->in_room);
-	if(rp == NULL) {
+	if(rp == nullptr) {
 		mudlog(LOG_SYSERR, "%s is not in a valid room %ld (char_from_room)",
 			   GET_NAME_DESC(ch), ch->in_room);
 		return;
@@ -1325,6 +1332,10 @@ void char_to_room(struct char_data* ch, long room) {
 			/* start up the zone.  */
 			reset_zone(rp->zone);
 		}
+		/* REQUIEM 2026: caccia fissa — unico collo di bottiglia per ogni
+		 * ingresso stanza (camminata, portal, astral, tree, doorway, skill
+		 * psioniche, goto): spawn preda all'ingresso zona o fail all'uscita. */
+		QuestHuntOnEnterRoom(ch);
 	}
 }
 
@@ -1536,7 +1547,7 @@ void equip_char(struct char_data* ch, struct obj_data* obj, int pos) {
 			   GET_NAME(ch));
 		return;
 	}
-	if(obj == NULL) {
+	if(obj == nullptr) {
 		mudlog(LOG_SYSERR, "obj == NULL in (equip_char)");
 		return;
 	}
@@ -1649,7 +1660,7 @@ struct obj_data* unequip_char(struct char_data* ch, int pos) {
 
 	if(pos > MAX_WEAR || pos < 0) {
 		mudlog(LOG_SYSERR, "pos > MAX_WEAR || pos < 0 in handler.c unequip");
-		return NULL;
+		return nullptr;
 	}
 
 	assert(ch->equipment[pos]);
@@ -1763,7 +1774,7 @@ struct obj_data* get_obj_in_list(const char* name, struct obj_data* list) {
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 
 
@@ -1813,7 +1824,7 @@ struct obj_data* get_obj(const char* name) {
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -1860,7 +1871,7 @@ struct char_data* get_char_room(const char* name, int room) {
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -1892,7 +1903,7 @@ struct char_data* get_char_room(const char* name, int room) {
 			j++;
 		}
 	}
-	return NULL;
+	return nullptr;
 }
 
 
@@ -1905,7 +1916,7 @@ struct char_data* get_char(const char* name) {
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -1941,7 +1952,7 @@ struct char_data* get_char(const char* name) {
 			j++;
 		}
 	}
-	return NULL;
+	return nullptr;
 }
 
 
@@ -1987,7 +1998,7 @@ namespace {
 	return obj_index[object->item_number].iVNum;
 }
 
-/* name NULL o rnum oltre top: sospetto UAF / oggetto gia' freeato.
+/* name nullptr o rnum oltre top: sospetto UAF / oggetto gia' freeato.
  * item_number < 0 resta valido (obj unici / non in index). */
 [[nodiscard]] bool obj_looks_alive(const struct obj_data* object) {
 	if(object == nullptr) {
@@ -2025,7 +2036,7 @@ void obj_to_room(struct obj_data* object, long room) {
 		room = 4;
 	}
 
-	if(object == NULL) {
+	if(object == nullptr) {
 		mudlog(LOG_SYSERR, "object == NULL in obj_to_room (handler.c).");
 		return;
 	}
@@ -2068,7 +2079,7 @@ void obj_to_room2(struct obj_data* object, long room) {
 		room = 4;
 	}
 
-	if(object == NULL) {
+	if(object == nullptr) {
 		mudlog(LOG_SYSERR, "object == NULL in obj_to_room2 (handler.c).");
 		return;
 	}
@@ -2167,7 +2178,7 @@ void obj_from_room(struct obj_data* object) {
 void obj_to_obj(struct obj_data* obj, struct obj_data* obj_to) {
 	struct obj_data* tmp_obj;
 
-	if(obj == NULL || obj_to == NULL) {
+	if(obj == nullptr || obj_to == nullptr) {
 		mudlog(LOG_SYSERR,
 			   "obj == NULL || obj_to == NULL in obj_to_obj (handler.c).");
 		return;
@@ -2176,7 +2187,7 @@ void obj_to_obj(struct obj_data* obj, struct obj_data* obj_to) {
 	obj->next_content = obj_to->contains;
 	obj_to->contains = obj;
 	obj->in_obj = obj_to;
-	if(obj->carried_by != NULL || obj->equipped_by != NULL)
+	if(obj->carried_by != nullptr || obj->equipped_by != nullptr)
 		mudlog(LOG_SYSERR,
 			   "obj->carried_by != NULL || obj->equipped_by != NULL in "
 			   "obj_to_obj");
@@ -2371,7 +2382,7 @@ void extract_obj(struct obj_data* obj) {
 	struct obj_data* temp1, *temp2;
 	int i;
 
-	if(obj == NULL) {
+	if(obj == nullptr) {
 		mudlog(LOG_SYSERR, "obj == NULL in extract_obj (handler.c)");
 		return;
 	}
@@ -2552,10 +2563,10 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 	for(int w = 0; w < 3; w++)
 		if(GET_POINTS_EVENT(ch, w)) {
 			event_cancel(GET_POINTS_EVENT(ch, w));
-			GET_POINTS_EVENT(ch, w) = NULL;
+			GET_POINTS_EVENT(ch, w) = nullptr;
 		}
 #endif
-	if(ch == NULL) {
+	if(ch == nullptr) {
 		mudlog(LOG_SYSERR, "ch == NULL in extract_char_smarter (handler.c)");
 		return;
 	}
@@ -2691,28 +2702,17 @@ void extract_char_smarter(struct char_data* ch, long save_room,
         ch->specials.eq_val_idx = 0;
     }
 
-    if(ch->specials.quest_ref != nullptr)
+    /* REQUIEM 2026: estrazione del PC (rent/quit/linkdeath/idle/cleanup) NON e'
+     * un fallimento: estraggo solo l'eventuale preda orfana e slaccio i ref.
+     * STATUS_QUEST resta (la quest riprende al rientro) o e' il cooldown di una
+     * quest gia' completata. La MORTE fa fallire a parte, in raw_kill. */
+    if(IS_PC(ch) && ch->specials.quest_ref != nullptr)
     {
-        char_data* other = ch->specials.quest_ref;
-        if(IS_PC(ch))
+        struct char_data* preda = ch->specials.quest_ref;
+        unlink_quest_refs(ch);
+        if(char_is_live(preda) && !IS_PC(preda))
         {
-            send_to_char("$c0011Mi dispiace, hai fallito la tua quest!\n\r", ch);
-            mudlog(LOG_PLAYERS, "%s has failed the quest!", GET_NAME(ch));
-            CheckQuestFail(ch);
-            unlink_quest_refs(ch);
-            if(char_is_live(other) && !IS_PC(other))
-            {
-                room_data* rp = real_roomp(other->in_room);
-                if(rp && rp->people)
-                {
-                    act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, other, 0, 0, TO_ROOM);
-                }
-                extract_char(other);
-            }
-        }
-        else
-        {
-            unlink_quest_refs(ch);
+            extract_char(preda);
         }
     }
 
@@ -2798,7 +2798,7 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 	if(ch->specials.group_name) {
 		free(ch->specials.group_name);
 	}
-	ch->specials.group_name = NULL;
+	ch->specials.group_name = nullptr;
 
 	GET_AC(ch) = 100;
 
@@ -2857,7 +2857,7 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 	if(t_desc) {
 		/* PG al menu: non e' in gioco; evita incantesimi/effetti su desc attivo */
 		if(was_pc && !ch_freed) {
-			ch->desc = NULL;
+			ch->desc = nullptr;
 		}
 		/* Mob/poly gia' liberato: d->character / d->original non devono restare pendenti. */
 		if(ch_freed) {
@@ -2904,7 +2904,7 @@ struct char_data* get_char_room_vis(struct char_data* ch, const char* name) {
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -2953,10 +2953,10 @@ struct char_data* get_char_vis_world(struct char_data* ch, const char* name,int*
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
-		return NULL;
+		return nullptr;
 	}
 
 	j = count ? *count : 1;
@@ -2998,7 +2998,7 @@ struct char_data* get_char_vis_world(struct char_data* ch, const char* name,int*
 	if(count) {
 		*count = j;
 	}
-	return NULL;
+	return nullptr;
 }
 
 
@@ -3010,7 +3010,7 @@ struct char_data* get_char_vis(struct char_data* ch, const char* name) {
 		return(i);
 	}
 
-	return get_char_vis_world(ch,name, NULL);
+	return get_char_vis_world(ch,name, nullptr);
 }
 
 
@@ -3021,7 +3021,7 @@ struct obj_data* get_obj_in_list_vis(struct char_data* ch, const char* name,stru
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -3055,7 +3055,7 @@ struct obj_data* get_obj_vis_world(struct char_data* ch, const char* name,
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -3107,7 +3107,7 @@ struct obj_data* get_obj_vis(struct char_data* ch, const char* name) {
 		return(i);
 	}
 
-	return get_obj_vis_world(ch, name, NULL);
+	return get_obj_vis_world(ch, name, nullptr);
 }
 
 struct obj_data* get_obj_vis_accessible(struct char_data* ch, const char* name) {
@@ -3116,7 +3116,7 @@ struct obj_data* get_obj_vis_accessible(struct char_data* ch, const char* name) 
 	char tmpname[MAX_INPUT_LENGTH];
 	char* tmp;
 
-	strcpy(tmpname,name);
+	snprintf(tmpname, sizeof(tmpname), "%s", name);
 	tmp = tmpname;
 	if(!(number = get_number(&tmp))) {
 		return(0);
@@ -3204,15 +3204,15 @@ struct obj_data* create_money(int amount) {
 
 		new_descr->keyword = strdup("coins gold");
 		if(amount < 10) {
-			sprintf(buf, "There is %d coins.", amount);
+			snprintf(buf, sizeof(buf), "There is %d coins.", amount);
 			new_descr->description = strdup(buf);
 		}
 		else if(amount < 100) {
-			sprintf(buf,"There is about %d coins", 10 * (amount / 10));
+			snprintf(buf, sizeof(buf),"There is about %d coins", 10 * (amount / 10));
 			new_descr->description = strdup(buf);
 		}
 		else if(amount < 1000) {
-			sprintf(buf,"It looks like something round %d coins",100*(amount/100));
+			snprintf(buf, sizeof(buf),"It looks like something round %d coins",100*(amount/100));
 			new_descr->description = strdup(buf);
 		}
 		else if(amount < 100000) {
@@ -3356,8 +3356,8 @@ void hydrate_personal_owner_from_ed(struct obj_data* obj, bool strip_ed) {
 /*  bitv..   All those bits that you want to "search through".            */
 /*           Bit found will be result of the function                     */
 /*  *ch      This is the person that is trying to "find"                  */
-/*  **tar_ch Will be NULL if no character was found, otherwise points     */
-/* **tar_obj Will be NULL if no object was found, otherwise points        */
+/*  **tar_ch Will be nullptr if no character was found, otherwise points     */
+/* **tar_obj Will be nullptr if no object was found, otherwise points        */
 /*                                                                        */
 /* The routine returns a pointer to the next word in *arg (just like the  */
 /* one_argument routine).                                                 */
