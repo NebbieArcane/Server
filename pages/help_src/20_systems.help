@@ -2359,27 +2359,15 @@ $c0013Vedi anche$c0007: POUR, DRINK
 #
 "JUNK"
 
-| $c0011Sintassi         $c0007: junk <oggetto>
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: -
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: Istantanea (irreversibile)
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: 1 oggetto
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Scarta un oggetto dall'inventario. Irreversibile. Diverso da destroy
-|  e dal servizio DISTRUGGI di Soraya (rimborso edit).
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: junk <oggetto>
 
-$c0013Vedi anche:$c0007 DESTROY, DISTRUGGI
+Scarta un oggetto dall'inventario. L'effetto e' istantaneo e
+irreversibile. E' diverso da destroy e dal servizio DISTRUGGI di
+Soraya (rimborso edit).
+
+Utilizzabile da tutti, senza costo. Agisce su 1 oggetto.
+
+$c0013Vedi anche$c0007: DESTROY, DISTRUGGI
 
 #
 "SPLIT"
@@ -2438,30 +2426,17 @@ Ricava parti / materiali da un corpo (se previsto).
 #
 "DESTROY"
 
-| $c0011Sintassi         $c0007: destroy <oggetto>
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: Eventuali vincoli del pezzo
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: Istantanea (irreversibile)
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: 1 oggetto
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Comando che distrugge un oggetto (con eventuali vincoli / costi).
-|  Diverso da junk.
-|
-|  Per $c0011eliminare un edit$c0007 e recuperare esperienza, vedi invece
-|  DISTRUGGI (servizio di Soraya).
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: destroy <oggetto>
 
-$c0013Vedi anche:$c0007 JUNK, DISTRUGGI, SORAYA
+Comando che distrugge un oggetto, con eventuali vincoli / costi del
+pezzo. L'effetto e' istantaneo e irreversibile. E' diverso da junk.
+
+Per $c0011eliminare un edit$c0007 e recuperare esperienza, vedi invece
+DISTRUGGI (servizio di Soraya).
+
+Utilizzabile da tutti. Agisce su 1 oggetto.
+
+$c0013Vedi anche$c0007: JUNK, DISTRUGGI, SORAYA
 
 #
 "SACRIFICE"
@@ -2554,268 +2529,306 @@ Abilita / skill di immolazione (vedi anche help sulle skill collegate).
 #
 "SORAYA"
 
-| $c0011Sintassi         $c0007: ask soraya <servizio>
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: Dipende dal servizio (vedi sotto)
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: -
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: Oggetti EDIT / PERSONAL
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Soraya gestisce gli edit: puo' $c0011trasferire$c0007 un effetto da un
-|  pezzo EDIT a un altro, $c0011distruggere$c0007 un edit (con rimborso XP)
-|  oppure $c0011rinominare$c0007 un pezzo nel database.
-|
-|  Comandi da chiederle:
-|    ask soraya trasferisci   (poi give / give / numero / si)
-|    ask soraya distruggi     (poi give / conferma)
-|    ask soraya rinomina      (poi give / testi / conferma)
-|    ask soraya info <oggetto>
-|    ask soraya aiuto
-|    ask soraya dettagli [trasferisci|distruggi|rinomina]
-|
-|  Non confonderla con Vespera (gioielliere: solo incastona pietre).
-|
-|  Per vedere il tuo listino edit (pool PG e tetti eq): $c0015edits$c0007.
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: ask soraya <servizio>
 
-$c0013Vedi anche:$c0007 EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA
+Soraya gestisce gli edit sugli oggetti EDIT / PERSONAL: puo'
+$c0011trasferire$c0007 un effetto da un pezzo EDIT a un altro,
+$c0011distruggere$c0007 un edit (con rimborso XP) oppure $c0011rinominare$c0007 un
+pezzo nel database. Utilizzabile da tutti; il costo dipende dal
+servizio (vedi sotto).
+
+$c0015Comandi da chiederle$c0007:
+  ask soraya trasferisci   (poi give / give / numero / si)
+  ask soraya distruggi     (poi give / conferma)
+  ask soraya rinomina      (poi give / testi / conferma)
+  ask soraya info <oggetto>
+  ask soraya aiuto
+  ask soraya dettagli [trasferisci|distruggi|rinomina]
+
+Non confonderla con Vespera (gioielliere: solo incastona pietre).
+
+Per vedere il tuo listino edit (pool PG e tetti eq): $c0015edits$c0007.
+
+$c0013Vedi anche$c0007: EDITS, TRASFERISCI, DISTRUGGI, RINOMINA, VESPERA, GARRICK
 
 #
 "EDITS" "LISTINO EDIT" "EDIT POOL"
 
-| $c0011Sintassi         $c0007: edits [list]
-| $c0011Classi           $c0007: Tutti (dal livello 51)
-| $c0011Costo            $c0007: Nessuno
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: -
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: Il tuo personaggio
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Mostra quanto hai editato sul personaggio e quanto sei vicino ai
-|  tetti del listino. Richiede livello principe (51) o superiore.
-|
-|  $c0015Pool listino (PG)$c0007: hit, mana, move, regen e spellfail
-|  (valore attuale / cap). Sono i bonus sul toon (editpool).
-|
-|  $c0015Resistenze$c0007: solo quelle comprate sul personaggio, a
-|  gruppi (fisiche, magiche, status, altro) con valore / cap. Non si
-|  comprano piu' sugli oggetti.
-|
-|  $c0015Equip listino$c0007: pezzi edit (e +1 se hai il simbolo clan),
-|  DAMROLL+SPELLPOWER e HITROLL rispetto ai massimi (es. DAM+SP 30,
-|  pezzi 21), piu' stats e spell dagli edit.
-|
-|  $c0015LIST$c0007: aggiunge al riepilogo il dettaglio degli edit o
-|  dei trasferimenti presenti sul pezzo. Ogni riga indica da dove
-|  viene il bonus:
-|    $c0015[delta]$c0007           edit (wiz / portale), incluso
-|      ARTIFACT pagato a parte
-|    $c0015[trasferimento]$c0007   effetto passato da Soraya
-|    $c0015[ereditato]$c0007       ARTIFACT gia' sul pezzo di
-|      riferimento (non un edit nuovo in lista): tipico dei premi
-|      Dimensione al primo trasferimento, o dopo aver pagato per
-|      togliere un malus dal pezzo. Con labels EN: [inherited].
-|  I nomi (IT/EN) seguono $c0015set labels$c0007.
-|  I pezzi non editati non vengono visualizzati.
-|
-|  Vale solo per te: non puoi guardare il listino di altri.
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: edits [list]
 
-$c0013Vedi anche:$c0007 SORAYA, TRASFERISCI, DISTRUGGI, SET
+Mostra quanto hai editato sul personaggio e quanto sei vicino ai
+tetti del listino. Richiede livello principe (51) o superiore.
+Utilizzabile da tutti (dal livello 51), senza costo.
+
+$c0015Pool listino (PG)$c0007: hit, mana, move, regen e spellfail
+(valore attuale / cap). Sono i bonus sul toon (editpool).
+
+$c0015Resistenze$c0007: solo quelle comprate sul personaggio, a
+gruppi (fisiche, magiche, status, altro) con valore / cap. Non si
+comprano piu' sugli oggetti.
+
+$c0015Equip listino$c0007: pezzi edit (e +1 se hai il simbolo clan),
+DAMROLL+SPELLPOWER e HITROLL rispetto ai massimi (es. DAM+SP 30,
+pezzi 21), piu' stats e spell dagli edit.
+
+$c0015LIST$c0007: aggiunge al riepilogo il dettaglio degli edit o
+dei trasferimenti presenti sul pezzo. Ogni riga indica da dove
+viene il bonus:
+  $c0015[delta]$c0007           edit (wiz / portale), incluso
+    ARTIFACT pagato a parte
+  $c0015[trasferimento]$c0007   effetto passato da Soraya
+  $c0015[ereditato]$c0007       ARTIFACT gia' sul pezzo di
+    riferimento (non un edit nuovo in lista): tipico dei premi
+    Dimensione al primo trasferimento, o dopo aver pagato per
+    togliere un malus dal pezzo. Con labels EN: [inherited].
+I nomi (IT/EN) seguono $c0015set labels$c0007.
+I pezzi non editati non vengono visualizzati.
+
+Vale solo per te: non puoi guardare il listino di altri.
+
+$c0013Vedi anche$c0007: SORAYA, LISTINO, TRASFERISCI, DISTRUGGI, SET
 
 #
+"LISTINO"
+
+$c0014Sintassi$c0007: listino
+          listino eq | pg | tutto
+          listino <filtro>
+          listino simula [over] <voce> <qta> [<voce> <qta> ...] [da <N>]
+          listino aiuto
+
+Mostra in gioco il listino degli edit, letto in tempo reale (prezzi,
+regole e tetti sempre aggiornati), e simula il costo di un acquisto in
+xp, rune e oro. Non compra nulla e non costa nulla.
+
+listino              regole generali: moltiplicatori xp per numero di
+                     classi, ripartizione degli xp tra le classi,
+                     ARTIFACT, commissione di Soraya, soglia xp e tetti,
+                     piu' l'elenco dei comandi.
+listino eq           prezzi degli edit sugli oggetti, per 1 step e senza
+                     ARTIFACT (anche: oggetti, ogg).
+listino pg           prezzi dell'editpool sul personaggio, per 1 step,
+                     con cap, over cap e tabella Overedit (anche: pool,
+                     editpool).
+listino tutto        regole, listino oggetti, listino editpool e comandi
+                     (anche: all).
+listino aiuto        solo l'elenco dei comandi (anche: help).
+listino <filtro>     voci il cui codice, nome o categoria contiene il
+                     filtro, sugli oggetti e sull'editpool, oppure la
+                     voce indicata da un nome breve
+                     (es. listino dam, listino resist).
+
+$c0015Simulazione$c0007:
+  listino simula <voce> <qta> [<voce> <qta> ...] [da <N>]
+  listino simula over <voce> <qta>
+  (simula si puo' abbreviare in sim)
+
+Calcola il costo con le stesse funzioni dell'acquisto reale. Il segno
+della quantita' non conta: si simula sempre un miglioramento. Piu' voci
+vengono sommate in un totale.
+
+Sugli oggetti mostra il costo per un pezzo normale e per un pezzo
+ARTIFACT, la commissione di Soraya per un eventuale trasferimento, e
+avvisa se la quantita' non e' un multiplo dello step o supera il tetto
+per pezzo.
+
+Sull'editpool parte dal tuo valore attuale e divide la quantita' tra
+parte normale e overedit. "over" calcola l'overedit partendo dal cap
+normale (solo editpool). "da <N>" parte da un valore ipotetico N e vale
+solo con una sola voce.
+
+In fondo confronta il costo con gli xp, le rune e l'oro che possiedi e
+ti dice quanto ti manca.
+
+$c0015Nomi brevi$c0007 delle voci: dam/dr/danno, hit/hr, sp, hnd, hnsp,
+armor/armatura/ca, hp/pf, mv, hpregen/hpr, manaregen, moveregen,
+sf/fail, dispel/db, res_<tipo>, forza, destrezza, int/intelligenza,
+saggezza, cha/carisma. Vale anche una parte del codice o del nome, se
+individua una sola voce.
+
+"Per te" nelle tabelle e' l'addebito xp calcolato per le tue classi.
+
+$c0013Vedi anche$c0007: EDITS, SORAYA, TRASFERISCI
+
+#
+
 "TRASFERISCI" "TRASFORMA" "TRASFERIMENTO" "TRANSFER"
 
-| $c0011Sintassi         $c0007: ask soraya trasferisci
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: 25% del listino dell'effetto / N classi
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: Permanente sul pezzo
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: 2 oggetti (presso Soraya)
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Sposta $c0015tutto$c0007 il delta di un effetto da un tuo pezzo EDIT
-|  PERSONAL a un altro pezzo. Un effetto alla volta.
-|
-|  Procedura:
-|    1) ask soraya trasferisci
-|    2) give <pezzo di partenza>
-|    3) give <pezzo di destinazione>
-|    4) digita il numero dell'effetto dalla lista
-|    5) conferma con si / nod (shake / no per annullare)
-|
-|  Costo: 25% del listino di quell'effetto (classi e artifact gia'
-|  nel listino), diviso per il numero di classi sul tuo score. Nessun
-|  pagamento puo' farti scendere sotto i 400 milioni di esperienza.
-|
-|  Partenza: deve essere TUO, EDIT e PERSONAL.
-|  Destinazione: non PERSONAL di un altro; dopo diventa EDIT e
-|  PERSONAL tuo, ARTIFACT se non lo era, valore 20001 (RARO) se era
-|  piu' basso.
-|
-|  Tetti sul pezzo di destinazione (edit e trasferimento sono due
-|  budget separati; somma max +4 per canale hit/dam/spellpower):
-|    hitroll / dam / spellpower: +2 edit + +2 trasferimento (hitroll
-|      senza tetto 30 sul toon)
-|    DAM+SP sul personaggio: massimo 30
-|    stats (str/dex/int/wis/cha): +3 edit e +3 trasferimento
-|    armor: -40 edit e -40 trasferimento
-|
-|  Premi PROCAREA-REWARD: i bonus rolled contano come base del pezzo.
-|
-|  I tuoi totali listino (DAM+SP, pezzi, pool): comando $c0015edits$c0007.
-|
-|  Dettagli in gioco: ask soraya dettagli trasferisci
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: ask soraya trasferisci
 
-$c0013Vedi anche:$c0007 SORAYA, EDITS, DISTRUGGI, RINOMINA
+Sposta $c0015tutto$c0007 il delta di un effetto da un tuo pezzo EDIT
+PERSONAL a un altro pezzo. Un effetto alla volta. L'effetto resta
+permanente sul pezzo. Utilizzabile da tutti.
+
+$c0015Procedura$c0007:
+  1) ask soraya trasferisci
+  2) give <pezzo di partenza>
+  3) give <pezzo di destinazione>
+  4) digita il numero dell'effetto dalla lista
+  5) conferma con si / nod (shake / no per annullare)
+
+$c0015Costo$c0007: 25% del listino di quell'effetto (classi e artifact
+gia' nel listino), diviso per il numero di classi sul tuo score.
+Nessun pagamento puo' farti scendere sotto i 400 milioni di
+esperienza.
+
+$c0015Partenza$c0007: deve essere TUO, EDIT e PERSONAL.
+$c0015Destinazione$c0007: non PERSONAL di un altro; dopo diventa EDIT e
+PERSONAL tuo, ARTIFACT se non lo era, valore 20001 (RARO) se era
+piu' basso.
+
+$c0015Tetti sul pezzo di destinazione$c0007 (edit e trasferimento sono due
+budget separati; somma max +4 per canale hit/dam/spellpower):
+  hitroll / dam / spellpower: +2 edit + +2 trasferimento (hitroll
+    senza tetto 30 sul toon)
+  DAM+SP sul personaggio: massimo 30
+  stats (str/dex/int/wis/cha): +3 edit e +3 trasferimento
+  armor: -40 edit e -40 trasferimento
+
+Premi PROCAREA-REWARD: i bonus rolled contano come base del pezzo.
+
+I tuoi totali listino (DAM+SP, pezzi, pool): comando $c0015edits$c0007.
+
+Dettagli in gioco: ask soraya dettagli trasferisci
+
+$c0013Vedi anche$c0007: SORAYA, EDITS, DISTRUGGI, RINOMINA
 
 #
 "DISTRUGGI" "DISTRUGGI EDIT" "SORAYA DISTRUGGI"
 
-| $c0011Sintassi         $c0007: ask soraya distruggi
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: Nessuno (ricevi rimborso XP)
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: Istantanea (irreversibile)
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: 1 pezzo EDIT (presso Soraya)
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Elimina l'edit da un pezzo EDIT PERSONAL di tua proprieta' e ti
-|  rimborsa subito il 25% di quanto e' stato pagato in piu' rispetto
-|  al pezzo originale, diviso per il numero di classi (in esperienza).
-|
-|  Procedura: ask soraya distruggi, poi give <oggetto>, poi conferma.
-|
-|  Non e' il comando destroy / junk (quelli scartano l'oggetto senza
-|  rimborso edit).
-|
-|  Dettagli in gioco: ask soraya dettagli distruggi
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: ask soraya distruggi
 
-$c0013Vedi anche:$c0007 SORAYA, DESTROY, JUNK, TRASFERISCI
+Elimina l'edit da un pezzo EDIT PERSONAL di tua proprieta' e ti
+rimborsa subito il 25% di quanto e' stato pagato in piu' rispetto
+al pezzo originale, diviso per il numero di classi (in esperienza).
+L'effetto e' istantaneo e irreversibile. Utilizzabile da tutti.
+Costo: nessuno (ricevi rimborso XP).
+
+Procedura: ask soraya distruggi, poi give <oggetto>, poi conferma.
+
+Non e' il comando destroy / junk (quelli scartano l'oggetto senza
+rimborso edit).
+
+Dettagli in gioco: ask soraya dettagli distruggi
+
+$c0013Vedi anche$c0007: SORAYA, DESTROY, JUNK, TRASFERISCI
 
 #
 "RINOMINA" "RINOMINARE" "RENAME"
 
-| $c0011Sintassi         $c0007: ask soraya rinomina
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: 1 runa (+ coins colori; x2 con lampeggio)
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: Permanente
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: 1 pezzo nel database (presso Soraya)
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Cambia name / short / description di un pezzo gia' nel database.
-|  Non si puo' rinominare un oggetto gia' rinominato.
-|
-|  Procedura: ask soraya rinomina, give <oggetto>, poi i testi.
-|  Durante il dialogo: indietro / i torna allo step prima; shake
-|  annulla; no annulla (tranne alla domanda blink).
-|
-|  Colori: li scrivi tu nel say (short) e nell'editor (description)
-|  con la sequenza \$cXXXX (effetto, sfondo, colore 00-15). Esempi:
-|    \$c0011 giallo, \$c0009 rosso, \$c0007 normale,
-|    \$c5009 una lettera rossa lampeggiante.
-|  Lo sfondo viene ignorato. Ogni codice conta 7 caratteri.
-|
-|  Short: max 3 colori diversi, una sola lettera lampeggiante, max
-|  120 lettere; con i codici max 128 caratteri.
-|  Description: nell'editor (anche piu' righe; chiudi con @; @ da
-|  sola = torni alla short). Una sola parola colorata, un solo
-|  colore, senza lampeggio, max 240 lettere; con i codici max 256.
-|  Il "e' qui per terra." lo aggiunge Soraya.
-|
-|  Costo colori: 100.000 coins il primo; ogni colore diverso in piu'
-|  +10% del base e si sommano (2 colori = 210.000, 3 = 330.000).
-|  Col lampeggio raddoppiano rune e coins.
-|
-|  Dettagli in gioco: ask soraya dettagli rinomina
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: ask soraya rinomina
 
-$c0013Vedi anche:$c0007 SORAYA, TRASFERISCI, DISTRUGGI, VESPERA
+Cambia name / short / description di un pezzo gia' nel database.
+Non si puo' rinominare un oggetto gia' rinominato. Il cambio e'
+permanente. Utilizzabile da tutti.
+
+Procedura: ask soraya rinomina, give <oggetto>, poi i testi.
+Durante il dialogo: indietro / i torna allo step prima; shake
+annulla; no annulla (tranne alla domanda blink).
+
+$c0015Colori$c0007: li scrivi tu nel say (short) e nell'editor (description)
+con la sequenza \$cXXXX (effetto, sfondo, colore 00-15). Esempi:
+  \$c0011 giallo, \$c0009 rosso, \$c0007 normale,
+  \$c5009 una lettera rossa lampeggiante.
+Lo sfondo viene ignorato. Ogni codice conta 7 caratteri.
+
+$c0015Short$c0007: max 3 colori diversi, una sola lettera lampeggiante, max
+120 lettere; con i codici max 128 caratteri.
+$c0015Description$c0007: nell'editor (anche piu' righe; chiudi con @; @ da
+sola = torni alla short). Una sola parola colorata, un solo
+colore, senza lampeggio, max 240 lettere; con i codici max 256.
+Il "e' qui per terra." lo aggiunge Soraya.
+
+$c0015Costo$c0007: 1 runa (+ coins colori; x2 con lampeggio).
+Costo colori: 100.000 coins il primo; ogni colore diverso in piu'
++10% del base e si sommano (2 colori = 210.000, 3 = 330.000).
+Col lampeggio raddoppiano rune e coins.
+
+Dettagli in gioco: ask soraya dettagli rinomina
+
+$c0013Vedi anche$c0007: SORAYA, TRASFERISCI, DISTRUGGI, VESPERA
 
 #
 "VESPERA" "GIOIELLIERE" "GIOIELLIERA" "INCASTONA" "INCASTONATORE"
 
-| $c0011Sintassi         $c0007: incastona <oggetto> <pietra> [pietra ...]
-| $c0011Classi           $c0007: Tutti
-| $c0011Costo            $c0007: Secondo listino pietre (ask vespera listino)
-| $c0011Tipo di danno    $c0007: -
-| $c0011Danno            $c0007: -
-| $c0011Durata           $c0007: Permanente sul pezzo
-| $c0011Lag              $c0007: -
-| $c0011Spellfail        $c0007: -
-| $c0011Area effetto     $c0007: 1 oggetto (presso Vespera)
-| $c0011Tiro Salvezza    $c0007: -
-| $c0011Allineamento     $c0007: -
-|______________________________________________________________________
-|
-| $c0015Effetto:$c0007
-|
-|  Vespera Thorne e' la gioielliera: incastona pietre preziose su armi
-|  e gioielli. Non gestisce edit, trasferimenti o rinomina (quelli sono
-|  di Soraya).
-|
-|  Il pezzo resta tuo sul banco; le pietre restano in inventario finche'
-|  non le indica. Max 5 incavi (meno quelli gia' sul pezzo). Opale e
-|  ossidiana ne chiedono due, il quarzo rosa tre. Zircone: una pietra
-|  per la resistenza, tre per l'artifact.
-|
-|  Prima di cesellare ti mostra l'intarsio: rispondi si / no, oppure
-|  nod / shake. Non si incastona due volte lo stesso pezzo; niente
-|  oggetti EDIT, RARI o armature conciate.
-|
-|  Listino e aiuto in gioco:
-|    ask vespera listino
-|    ask vespera aiuto
-|
-|  Alias comando: insert (stesso effetto di incastona).
-|
-|______________________________________________________________________
+$c0014Sintassi$c0007: incastona <oggetto> <pietra> [pietra ...]
 
-$c0013Vedi anche:$c0007 SORAYA, RINOMINA
+Vespera Thorne e' la gioielliera: incastona pietre preziose su armi
+e gioielli. Non gestisce edit, trasferimenti o rinomina (quelli sono
+di Soraya). L'incastonatura e' permanente sul pezzo. Utilizzabile
+da tutti.
+
+Il pezzo resta tuo sul banco; le pietre restano in inventario finche'
+non le indica. Max 5 incavi (meno quelli gia' sul pezzo). Opale e
+ossidiana ne chiedono due, il quarzo rosa tre. Zircone: una pietra
+per la resistenza, tre per l'artifact.
+
+Prima di cesellare ti mostra l'intarsio: rispondi si / no, oppure
+nod / shake. Non si incastona due volte lo stesso pezzo; niente
+oggetti EDIT, RARI o armature conciate.
+
+$c0015Costo$c0007: secondo listino pietre (ask vespera listino).
+
+Listino e aiuto in gioco:
+  ask vespera listino
+  ask vespera aiuto
+
+Alias comando: insert (stesso effetto di incastona).
+
+$c0013Vedi anche$c0007: SORAYA, RINOMINA, GARRICK
+
+#
+"GARRICK" "DISINCANTA"
+
+$c0014Sintassi$c0007: ask garrick cancella
+          ask garrick info <oggetto>
+          ask garrick aiuto
+
+Garrick disincanta gli oggetti: rimuove uno slot affect alla volta da
+un oggetto che porti con te. Non gestisce gli edit (quelli sono di
+Soraya) ne' l'incastonatura delle pietre (quella e' di Vespera).
+Utilizzabile da tutti, senza essere polimorfati.
+
+$c0015Comandi da chiedergli$c0007:
+  ask garrick cancella        avvia la rimozione di un effetto
+  ask garrick info <oggetto>  identify + effetti cancellabili
+  ask garrick aiuto           elenco dei comandi e costo attuale
+
+$c0015Procedura$c0007:
+  1) ask garrick cancella
+  2) give <oggetto> garrick
+  3) digita il numero dell'effetto dalla lista (o scrivi il nome)
+  4) conferma con si / nod (no / shake per annullare)
+
+Il give e' solo un gesto: l'oggetto resta sempre nel tuo inventario.
+Puoi scegliere l'effetto e rispondere anche con say o ask. Durante la
+procedura shake annulla in qualsiasi momento, e no annulla. Se ti
+allontani, fuggi o lasci passare troppo tempo, la richiesta scade e
+non viene toccato nulla. Se dai l'oggetto a Garrick senza avergli
+prima chiesto cancella, te lo restituisce senza prenderlo.
+
+$c0015Oggetti ammessi$c0007: solo oggetti nel tuo inventario. Garrick
+rifiuta:
+  - oggetti con gemme incastonate
+  - simboli di clan
+  - oggetti EDIT o PERSONAL, e oggetti salvati nel database
+Se l'oggetto viene rifiutato, o non ha effetti da cancellare, la
+procedura finisce.
+
+Si puo' togliere qualsiasi effetto presente negli slot, anche un
+malus. Viene svuotato solo lo slot scelto; la rimozione e'
+definitiva e non c'e' rimborso.
+
+$c0015Costo$c0007: di base 1 runa degli Dei e 300.000 coins, senza
+esperienza (il costo puo' essere modificato dagli immortali). Garrick
+ti mostra il costo attuale quando gli chiedi cancella o aiuto e prima
+della conferma. Si paga solo alla conferma, con le coins che hai
+addosso.
+
+ask garrick info <oggetto> mostra l'identify del pezzo e l'elenco
+degli effetti che si possono cancellare, senza costo.
+
+$c0013Vedi anche$c0007: SORAYA, VESPERA, RINOMINA
 
 # 0014
 QUEST INGAGGIO CONTRATTO INDIZIO GILDA MERCENARI
