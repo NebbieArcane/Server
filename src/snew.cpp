@@ -30,6 +30,10 @@
 #include "snew.hpp"
 #include "procarea.hpp"
 #include "utility.hpp"
+#include "act.obj_wear.hpp"
+#include "clan_symbol.hpp"
+#include "multiclass.hpp"
+#include "spec_obj.hpp"
 namespace Alarmud {
 #define KEYLIB "keydir"
 #define BUFLEN 128
@@ -1110,11 +1114,20 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 	float defense = 0.0f;
 	float sustain = 0.0f;
 	float immune_raw = 0.0f;
+	float weapon_avg_dmg = 0.0f;
 
 	for(int i = 0; i < MAX_WEAR; i++) {
 		struct obj_data* item = (i == override_slot) ? override_obj : ch->equipment[i];
 		if(item == nullptr) {
 			continue;
+		}
+		if((i == WIELD || i == HOLD) && item->obj_flags.type_flag == ITEM_WEAPON) {
+			const int num_dice = item->obj_flags.value[1];
+			const int die_size = item->obj_flags.value[2];
+			if(num_dice > 0 && die_size > 0) {
+				weapon_avg_dmg += static_cast<float>(num_dice) *
+								  static_cast<float>(die_size + 1) * 0.5f;
+			}
 		}
 		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
 			const int location = item->affected[j].location;
@@ -1170,12 +1183,198 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 	}
 
 	defense += std::min(static_cast<float>(PROCAREA_POWER_IMMUNE_CAP), immune_raw);
-	const float equip_index = combat + defense + sustain;
+	const float base_index = combat + defense + sustain;
+	/* Danno medio dei dadi arma: peso dimezzato sulle fasce basse, pieno sulle top (rampa continua). */
+	constexpr float kWeaponDiceLowIdx = 2500.0f;
+	constexpr float kWeaponDiceHighIdx = 7000.0f;
+	float weapon_dice_factor = 0.5f;
+	if(base_index >= kWeaponDiceHighIdx) {
+		weapon_dice_factor = 1.0f;
+	}
+	else if(base_index > kWeaponDiceLowIdx) {
+		weapon_dice_factor =
+			0.5f + 0.5f * ((base_index - kWeaponDiceLowIdx) /
+						   (kWeaponDiceHighIdx - kWeaponDiceLowIdx));
+	}
+	const float equip_index = base_index + weapon_avg_dmg * weights.damroll * weapon_dice_factor;
 	return equip_index * procarea_racial_factor(ch);
 }
 
+/** Profondita' massima nella ricerca delle armi dentro borse/contenitori. */
+constexpr int kProcAreaWeaponSearchMaxDepth = 8;
+
+/** Vero se l'oggetto e' una delle lame ego speciali, che in equip_char saltano
+ *  il controllo ego. */
+[[nodiscard]] bool procarea_is_ego_blade(const struct obj_data* obj) {
+	if(obj->item_number < 0) {
+		return false;
+	}
+	const genericspecial_func func = obj_index[obj->item_number].func;
+	return func == reinterpret_cast<genericspecial_func>(EvilBlade) ||
+		   func == reinterpret_cast<genericspecial_func>(NeutralBlade) ||
+		   func == reinterpret_cast<genericspecial_func>(GoodBlade);
+}
+
+/** Versione silenziosa e deterministica di CheckEgoEquip: ItemEgoClash sottrae
+ *  number(0, 2), qui si usa il caso migliore (0), cosi' l'arma conta se il PG
+ *  puo' riuscire a impugnarla e l'indice non oscilla tra una chiamata e l'altra. */
+[[nodiscard]] bool procarea_ego_may_equip(struct char_data* ch, struct obj_data* obj) {
+#if EGO
+	if(procarea_is_ego_blade(obj) || GetMaxLevel(ch) >= MAESTRO_DEI_CREATORI) {
+		return true;
+	}
+	int obj_ego = obj->obj_flags.cost;
+	if(obj->obj_flags.type_flag == ITEM_KEY ||
+			obj->obj_flags.type_flag == ITEM_SCROLL ||
+			obj->obj_flags.type_flag == ITEM_POTION ||
+			obj->obj_flags.type_flag == ITEM_TREASURE ||
+			obj->obj_flags.type_flag == ITEM_MONEY) {
+		return true;
+	}
+	if(obj_ego < MIN_COST_ITEM_EGO && obj_ego >= 0) {
+		return true;
+	}
+	if(obj_ego < 0) {
+		obj_ego = 50000;
+	}
+	obj_ego /= 500;
+	if(IS_OBJ_STAT(obj, ITEM_ANTI_GOOD) || IS_OBJ_STAT(obj, ITEM_ANTI_EVIL)) {
+		if(IS_NEUTRAL(ch)) {
+			obj_ego += obj_ego / 4;
+		}
+	}
+	int p_ego = 10000;
+	if(IS_PC(ch)) {
+		p_ego = GetMaxLevel(ch) + HowManyClasses(ch);
+		if(p_ego > 40) {
+			p_ego = 588 + (p_ego - 40) * 2;
+		}
+		else if(p_ego > 30) {
+			p_ego *= p_ego - 29;
+		}
+		else if(p_ego > 20) {
+			p_ego += p_ego - 20;
+		}
+	}
+	int tmp = (p_ego * ((GET_INT(ch) + GET_WIS(ch)) / 2 - 12)) / 10;
+	tmp = MAX(0, tmp);
+	if(p_ego > 20 && tmp > 0) {
+		tmp *= GET_HIT(ch);
+		tmp /= GET_MAX_HIT(ch);
+	}
+	return p_ego + tmp - obj_ego >= 0;
+#else
+	static_cast<void>(ch);
+	static_cast<void>(obj);
+	return true;
+#endif
+}
+
+/** Vero se ch potrebbe impugnare obj nello slot WIELD (wield/wear keyword 12),
+ *  con gli stessi vincoli di wear() ed equip_char() ma senza alcun messaggio
+ *  e senza modificare PG o oggetto. */
+[[nodiscard]] bool procarea_weapon_wieldable(struct char_data* ch, struct obj_data* obj) {
+	if(ch == nullptr || obj == nullptr) {
+		return false;
+	}
+	if(GET_ITEM_TYPE(obj) != ITEM_WEAPON || !CAN_WEAR(obj, ITEM_WIELD)) {
+		return false;
+	}
+
+	/* wear(): per i poly classe e principe si controllano sul PG originale. */
+	struct char_data* tch = ch;
+	if(IS_POLY(ch) && ch->desc != nullptr && ch->desc->original != nullptr) {
+		tch = ch->desc->original;
+	}
+
+	if(!clan_symbol_is_obj(obj) && IS_OBJ_STAT2(obj, ITEM2_PERSONAL) &&
+			!IS_IMMORTAL(ch) && !pers_on(ch, obj)) {
+		return false;
+	}
+	if(IS_OBJ_STAT2(obj, ITEM2_NO_PRINCE) && IS_PRINCE(tch) && !IS_IMMORTAL(ch)) {
+		return false;
+	}
+	if(IS_OBJ_STAT2(obj, ITEM2_ONLY_PRINCE) && !IS_PRINCE(tch) && !IS_IMMORTAL(ch)) {
+		return false;
+	}
+
+	if(!IS_IMMORTAL(ch) && IS_PC(ch)) {
+		int bit_mask = static_cast<int>(GetItemClassRestrictions(obj));
+		if(IS_SET(obj->obj_flags.extra_flags, ITEM_ONLY_CLASS)) {
+			if(IS_SET(obj->obj_flags.extra_flags, ITEM_ANTI_MAGE)) {
+				bit_mask |= CLASS_SORCERER;
+			}
+			if(!OnlyClass(tch, bit_mask)) {
+				return false;
+			}
+		}
+		else if(IsRestricted(obj, tch->player.iClass)) {
+			return false;
+		}
+	}
+
+	if(anti_barbarian_stuff(obj) && GET_LEVEL(ch, BARBARIAN_LEVEL_IND) != 0 &&
+			GetMaxLevel(ch) < IMMORTALE && IS_PC(ch)) {
+		return false;
+	}
+	if(IS_SET(obj->obj_flags.extra_flags, ITEM_ANTI_MEN) && GET_SEX(ch) != SEX_FEMALE) {
+		return false;
+	}
+	if(IS_SET(obj->obj_flags.extra_flags, ITEM_ANTI_WOMEN) && GET_SEX(ch) != SEX_MALE) {
+		return false;
+	}
+	if(!IsHumanoid(ch)) {
+		return false;
+	}
+
+	/* Peso: una mano, oppure due mani (sotto 3/2 del peso a una mano). Scudo o
+	 * mano secondaria occupati non contano: si possono liberare con remove. */
+	const int wield_w = str_app[STRENGTH_APPLY_INDEX(ch)].wield_w;
+	if(GET_OBJ_WEIGHT(obj) > wield_w && GET_OBJ_WEIGHT(obj) >= (3 * wield_w) / 2) {
+		return false;
+	}
+
+	/* equip_char(): allineamento. */
+	if(IS_PC(ch) && ItemAlignClash(ch, obj) && GetMaxLevel(ch) < MAESTRO_DEI_CREATORI) {
+		return false;
+	}
+	return procarea_ego_may_equip(ch, obj);
+}
+
+/** Scorre una lista di oggetti (e ricorsivamente i contenitori) cercando
+ *  l'arma impugnabile che porta ProcAreaPowerIndexWithSlot(ch, WIELD, arma)
+ *  al valore piu' alto. */
+void procarea_scan_best_weapon(struct char_data* ch, struct obj_data* list, int depth,
+							   float& best) {
+	if(depth > kProcAreaWeaponSearchMaxDepth) {
+		return;
+	}
+	for(struct obj_data* obj = list; obj != nullptr; obj = obj->next_content) {
+		if(procarea_weapon_wieldable(ch, obj)) {
+			best = std::max(best, ProcAreaPowerIndexWithSlot(ch, WIELD, obj));
+		}
+		if(GET_ITEM_TYPE(obj) == ITEM_CONTAINER && obj->contains != nullptr) {
+			procarea_scan_best_weapon(ch, obj->contains, depth + 1, best);
+		}
+	}
+}
+
+/** Potenza d'ingresso: come l'equip indossato, ma lo slot WIELD vale l'arma
+ *  impugnabile piu' forte tra quella in mano, l'inventario e i contenitori
+ *  trasportati o indossati. Un'arma con malus netti non abbassa mai il valore. */
 float ProcAreaPowerIndex(struct char_data* ch) {
-	return ProcAreaPowerIndexWithSlot(ch, -1, nullptr);
+	float best = ProcAreaPowerIndexWithSlot(ch, -1, nullptr);
+	if(ch == nullptr) {
+		return best;
+	}
+	procarea_scan_best_weapon(ch, ch->carrying, 0, best);
+	for(int i = 0; i < MAX_WEAR; i++) {
+		struct obj_data* worn = ch->equipment[i];
+		if(worn != nullptr && worn->contains != nullptr) {
+			procarea_scan_best_weapon(ch, worn->contains, 1, best);
+		}
+	}
+	return best;
 }
 
 ACTION_FUNC(do_setalign) {
