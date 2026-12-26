@@ -5546,6 +5546,11 @@ static void QuestDustCarriedPapers(struct char_data* ch) {
 }
 
 /* Bilanciamento della preda sulle potenzialita' del cacciatore. */
+/* Riduzione di difficolta' della preda, per "banda" (moltiplicatore su
+ * HP e danno, come il bump monaco ma al contrario). Preda monaca: -1 banda;
+ * avversario caster puro (monoclasse): -2 bande; cumulabili. */
+static const float QUEST_DIFFICULTY_BAND = 0.80f;  /* ogni banda in meno ~= -20% */
+
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
     const int lvl = GetMaxLevel(ch);
     const bool caster = OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
@@ -5624,6 +5629,40 @@ static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_t
                 quest_tgt->specials.damsizedice =
                     std::clamp(static_cast<int>(quest_tgt->specials.damsizedice * root), 1, 127);
             }
+        }
+    }
+
+    /* Riduzioni di difficolta' per banda: preda monaca -1 banda; avversario
+     * caster puro (monoclasse chierico/druido/psi/mago/stregone) -2 bande. */
+    int bands_down = 0;
+    if(IS_SET(quest_tgt->specials.act, ACT_MONK)) {  /* classe preda negli action_bits, non iClass */
+        bands_down += 1;
+    }
+    {
+        const int cls = GET_CLASS(ch);
+        if(cls == CLASS_MAGIC_USER || cls == CLASS_CLERIC || cls == CLASS_DRUID ||
+                cls == CLASS_PSI || cls == CLASS_SORCERER) {
+            bands_down += 2;
+        }
+    }
+    if(bands_down > 0) {
+        float f = 1.0f;
+        for(int b = 0; b < bands_down; b++) { f *= QUEST_DIFFICULTY_BAND; }
+        const float broot = sqrt(f);
+        quest_tgt->points.max_hit =
+            std::max(1, static_cast<int>(quest_tgt->points.max_hit * f));
+        GET_HIT(quest_tgt) = GET_MAX_HIT(quest_tgt);
+        quest_tgt->points.damroll =
+            std::clamp(static_cast<int>(quest_tgt->points.damroll * f), -30, 80);
+        quest_tgt->points.hitroll =
+            std::clamp(static_cast<int>(quest_tgt->points.hitroll * broot), 0, 50);
+        if(quest_tgt->specials.damnodice > 0) {
+            quest_tgt->specials.damnodice =
+                std::clamp(static_cast<int>(quest_tgt->specials.damnodice * broot), 1, 50);
+        }
+        if(quest_tgt->specials.damsizedice > 0) {
+            quest_tgt->specials.damsizedice =
+                std::clamp(static_cast<int>(quest_tgt->specials.damsizedice * broot), 1, 127);
         }
     }
 }
