@@ -5374,6 +5374,33 @@ static void QuestParleyForgetAll(struct char_data* ch) {
     if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); }
 }
 
+/* Trigger del parley "squarciato" (solo caccia). Chiamato dall'EVENT_TICK di
+ * MobCaccia e anche dal ramo lag di check_mobile_activity: cosi' scatta pure
+ * se la preda e' in lag (bash/disarm) e salterebbe il tick, evitando di morire
+ * a <20% HP prima dell'offerta. Auto-protetto: un solo tiro per quest. */
+void QuestHuntTryParley(struct char_data* mob) {
+    if(mob == nullptr || !IS_NPC(mob)) { return; }
+    struct char_data* t = mob->specials.quest_ref;
+    if(!char_is_live(t)) { return; }
+    if(mob->specials.fighting != t) { return; }          /* deve combattere il questante */
+    if(QuestParleyActive(t) || QuestParleyRolled(t)) { return; }
+    if(GET_HIT(mob) >= GET_MAX_HIT(mob) / 5) { return; }  /* non ancora squarciato (<20%) */
+    struct affected_type* af = QuestAffect(t);
+    if(af == nullptr || !QuestDescValid(af->modifier) || QuestDescType(af->modifier) != 0) {
+        return;  /* solo caccia */
+    }
+    QuestParleyMarkRolled(t);
+    if(number(1, 100) <= QUEST_PARLEY_PCT) {
+        stop_fighting(mob);
+        stop_fighting(t);
+        QuestParleyEnter(t);
+        send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'area e' tesa....$c0007\n\r", t);
+        const std::string tell = std::string(GET_NAME(t)) +
+            " Non deve per forza finire cosi'... lasciami andare e ti daro' qualcosa di prezioso. Annuisci senza movimenti bruschi se ci stai, o fatti sotto";
+        do_tell(mob, tell.c_str(), CMD_TELL);
+    }
+}
+
 /* Crea e consegna il Contratto d'ingaggio (nota NODROP, obj QUEST_CONTRACT_VNUM),
  * con testo dedicato al tipo di quest (0 caccia, 1 salvataggio, altri generico).
  * 'subject' e' il nome della preda/del disperso, 'area' il luogo. Ritorna
@@ -7077,26 +7104,8 @@ MOBSPECIAL_FUNC(MobCaccia) {
                     }
                 }
 
-                /* TRIGGER parley: preda sotto il 20% HP (squarciato) mentre
-                 * combatte il questante -> tiro di dado; se passa, entrambi
-                 * smettono di combattere e la preda offre il patto. Un solo
-                 * tiro per quest (QuestParleyRolled). */
-                if(mob->specials.fighting == t && char_is_live(t) &&
-                        GET_HIT(mob) < GET_MAX_HIT(mob) / 5 && !QuestParleyRolled(t)) {
-                    QuestParleyMarkRolled(t);
-                    if(number(1, 100) <= QUEST_PARLEY_PCT) {
-                        stop_fighting(mob);
-                        stop_fighting(t);
-                        QuestParleyEnter(t);
-                        send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'area e' tesa....$c0007\n\r", t);
-                        {
-                            const std::string tell = std::string(GET_NAME(t)) +
-                                " Non deve per forza finire cosi'... lasciami andare e ti daro' qualcosa di prezioso. Annuisci senza movimenti bruschi se ci stai, o fatti sotto";
-                            do_tell(mob, tell.c_str(), CMD_TELL);
-                        }
-                        return FALSE;
-                    }
-                }
+                /* trigger parley (anche se laggato: vedi check_mobile_activity) */
+                QuestHuntTryParley(mob);
 
             } else {
 

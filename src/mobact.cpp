@@ -358,6 +358,11 @@ void check_mobile_activity(unsigned long localPulse) {
 			if(ch->specials.tick_to_lag) {
 				/*do_say(ch, "I'm lagging..", 0); */
 				ch->specials.tick_to_lag -= PULSE_VIOLENCE;
+				/* preda di caccia laggata (bash/disarm): valuta comunque il parley,
+				 * altrimenti a <20% HP potrebbe morire prima che il tick scatti. */
+				if(ch->specials.fighting && ch->specials.quest_ref != nullptr) {
+					QuestHuntTryParley(ch);
+				}
 			}
 			else if(ch->specials.fighting)
 				/*do_say(ch, "I got tick", 0); */
