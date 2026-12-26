@@ -539,6 +539,8 @@ All'ingresso il sistema imprime la vostra $c0014potenza$c0007 in base a:
   - livello
 Due personaggi dello stesso livello possono affrontare dimensioni
 molto diverse: conta soprattutto l'equip con cui entrate.
+Per l'arma conta la migliore che puoi impugnare, anche se la tieni
+in inventario o in una borsa invece che in mano.
 
 $c0014Solo o in gruppo$c0007
   $c0010Solitario:$c0007 mappa piu' piccola e meno affollata, pensata
@@ -608,6 +610,9 @@ tetto, calcolato sulla propria potenza d'ingresso.
   - Con wear all vengono indossati i pezzi che restano nel tetto;
     quelli che lo sforano vengono rifiutati uno per uno.
   - Uscire e rientrare non cambia la potenza impressa all'ingresso.
+  - La potenza impressa all'ingresso conta gia' l'arma migliore che
+    puoi impugnare tra mano, inventario e borse: cambiare arma dentro
+    con una che avevi gia' non ti fa superare il tetto.
 
 $c0014Dentro / con istanza attiva$c0007:
   dimensione info     - stato, nemici, tesori, portale
