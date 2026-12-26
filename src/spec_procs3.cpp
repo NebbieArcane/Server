@@ -5324,7 +5324,7 @@ static void QuestClearCompleted(struct char_data* ch) {
 /* --- Parley "squarciato" (solo caccia): stato per nome player, come g_quest_completed ---
  * Quando la preda scende sotto il 20% HP si tira un dado; se passa, entrambi
  * smettono di combattere e la preda offre un patto (vedi MobCaccia). */
-static const int QUEST_PARLEY_PCT     = 100;  /* TEST: in produzione 20 */
+static const int QUEST_PARLEY_PCT     = 20;   /* prob. di offerta parley su preda squarciata */
 static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
