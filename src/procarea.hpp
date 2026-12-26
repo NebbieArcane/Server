@@ -191,9 +191,10 @@ long procarea_vnum_to_instance(long vnum);
 bool procarea_is_generated_room(long vnum);
 /** Aggiorna last_activity (e timer clear) per l'istanza che contiene vnum. */
 void procarea_touch_instance_activity(long vnum);
-/** In istanza: solo wield, zaino (back), torcia e hold con dual wield. */
-bool procarea_instance_wear_keyword_allowed(char_data* ch, long keyword);
-void procarea_send_instance_wear_denied(char_data* ch, long keyword);
+/** In istanza: wear libero su ogni slot se, messo obj in pos, la potenza del PG
+ *  non supera di oltre 75 punti quella impressa al suo primo ingresso.
+ *  Se nega, manda il messaggio al PG. Fuori istanza ritorna sempre true. */
+bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos);
 void procarea_on_mob_death(struct char_data* victim);
 /** Achievement: morte PG in stanza procarea generata. */
 void procarea_achievement_on_pc_death(struct char_data* victim);

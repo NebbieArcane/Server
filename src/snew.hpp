@@ -60,6 +60,11 @@ float GetCharBonusIndex(struct char_data* ch);
 float ProcAreaRacialFactor(struct char_data* ch);
 /** Indice potenza equip per procarea (pesi ricalibrati, immune capped, racial factor). */
 float ProcAreaPowerIndex(struct char_data* ch);
+/** Come ProcAreaPowerIndex, ma nello slot override_slot considera override_obj
+ *  (anche nullptr = slot vuoto) invece di ch->equipment[override_slot]. Pura: non modifica ch.
+ *  override_slot < 0 = nessuna sostituzione. */
+float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
+								 struct obj_data* override_obj);
 } // namespace Alarmud
 #endif
 

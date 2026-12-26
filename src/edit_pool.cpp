@@ -600,11 +600,171 @@ void emit_login_strip_event(struct obj_data* obj, struct char_data* ch,
 }
 #endif
 
+[[nodiscard]] unsigned or_bits_at(const struct obj_affected_type* affs, int loc) {
+	unsigned out = 0;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		if(affs[i].location == loc) {
+			out |= static_cast<unsigned>(affs[i].modifier);
+		}
+	}
+	return out;
+}
+
+[[nodiscard]] unsigned resist_editable_mask() {
+	unsigned m = 0;
+	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+		if(edit_pool_resist_editable(rt)) {
+			m |= static_cast<unsigned>(rt.bit);
+		}
+	}
+	return m;
+}
+
+#if USE_MYSQL
+[[nodiscard]] std::string resist_bits_label(unsigned bits) {
+	std::string out;
+	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
+		if((bits & rt.bit) != 0u) {
+			bits &= ~static_cast<unsigned>(rt.bit);
+			if(!out.empty()) {
+				out += ',';
+			}
+			out += rt.token;
+		}
+	}
+	if(bits != 0u) {
+		out += (out.empty() ? "0x" : ",0x");
+		std::ostringstream hex;
+		hex << std::hex << bits;
+		out += hex.str();
+	}
+	return out.empty() ? "-" : out;
+}
+#endif
+
+struct LoginStripOnlyStats {
+	int objs_stripped = 0;
+	int stat_sf_objs = 0;
+	int resist_objs = 0;
+	int resist_bits = 0;
+};
+
+void process_login_obj_strip_only(struct char_data* ch, struct obj_data* obj,
+								  bool equipped, LoginStripOnlyStats& stats) {
+	if(!ch || !obj || !should_pool_migrate_for_holder(ch, obj)) {
+		return;
+	}
+	struct obj_data* proto = load_proto_tmp(obj);
+	PoolTotals d = delta_vs_proto(obj, proto);
+	attach_spellfail_dust_delta(d, obj, proto);
+	capture_dust_from_delta(obj, d);
+	const PoolTotals dust = dust_of_obj(obj);
+	PoolTotals excess = d;
+	subtract_dust_from_delta(excess, dust);
+	const bool need_stat_strip = !excess.empty();
+
+	bool has_resist_strip = false;
+	if(proto) {
+		const unsigned editable = resist_editable_mask();
+		const unsigned add_imm =
+			(or_bits_at(obj->affected, APPLY_IMMUNE) &
+			 ~or_bits_at(proto->affected, APPLY_IMMUNE)) &
+			editable;
+		const unsigned add_mimm =
+			(or_bits_at(obj->affected, APPLY_M_IMMUNE) &
+			 ~or_bits_at(proto->affected, APPLY_M_IMMUNE)) &
+			editable;
+		has_resist_strip = (add_imm != 0u || add_mimm != 0u);
+	}
+
+	if(need_stat_strip || has_resist_strip) {
+#if USE_MYSQL
+		const std::string stat_detail =
+			need_stat_strip ? format_strip_detail(obj, excess) : std::string();
+#endif
+		if(equipped) {
+			for(int a = 0; a < MAX_OBJ_AFFECT; ++a) {
+				if(edit_pool_is_pool_apply(obj->affected[a].location) &&
+				   obj->affected[a].modifier) {
+					affect_modify(ch, obj->affected[a].location,
+								  obj->affected[a].modifier, obj->obj_flags.bitvector,
+								  FALSE);
+				}
+			}
+		}
+
+		const EditPoolResistStripResult rres =
+			has_resist_strip ? edit_pool_strip_obj_resists(obj, proto)
+							 : EditPoolResistStripResult {};
+		if(need_stat_strip) {
+			edit_pool_strip_obj(obj, proto);
+		}
+
+		if(equipped) {
+			for(int a = 0; a < MAX_OBJ_AFFECT; ++a) {
+				if(edit_pool_is_pool_apply(obj->affected[a].location) &&
+				   obj->affected[a].modifier) {
+					affect_modify(ch, obj->affected[a].location,
+								  obj->affected[a].modifier, obj->obj_flags.bitvector,
+								  TRUE);
+				}
+			}
+		}
+
+		if(need_stat_strip || rres.stripped()) {
+			++stats.objs_stripped;
+			if(need_stat_strip) {
+				++stats.stat_sf_objs;
+			}
+			if(rres.stripped()) {
+				++stats.resist_objs;
+				stats.resist_bits += __builtin_popcount(rres.removed_immune) +
+									 __builtin_popcount(rres.removed_m_immune);
+			}
+#if USE_MYSQL
+			if(obj->db_instance_id) {
+				std::ostringstream note;
+				note << "login strip-only";
+				if(GET_NAME(ch)) {
+					note << " " << GET_NAME(ch);
+				}
+				std::ostringstream detail;
+				detail << "strip_only (no credit)";
+				if(need_stat_strip) {
+					detail << "; " << stat_detail;
+				}
+				if(rres.stripped()) {
+					detail << "; removed_immune="
+						   << resist_bits_label(rres.removed_immune)
+						   << " removed_m_immune="
+						   << resist_bits_label(rres.removed_m_immune)
+						   << " pool_restored=" << (rres.pool_restored ? 1 : 0);
+				}
+				object_instance_append_event(obj->db_instance_id, "refund_strip",
+											 note.str().c_str(), detail.str().c_str(),
+											 "edit_pool_login", ch);
+				object_instance_sync(obj, ch);
+			}
+#endif
+		}
+	}
+
+	if(proto) {
+		extract_obj(proto);
+	}
+}
+
 void walk_objs(struct obj_data* list, PoolTotals& tot, bool strip,
 			   struct char_data* owner_for_sync,
-			   std::unordered_map<unsigned long long, bool>* converted_cache) {
+			   std::unordered_map<unsigned long long, bool>* converted_cache,
+			   LoginStripOnlyStats* strip_only_stats = nullptr) {
 	for(struct obj_data* obj = list; obj; obj = obj->next_content) {
-		if(should_pool_migrate_for_holder(owner_for_sync, obj)) {
+		if(strip_only_stats) {
+			if(strip) {
+				process_login_obj_strip_only(owner_for_sync, obj, false, *strip_only_stats);
+			}
+		}
+		else if(should_pool_migrate_for_holder(owner_for_sync, obj)) {
 			struct obj_data* proto = load_proto_tmp(obj);
 			PoolTotals d = delta_vs_proto(obj, proto);
 			attach_spellfail_dust_delta(d, obj, proto);
@@ -664,18 +824,23 @@ void walk_objs(struct obj_data* list, PoolTotals& tot, bool strip,
 			}
 		}
 		if(obj->contains) {
-			walk_objs(obj->contains, tot, strip, owner_for_sync, converted_cache);
+			walk_objs(obj->contains, tot, strip, owner_for_sync, converted_cache,
+					  strip_only_stats);
 		}
 	}
 }
 
 void strip_equipped_pool(struct char_data* ch, struct obj_data* obj,
 						 PoolTotals& tot,
-						 std::unordered_map<unsigned long long, bool>* converted_cache) {
+						 std::unordered_map<unsigned long long, bool>* converted_cache,
+						 LoginStripOnlyStats* strip_only_stats = nullptr) {
 	if(!ch || !obj) {
 		return;
 	}
-	if(should_pool_migrate_for_holder(ch, obj)) {
+	if(strip_only_stats) {
+		process_login_obj_strip_only(ch, obj, true, *strip_only_stats);
+	}
+	else if(should_pool_migrate_for_holder(ch, obj)) {
 		struct obj_data* proto = load_proto_tmp(obj);
 		PoolTotals d = delta_vs_proto(obj, proto);
 		attach_spellfail_dust_delta(d, obj, proto);
@@ -745,7 +910,7 @@ void strip_equipped_pool(struct char_data* ch, struct obj_data* obj,
 		}
 	}
 	if(obj->contains) {
-		walk_objs(obj->contains, tot, true, ch, converted_cache);
+		walk_objs(obj->contains, tot, true, ch, converted_cache, strip_only_stats);
 	}
 }
 
@@ -1075,6 +1240,100 @@ bool edit_pool_strip_obj(struct obj_data* obj, const struct obj_data* proto) {
 									  proto ? proto->affected : nullptr);
 	const bool dusted = apply_dust_to_affs(obj->affected, dust_of_obj(obj));
 	return restored || dusted;
+}
+
+namespace {
+
+EditPoolResistStripResult strip_resist_affects(
+	struct obj_affected_type* affs,
+	const struct obj_affected_type* proto_affs,
+	const PoolTotals& dust,
+	unsigned* nonedit_out = nullptr,
+	bool* dust_reapply_failed = nullptr) {
+	EditPoolResistStripResult res;
+	if(nonedit_out) {
+		*nonedit_out = 0u;
+	}
+	if(dust_reapply_failed) {
+		*dust_reapply_failed = false;
+	}
+	if(!affs || !proto_affs) {
+		return res;
+	}
+	const unsigned inst_imm = or_bits_at(affs, APPLY_IMMUNE);
+	const unsigned inst_mimm = or_bits_at(affs, APPLY_M_IMMUNE);
+	if(inst_imm == 0u && inst_mimm == 0u) {
+		return res;
+	}
+	const unsigned add_imm = inst_imm & ~or_bits_at(proto_affs, APPLY_IMMUNE);
+	const unsigned add_mimm = inst_mimm & ~or_bits_at(proto_affs, APPLY_M_IMMUNE);
+	if(add_imm == 0u && add_mimm == 0u) {
+		return res;
+	}
+	const unsigned editable = resist_editable_mask();
+	if(nonedit_out) {
+		*nonedit_out = (add_imm | add_mimm) & ~editable;
+	}
+	res.removed_immune = add_imm & editable;
+	res.removed_m_immune = add_mimm & editable;
+	if(!res.stripped()) {
+		return res;
+	}
+	bool freed = false;
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		if(affs[i].location == APPLY_IMMUNE || affs[i].location == APPLY_M_IMMUNE) {
+			const unsigned rm = affs[i].location == APPLY_IMMUNE
+									? res.removed_immune
+									: res.removed_m_immune;
+			const unsigned next = static_cast<unsigned>(affs[i].modifier) & ~rm;
+			affs[i].modifier = static_cast<int>(next);
+			if(next == 0u) {
+				affs[i].location = APPLY_NONE;
+				freed = true;
+			}
+		}
+	}
+	if(freed) {
+		/* Slot liberato: pool apply del proto rimasti fuori (es. SF floor). */
+		const int sf_before = sum_apply_arr(affs, APPLY_SPELLFAIL);
+		const int mr_before = sum_apply_arr(affs, APPLY_MANA_REGEN);
+		restore_proto_pool_affects(affs, proto_affs);
+		if(!apply_dust_to_affs(affs, dust) && dust_reapply_failed) {
+			*dust_reapply_failed = true;
+		}
+		res.pool_restored = sf_before != sum_apply_arr(affs, APPLY_SPELLFAIL) ||
+							mr_before != sum_apply_arr(affs, APPLY_MANA_REGEN);
+	}
+	return res;
+}
+
+} // namespace
+
+EditPoolResistStripResult edit_pool_strip_obj_resists(
+	struct obj_data* obj, const struct obj_data* proto) {
+	if(!obj || !proto) {
+		return {};
+	}
+	if(obj->obj_flags.type_flag == ITEM_CLAN_SYMBOL) {
+		return {};
+	}
+	const int cur = current_obj_vnum(obj);
+	if(cur > 0 && clan_symbol_is_listed_vnum(static_cast<unsigned>(cur))) {
+		return {};
+	}
+	if(obj_is_procarea_reward(obj)) {
+		return {};
+	}
+	bool dust_failed = false;
+	const EditPoolResistStripResult res =
+		strip_resist_affects(obj->affected, proto->affected, dust_of_obj(obj),
+							 nullptr, &dust_failed);
+	if(dust_failed) {
+		mudlog(LOG_SYSERR,
+			   "edit_pool_strip_obj_resists: obj vnum=%d inst=%llu no slot for dust reapply",
+			   cur, static_cast<unsigned long long>(obj->db_instance_id));
+	}
+	return res;
 }
 
 void edit_pool_credit_raw(struct char_edit_pool_data* pool, int hit, int mana,
@@ -1415,19 +1674,34 @@ void edit_pool_migrate_char(struct char_data* ch) {
 
 	PoolTotals tot;
 	std::unordered_map<unsigned long long, bool> converted_cache;
+	const bool already_migrated = ch->edit_pool.migrated != 0;
+	LoginStripOnlyStats strip_only_stats;
+	LoginStripOnlyStats* strip_only_ptr = already_migrated ? &strip_only_stats : nullptr;
 	for(int i = 0; i < MAX_WEAR; ++i) {
 		if(ch->equipment[i]) {
-			strip_equipped_pool(ch, ch->equipment[i], tot, &converted_cache);
+			strip_equipped_pool(ch, ch->equipment[i], tot, &converted_cache,
+								strip_only_ptr);
 		}
 	}
-	walk_objs(ch->carrying, tot, true, ch, &converted_cache);
+	walk_objs(ch->carrying, tot, true, ch, &converted_cache, strip_only_ptr);
+
+	if(already_migrated && strip_only_stats.objs_stripped > 0) {
+		mudlog(LOG_CHECK,
+			   "edit_pool: %s strip-only (gia' migrato, nessun accredito): "
+			   "oggetti=%d (stat/sf=%d, resist=%d, bit_resist=%d)",
+			   GET_NAME(ch), strip_only_stats.objs_stripped,
+			   strip_only_stats.stat_sf_objs, strip_only_stats.resist_objs,
+			   strip_only_stats.resist_bits);
+	}
 
 	/*
-	 * Strip sempre (idempotente). Credit solo per instance senza event
-	 * edit_pool (gia' convertite: strip-only, no riaccredito / no doppio credit
-	 * su refund di eq con apply residue).
+	 * PG gia' migrati (edit_pool.migrated != 0): strip-only completo (6 stat +
+	 * spellfail + resistenze), nessun accredito al pool (tutela contro doppi
+	 * accrediti su refund EQ da SQL o vecchi backup rent).
+	 * PG non ancora migrati: prima migrazione con accredito per instance senza
+	 * event edit_pool.
 	 */
-	const bool had_delta = !tot.empty();
+	const bool had_delta = !already_migrated && !tot.empty();
 	const char_edit_pool_data before = ch->edit_pool;
 	const sh_int before_sf = ch->edit_spellfail;
 	const sh_int before_over_sf = ch->overedit_spellfail;
@@ -1785,6 +2059,41 @@ void edit_pool_boot_migrate() {
 	catch(const odb::exception& e) {
 		mudlog(LOG_SYSERR, "edit_pool_boot_migrate: heal migrated: %s", e.what());
 	}
+
+	/*
+	 * Legacy drain/poison/charm: vecchie immunita' salvate come edit_value=100,
+	 * overedit_value=0. Sposta l'eccesso oltre cap_pc (50) in overedit_value,
+	 * come edit_pool_normalize_resist_edit_over al login. Idempotente.
+	 */
+	try {
+		odb::connection_ptr cp(db->connection());
+		auto& mc = static_cast<odb::mysql::connection&>(*cp);
+		MYSQL* h = mc.handle();
+		std::ostringstream legacy_sql;
+		legacy_sql << "UPDATE character_resistance SET "
+					  "overedit_value = LEAST(50, overedit_value + (edit_value - 50)), "
+					  "edit_value = 50 WHERE damage_type IN ("
+				   << IMM_POISON << ", " << IMM_DRAIN << ", " << IMM_CHARM
+				   << ") AND edit_value > 50";
+		if(mysql_query(h, legacy_sql.str().c_str()) != 0) {
+			mudlog(LOG_SYSERR,
+				   "edit_pool_boot_migrate: legacy drain/poison/charm normalize failed: %s",
+				   mysql_error(h));
+		} else {
+			const my_ulonglong n = mysql_affected_rows(h);
+			if(n > 0) {
+				mudlog(LOG_CHECK,
+					   "edit_pool_boot_migrate: normalized %llu legacy drain/poison/charm "
+					   "resistance row(s) with edit_value > 50",
+					   static_cast<unsigned long long>(n));
+			}
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR,
+			   "edit_pool_boot_migrate: legacy drain/poison/charm normalize: %s",
+			   e.what());
+	}
 #endif
 }
 
@@ -1815,55 +2124,7 @@ struct ResistStripOwner {
 	bool online = false;
 };
 
-[[nodiscard]] unsigned or_bits_at(const struct obj_affected_type* affs, int loc) {
-	unsigned out = 0;
-	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
-		if(affs[i].location == loc) {
-			out |= static_cast<unsigned>(affs[i].modifier);
-		}
-	}
-	return out;
-}
-
-[[nodiscard]] unsigned resist_editable_mask() {
-	unsigned m = 0;
-	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
-		if(edit_pool_resist_editable(rt)) {
-			m |= static_cast<unsigned>(rt.bit);
-		}
-	}
-	return m;
-}
-
-[[nodiscard]] std::string resist_bits_label(unsigned bits) {
-	std::string out;
-	for(const EditPoolResistType& rt : kEditPoolResistTypes) {
-		if((bits & rt.bit) != 0u) {
-			bits &= ~static_cast<unsigned>(rt.bit);
-			if(!out.empty()) {
-				out += ',';
-			}
-			out += rt.token;
-		}
-	}
-	if(bits != 0u) {
-		out += (out.empty() ? "0x" : ",0x");
-		std::ostringstream hex;
-		hex << std::hex << bits;
-		out += hex.str();
-	}
-	return out.empty() ? "-" : out;
-}
-
-[[nodiscard]] int pool_sum(const std::array<obj_affected_type, MAX_OBJ_AFFECT>& affs, int loc) {
-	int sum = 0;
-	for(const auto& a : affs) {
-		if(a.location == loc) {
-			sum += a.modifier;
-		}
-	}
-	return sum;
-}
+/* or_bits_at, resist_editable_mask e resist_bits_label sono definiti sopra. */
 
 void strip_send(struct char_data* ch, const std::string& text) {
 	if(ch == nullptr) {
@@ -1922,7 +2183,6 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 		}
 	}
 
-	const unsigned editable = resist_editable_mask();
 	std::vector<ResistStripInst> plans;
 	std::map<unsigned long long, ResistStripOwner> owners;
 	std::vector<std::string> skipped;
@@ -1990,28 +2250,32 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 			std::memcpy(proto_affs, proto->affected, sizeof(proto_affs));
 			extract_obj(proto);
 
-			const unsigned add_imm = inst_imm & ~or_bits_at(proto_affs, APPLY_IMMUNE);
-			const unsigned add_mimm = inst_mimm & ~or_bits_at(proto_affs, APPLY_M_IMMUNE);
-			if(add_imm == 0u && add_mimm == 0u) {
-				continue;
-			}
-			const unsigned nonedit = (add_imm | add_mimm) & ~editable;
+			std::array<obj_affected_type, MAX_OBJ_AFFECT> next_affs = affs;
+			unsigned nonedit = 0u;
+			bool dust_failed = false;
+			const EditPoolResistStripResult rres = strip_resist_affects(
+				next_affs.data(), proto_affs, dust_of_row(row), &nonedit, &dust_failed);
 			if(nonedit != 0u) {
 				skipped.push_back(who.str() + ": bit non editabili lasciati sull'oggetto: " +
 								  resist_bits_label(nonedit));
 			}
-			ResistStripInst plan;
-			plan.rm_imm = add_imm & editable;
-			plan.rm_mimm = add_mimm & editable;
-			if(plan.rm_imm == 0u && plan.rm_mimm == 0u) {
+			if(!rres.stripped()) {
 				continue;
 			}
 			if(row.owner_toon_id.null() || row.owner_toon_id.get() == 0) {
 				skipped.push_back(who.str() + ": nessun owner, lasciato sull'oggetto: immune=" +
-								  resist_bits_label(plan.rm_imm) +
-								  " m_immune=" + resist_bits_label(plan.rm_mimm));
+								  resist_bits_label(rres.removed_immune) +
+								  " m_immune=" + resist_bits_label(rres.removed_m_immune));
 				continue;
 			}
+			if(dust_failed) {
+				mudlog(LOG_SYSERR, "edit_pool_strip_resist: inst %llu no slot for dust reapply",
+					   static_cast<unsigned long long>(row.id));
+			}
+			ResistStripInst plan;
+			plan.rm_imm = rres.removed_immune;
+			plan.rm_mimm = rres.removed_m_immune;
+			plan.pool_restored = rres.pool_restored;
 			plan.id = row.id;
 			plan.owner_id = row.owner_toon_id.get();
 			plan.owner = row.owner_name.null() ? std::string("?") : row.owner_name.get();
@@ -2019,36 +2283,11 @@ void edit_pool_strip_resist(struct char_data* ch, bool apply) {
 			plan.prize = prize;
 			if(prize) {
 				prizes_touched.push_back(who.str() + ": togliere immune=" +
-										 resist_bits_label(add_imm & editable) +
-										 " m_immune=" + resist_bits_label(add_mimm & editable) +
+										 resist_bits_label(plan.rm_imm) +
+										 " m_immune=" + resist_bits_label(plan.rm_mimm) +
 										 " (confronto con lo snapshot di creazione)");
 			}
-
-			plan.affs = affs;
-			bool freed = false;
-			for(auto& a : plan.affs) {
-				if(a.location == APPLY_IMMUNE || a.location == APPLY_M_IMMUNE) {
-					const unsigned rm = a.location == APPLY_IMMUNE ? plan.rm_imm : plan.rm_mimm;
-					const unsigned next = static_cast<unsigned>(a.modifier) & ~rm;
-					a.modifier = static_cast<int>(next);
-					if(next == 0u) {
-						a.location = APPLY_NONE;
-						freed = true;
-					}
-				}
-			}
-			if(freed) {
-				/* Slot liberato: pool apply del proto rimasti fuori (es. SF floor). */
-				const int sf_before = pool_sum(plan.affs, APPLY_SPELLFAIL);
-				const int mr_before = pool_sum(plan.affs, APPLY_MANA_REGEN);
-				restore_proto_pool_affects(plan.affs.data(), proto_affs);
-				if(!apply_dust_to_affs(plan.affs.data(), dust_of_row(row))) {
-					mudlog(LOG_SYSERR, "edit_pool_strip_resist: inst %llu no slot for dust reapply",
-						   static_cast<unsigned long long>(row.id));
-				}
-				plan.pool_restored = sf_before != pool_sum(plan.affs, APPLY_SPELLFAIL) ||
-									 mr_before != pool_sum(plan.affs, APPLY_MANA_REGEN);
-			}
+			plan.affs = next_affs;
 
 			ResistStripOwner& ow = owners[plan.owner_id];
 			ow.name = plan.owner;

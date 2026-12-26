@@ -32,6 +32,7 @@
 #include "opinion.hpp"
 #include "procarea_band_stats.inc"
 #include "procarea_mob_themes.inc"
+#include "mud_color.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1403,6 +1404,25 @@ static void procarea_apply_boss_elemental_traits(char_data* mob) {
 	SET_BIT(mob->immune, IMM_BLUNT | IMM_PIERCE | IMM_SLASH);
 	mob->immune |= elemental_resist;
 	mob->susc &= ~elemental_mask;
+
+	/* Stessi tratti su base_resistance (unica base letta da SyncImmunities);
+	 * SetMobBaseResistance riallinea i bit base_* e fa il Sync. */
+	constexpr unsigned physical_mask = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+	for(std::size_t i = 0; i < mob->base_resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & elemental_mask) != 0u) {
+			SetMobBaseResistance(mob, static_cast<int>(i),
+				(elemental_m_immune & bit) != 0u ? 100 : 50);
+		}
+		else if(bit == IMM_CHARM) {
+			SetMobBaseResistance(mob, static_cast<int>(i), 100);
+		}
+		else if((bit & physical_mask) != 0u &&
+				mob->base_resistance[i] < 50) {
+			/* resist fisica, senza abbassare un'eventuale immunita' (+100). */
+			SetMobBaseResistance(mob, static_cast<int>(i), 50);
+		}
+	}
 }
 
 static constexpr int kProcLowBandMaxInclusive = 3;
@@ -2074,11 +2094,7 @@ static void procarea_announce_treasure_item(char_data* ch, struct obj_data* item
 
 [[nodiscard]] static std::string procarea_capitalize_label(std::string_view label) {
 	std::string s(label);
-	if(s.size() > 7 && s[1] == '$') {
-		s[7] = UPPER(s[7]);
-	} else if(!s.empty()) {
-		s[0] = UPPER(s[0]);
-	}
+	capitalize_mud_text(s);
 	return s;
 }
 
@@ -3578,6 +3594,9 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 
 	procarea_apply_band_combat(mob, template_band, archetype_index);
 	procarea_apply_hold_defense(mob, kind);
+	/* Prima di equip classe / scaling / SetRacialStuff: tutti chiamano
+	 * SyncImmunities, che rilegge solo base_resistance. */
+	CaptureImmunityBase(mob);
 	procarea_apply_aggressive(mob, template_band, kind);
 	ProcBossRollClass boss_roll = ProcBossRollClass::Cleric;
 	float none_mult = 1.0f;

@@ -582,6 +582,16 @@ struct char_data* CloneChar(struct char_data* ch, long nroom) {
 	mob->immune = ch->immune;
 	mob->M_immune = ch->M_immune;
 	mob->susc = ch->susc;
+	/* L'ombra e' NPC: SyncImmunities (eq clone, SetRacialStuff) rilegge solo
+	 * base_resistance e non somma gli edit del PG. Porta in base le resistenze
+	 * comprate dal PG; razza, classe ed eq li riapplica Sync. */
+	if(IS_PC(ch)) {
+		for(std::size_t i = 0; i < mob->base_resistance.size(); ++i) {
+			const int edits = static_cast<int>(ch->edit_resistance[i]) +
+				static_cast<int>(ch->overedit_resistance[i]);
+			SetMobBaseResistance(mob, static_cast<int>(i), static_cast<short>(edits));
+		}
+	}
 	mob->player.time = ch->player.time;
 
 	for(i = 0; i < 3; i++) {
@@ -1086,7 +1096,8 @@ float ProcAreaRacialFactor(struct char_data* ch) {
 	return procarea_racial_factor(ch);
 }
 
-float ProcAreaPowerIndex(struct char_data* ch) {
+float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
+								 struct obj_data* override_obj) {
 	if(ch == nullptr) {
 		return 0.0f;
 	}
@@ -1101,7 +1112,7 @@ float ProcAreaPowerIndex(struct char_data* ch) {
 	float immune_raw = 0.0f;
 
 	for(int i = 0; i < MAX_WEAR; i++) {
-		struct obj_data* item = ch->equipment[i];
+		struct obj_data* item = (i == override_slot) ? override_obj : ch->equipment[i];
 		if(item == nullptr) {
 			continue;
 		}
@@ -1161,6 +1172,10 @@ float ProcAreaPowerIndex(struct char_data* ch) {
 	defense += std::min(static_cast<float>(PROCAREA_POWER_IMMUNE_CAP), immune_raw);
 	const float equip_index = combat + defense + sustain;
 	return equip_index * procarea_racial_factor(ch);
+}
+
+float ProcAreaPowerIndex(struct char_data* ch) {
+	return ProcAreaPowerIndexWithSlot(ch, -1, nullptr);
 }
 
 ACTION_FUNC(do_setalign) {

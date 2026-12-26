@@ -116,6 +116,9 @@ struct ProcAreaInstance {
 	time_t clear_active_since = 0;
 	std::string owner_name;
 	std::vector<std::string> member_names;
+	/** Potenza (ProcAreaPowerIndex) di ogni PG al suo primo ingresso nell'istanza,
+	 *  per nome del PG reale. Base del tetto wear (+75) dentro la dimensione. */
+	std::unordered_map<std::string, float> entry_power_by_pc;
 	std::vector<long> room_vnums;
 	std::vector<long> treasure_vnums;
 	std::unordered_set<long> treasure_claimed;

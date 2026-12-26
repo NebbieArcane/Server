@@ -591,6 +591,21 @@ $c0014Consigli$c0007
   - Il cristallo e' la leva consapevole del rischio: piu' XP e oro
     si pagano con custodi piu' duri.
 
+$c0014Equipaggiamento dentro la dimensione$c0007
+Dentro la Dimensione Effimera puoi cambiare equipaggiamento
+liberamente su ogni slot (wear, wield, hold/grab, remove).
+Ogni PG ha pero' un tetto: la potenza del suo equipaggiamento non
+puo' superare di oltre 75 punti quella impressa al suo primo
+ingresso in quella dimensione. In gruppo ogni membro ha il suo
+tetto, calcolato sulla propria potenza d'ingresso.
+  - remove e' sempre libero.
+  - Se un pezzo porterebbe la potenza oltre il tetto, non viene
+    indossato e il gioco mostra la potenza che avresti e il limite
+    (es. 510 / 495).
+  - Con wear all vengono indossati i pezzi che restano nel tetto;
+    quelli che lo sforano vengono rifiutati uno per uno.
+  - Uscire e rientrare non cambia la potenza impressa all'ingresso.
+
 $c0014Dentro / con istanza attiva$c0007:
   dimensione info     - stato, nemici, tesori, portale
   dimensione record   - i tuoi record personali

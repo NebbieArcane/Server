@@ -66,6 +66,7 @@
 #include "weather.hpp"
 #include "procarea.hpp"
 #include "zone_slots.hpp"
+#include "mud_color.hpp"
 
 namespace Alarmud {
 
@@ -739,7 +740,9 @@ int CAN_SEE(struct char_data* s, struct char_data* o) {
 	if(!o || s->in_room < 0 || o->in_room < 0) {
 		return(FALSE);
 	}
-
+	if(s == o) {
+		return(TRUE);
+	}
 
 	if(o->invis_level > iSLev) {
 		return FALSE;
@@ -4592,6 +4595,17 @@ void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
 	}
 }
 
+/** APPLY_RES_<TIPO> su slot oggetto: modifier = punti (-100..+100) per quel tipo. */
+void resist_add_apply_res_points(ResistanceProfile& p, int loc, int mod) {
+	const int idx = ApplyResIndexFromLocation(loc);
+	if(idx < 0 || static_cast<std::size_t>(idx) >= p.v.size()) {
+		return;
+	}
+	const auto i = static_cast<std::size_t>(idx);
+	const int sum = static_cast<int>(p.v[i]) + std::clamp(mod, -100, 100);
+	p.v[i] = static_cast<short>(std::clamp(sum, -1000, 1000));
+}
+
 /** Eq indossato + affect su char (esclusi buff/debuff APPLY_RESISTANCE e
  *  protezioni legacy, gestiti dopo il cap in resist_apply_affect_layers). */
 [[nodiscard]] ResistanceProfile collect_eq_and_affect_points(const char_data* ch) {
@@ -4602,6 +4616,7 @@ void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
 		}
 		for(const auto& oa : obj->affected) {
 			resist_add_loc_points(p, oa.location, oa.modifier);
+			resist_add_apply_res_points(p, oa.location, oa.modifier);
 		}
 	}
 	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
@@ -4609,6 +4624,7 @@ void resist_add_loc_points(ResistanceProfile& p, int loc, int mod) {
 			continue;
 		}
 		resist_add_loc_points(p, af->location, af->modifier);
+		resist_add_apply_res_points(p, af->location, af->modifier);
 	}
 	return p;
 }
@@ -4887,6 +4903,22 @@ void OrObjectImmunities(char_data* ch, const obj_data* obj) {
 		default:
 			break;
 		}
+	}
+}
+
+void AddObjectApplyResToBase(char_data* ch, const obj_data* obj) {
+	if(ch == nullptr || obj == nullptr) {
+		return;
+	}
+	for(const auto& oa : obj->affected) {
+		const int idx = ApplyResIndexFromLocation(oa.location);
+		if(idx < 0 || static_cast<std::size_t>(idx) >= ch->base_resistance.size()) {
+			continue;
+		}
+		const auto i = static_cast<std::size_t>(idx);
+		const int sum = static_cast<int>(ch->base_resistance[i]) +
+			std::clamp(static_cast<int>(oa.modifier), -100, 100);
+		ch->base_resistance[i] = static_cast<short>(std::clamp(sum, -100, 100));
 	}
 }
 
@@ -7464,28 +7496,12 @@ char RandomChar() {
 
 char RemColorString(char * buffer)
 {
-    for(char* car = buffer; *car != '\0'; car++)
-    {
-        if(*car == '$' && toupper(*(car + 1)) == 'C')
-        {
-            char* next = car;
-            while (*next != '\0')
-            {
-                *next = *(next + 6);
-                next++;
-            }
-        }
-        else if(*car == '$' && *(car + 1) == '$' && toupper(*(car + 2)) == 'C')
-        {
-            char* next = car;
-            while (*next != '\0')
-            {
-                *next = *(next + 7);
-                next++;
-            }
-        }
-    }
-    return *buffer;
+	if(buffer == nullptr) {
+		return '\0';
+	}
+	const std::string stripped = strip_mud_colors(buffer);
+	std::memcpy(buffer, stripped.c_str(), stripped.size() + 1);
+	return *buffer;
 }
 std::string format_thousands(long long value) {
 	const bool neg = value < 0;

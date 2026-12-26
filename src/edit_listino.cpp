@@ -15,8 +15,8 @@
 #include "comm.hpp"
 #include "obj_value.hpp"
 #include "utility.hpp"
-#include "db.hpp"       /* read_object, real_object, obj_index, REAL */
 #include "handler.hpp"  /* extract_obj */
+#include "edit_caps.hpp"        /* baseline e tetti per pezzo */
 #include "edit_pool.hpp"        /* edit_pool_strip_resist */
 #include "object_instance.hpp"  /* object_instance_broker_resist_refund */
 
@@ -918,27 +918,28 @@ namespace {
 	return total;
 }
 
-/** Copia del prototipo (stesso metodo di AnalyzeObjEdit: read_object +
- *  extract_obj dal chiamante). nullptr se manca o se obj e' il proto in RAM. */
-[[nodiscard]] struct obj_data* load_distinct_proto_copy(const struct obj_data* obj) {
-	if(obj == nullptr) {
-		return nullptr;
-	}
-	const int iVNum = ResolvePrototypeVnum(obj);
-	const int rNum = real_object(iVNum);
-	if(rNum < 0 || obj_index[rNum].data == static_cast<const void*>(obj)) {
-		return nullptr;
-	}
-	return read_object(rNum, REAL);
+/** Tetto cap_obj della riga gestito qui e non da edit_caps (CON e' spenta). */
+[[nodiscard]] bool has_row_cap(const EditListinoEntry& e) {
+	return e.cap_obj > 0 && e.apply_loc != APPLY_CON &&
+		   !edit_cap_covers_location(e.apply_loc);
+}
+
+[[nodiscard]] bool row_cap_exceeded(const EditListinoEntry& e, long delta) {
+	return has_row_cap(e) && (e.sign < 0 ? -delta : delta) > e.cap_obj;
 }
 
 } // namespace
 
-std::string edit_listino_obj_step_flags(const struct obj_data* obj) {
+std::string edit_listino_obj_step_flags(const struct obj_data* obj,
+										const struct obj_data* baseline) {
 	if(obj == nullptr) {
 		return {};
 	}
-	struct obj_data* proto_copy = load_distinct_proto_copy(obj);
+	struct obj_data* owned_baseline = nullptr;
+	if(baseline == nullptr) {
+		owned_baseline = edit_cap_load_baseline(obj);
+		baseline = owned_baseline;
+	}
 	std::ostringstream os;
 	/* Una riga per ogni apply numerico con step>1 o cap_obj>0 presente sul pezzo. */
 	for(const auto& e : g_rows) {
@@ -975,26 +976,29 @@ std::string edit_listino_obj_step_flags(const struct obj_data* obj) {
 		if(!present) {
 			continue;
 		}
-		const long proto_total = proto_copy != nullptr
-			? total_apply_mod(proto_copy, e.apply_loc, -1, 0) : 0;
-		const long delta = total - proto_total;
+		const long base_total = baseline != nullptr
+			? total_apply_mod(baseline, e.apply_loc, -1, 0) : 0;
+		const long delta = total - base_total;
 		if(step > 1 && delta != 0 && (delta % step) != 0) {
 			os << "  $c0011Listino$c0007: " << e.label << " delta " << delta
-			   << " sul prototipo non e' multiplo dello step " << step
+			   << " sulla baseline non e' multiplo dello step " << step
 			   << ". Il pezzo resta valutato.\n\r";
 		}
-		if(e.cap_obj > 0 && e.sign < 0 && delta < -e.cap_obj) {
+		if(row_cap_exceeded(e, delta)) {
 			os << "  $c0011Listino$c0007: " << e.label << " delta " << delta
-			   << " oltre il cap di -" << e.cap_obj
-			   << " a pezzo. Il pezzo resta valutato.\n\r";
-		} else if(e.cap_obj > 0 && e.sign > 0 && delta > e.cap_obj) {
-			os << "  $c0011Listino$c0007: " << e.label << " delta " << delta
-			   << " oltre il cap di " << e.cap_obj
+			   << " oltre il cap di " << (e.sign < 0 ? -e.cap_obj : e.cap_obj)
 			   << " a pezzo. Il pezzo resta valutato.\n\r";
 		}
 	}
-	if(proto_copy != nullptr) {
-		extract_obj(proto_copy);
+	/* Tetti per pezzo: canali combinati, [delta] e [trasferimento] separati. */
+	for(const EditCapBreach& b :
+		edit_cap_piece_breaches(edit_cap_piece_state(obj, baseline), edit_cap_limits())) {
+		os << "  $c0011Listino$c0007: " << edit_cap_breach_label(b) << ' '
+		   << edit_cap_budget_tag(b.budget) << ' ' << b.value << " oltre il cap di "
+		   << b.limit << " a pezzo. Il pezzo resta valutato.\n\r";
+	}
+	if(owned_baseline != nullptr) {
+		extract_obj(owned_baseline);
 	}
 	return os.str();
 }
@@ -1019,20 +1023,23 @@ bool edit_listino_accept_obj_mod(const struct obj_data* obj, int slot, int new_m
 	}
 	const int step = edit_listino_entry_step(*e);
 	const long new_total = total_apply_mod(obj, loc, slot, new_mod);
-	struct obj_data* proto_copy = load_distinct_proto_copy(obj);
-	const long proto_total = proto_copy != nullptr
-		? total_apply_mod(proto_copy, loc, -1, 0) : 0;
-	if(proto_copy != nullptr) {
-		extract_obj(proto_copy);
+	struct obj_data* baseline = edit_cap_load_baseline(obj);
+	const long base_total = baseline != nullptr
+		? total_apply_mod(baseline, loc, -1, 0) : 0;
+	const EditCapPieceState caps = edit_cap_piece_state(
+		edit_cap_channels(obj, slot, new_mod), edit_cap_channels(baseline),
+		obj->db_instance_id, IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS) != 0);
+	if(baseline != nullptr) {
+		extract_obj(baseline);
 	}
-	const long delta = new_total - proto_total;
+	const long delta = new_total - base_total;
 
-	/* Lo step sul delta resta bloccante: il listino prezza il delta vs proto
+	/* Lo step sul delta resta bloccante: il listino prezza il delta vs baseline
 	 * con una divisione intera per lo step, quindi un delta non allineato
 	 * sotto-addebiterebbe. */
 	if(step > 1 && delta != 0 && (delta % step) != 0) {
 		err = "Il delta di " + e->label +
-			  " sul prototipo deve essere un multiplo di " + std::to_string(step) +
+			  " sulla baseline deve essere un multiplo di " + std::to_string(step) +
 			  " (delta diventerebbe " + std::to_string(delta) + ").\n\r";
 		return false;
 	}
@@ -1044,16 +1051,20 @@ bool edit_listino_accept_obj_mod(const struct obj_data* obj, int slot, int new_m
 			  " (il modificatore " + std::to_string(new_mod) +
 			  " non e' un multiplo di " + std::to_string(step) + ").\n\r";
 	}
-	if(e->cap_obj > 0 && e->sign < 0 && delta < -e->cap_obj) {
-		err += "Ricordati che il limite di " + e->label + " e' di -" +
-			   std::to_string(e->cap_obj) +
-			   " punti a pezzo (delta sul prototipo: " + std::to_string(delta) +
-			   ").\n\r";
-	} else if(e->cap_obj > 0 && e->sign > 0 && delta > e->cap_obj) {
+	if(row_cap_exceeded(*e, delta)) {
 		err += "Ricordati che il limite di " + e->label + " e' di " +
-			   std::to_string(e->cap_obj) +
-			   " punti a pezzo (delta sul prototipo: " + std::to_string(delta) +
+			   std::to_string(e->sign < 0 ? -e->cap_obj : e->cap_obj) +
+			   " punti a pezzo (delta sulla baseline: " + std::to_string(delta) +
 			   ").\n\r";
+	}
+	for(const EditCapBreach& b : edit_cap_piece_breaches(caps, edit_cap_limits())) {
+		if(!edit_cap_breach_touches(b, loc)) {
+			continue;
+		}
+		err += std::string("Ricordati che il limite di ") + edit_cap_breach_label(b) +
+			   " e' di " + std::to_string(b.limit) + " punti a pezzo per " +
+			   edit_cap_budget_tag(b.budget) + " (diventerebbe " +
+			   std::to_string(b.value) + ").\n\r";
 	}
 	return true;
 }

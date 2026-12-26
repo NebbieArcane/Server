@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <curl/curl.h>
+#include <filesystem>
 #include <random>
 #include <string>
 #include <string_view>
@@ -1532,18 +1533,28 @@ void assign_command_pointers() {
  *  Stuff for controlling the non-playing sockets (get name, pwd etc)       *
  ************************************************************************* */
 
-/* locate entry in p_table with entry->name == name. -1 mrks failed search */
-int find_name(char *name) {
-  FILE *fl;
-  char szFileName[41];
+/** Verifica se un PG esiste su DB (tabella toon) o come file .dat legacy. */
+[[nodiscard]] bool find_name(std::string_view name) {
+	if(name.empty()) {
+		return false;
+	}
+	const std::string key(name);
+	try {
+		if(toon_exists_in_db(key.c_str())) {
+			return true;
+		}
+	} catch(...) {
+	}
 
-  sprintf(szFileName, "%s/%s.dat", PLAYERS_DIR, lower(name));
-  if ((fl = fopen(szFileName, "r")) != NULL) {
-    fclose(fl);
-    return TRUE;
-  } else {
-    return FALSE;
-  }
+	std::string lowered;
+	lowered.reserve(key.size());
+	for(const unsigned char ch : key) {
+		lowered.push_back(static_cast<char>(std::tolower(ch)));
+	}
+	std::error_code ec;
+	const std::filesystem::path p =
+		std::filesystem::path(PLAYERS_DIR) / (lowered + ".dat");
+	return std::filesystem::is_regular_file(p, ec);
 }
 
 /**
@@ -2961,6 +2972,11 @@ NANNY_FUNC(con_nme) {
         return false;
       }
       SEND_TO_Q("Nome non valido. Scegline un'altro, per favore.\n\r", d);
+      SEND_TO_Q("Nome: ", d);
+      return false;
+    }
+    if (toon_name_is_reserved_in_history(tmp_name)) {
+      SEND_TO_Q("Questo nome e' riservato. Scegline un altro, per favore.\n\r", d);
       SEND_TO_Q("Nome: ", d);
       return false;
     }

@@ -664,6 +664,11 @@ void spell_golem(byte level, struct char_data* ch,
 		OrObjectImmunities(gol, piece);
 	}
 	CaptureImmunityBase(gol);
+	/* APPLY_RES_<TIPO> dei pezzi non indossati: punti sommati alla base. */
+	for(obj_data* piece : {boots, gloves, jacket, sleeves, leggings, helm}) {
+		AddObjectApplyResToBase(gol, piece);
+	}
+	SyncImmunities(gol);
 
 	act("$n esegue un $c0008rituale$c0007 sul mucchio di armature.", FALSE, ch, 0, 0,
 		TO_ROOM);

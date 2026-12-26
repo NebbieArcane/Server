@@ -45,6 +45,26 @@ void edit_pool_accumulate_obj_delta(const struct obj_data* obj,
  */
 bool edit_pool_strip_obj(struct obj_data* obj, const struct obj_data* proto);
 
+/** Esito dello strip-only delle resistenze editabili su un oggetto. */
+struct EditPoolResistStripResult {
+	unsigned removed_immune = 0;
+	unsigned removed_m_immune = 0;
+	bool pool_restored = false;
+
+	[[nodiscard]] bool stripped() const noexcept {
+		return removed_immune != 0u || removed_m_immune != 0u;
+	}
+};
+
+/**
+ * Strip-only delle resistenze editabili (APPLY_IMMUNE/APPLY_M_IMMUNE oltre il
+ * prototipo) su un singolo oggetto, senza accreditare nulla nel pool del PG.
+ * Esclude simboli del clan e premi procarea; preserva bit del prototipo, bit
+ * non editabili e polveri (dust_*). Se proto e' nullptr non tocca nulla.
+ */
+EditPoolResistStripResult edit_pool_strip_obj_resists(
+	struct obj_data* obj, const struct obj_data* proto);
+
 /**
  * Carica una copia temporanea del prototipo (base vnum, come la migrazione
  * pool: char_vnum, poi vnum, esclusi i 34k). nullptr se non risolvibile.
@@ -167,6 +187,12 @@ inline constexpr int kEditPoolResistFieldBase = 100;
 	return (bit & (IMM_DRAIN | IMM_POISON | IMM_CHARM)) != 0u ? 100 : 50;
 }
 
+/** Overedit drain/poison/charm: si paga come un edit normale (xp, rune o
+ *  misto). Tutti gli altri overedit restano a costo fisso xp + rune + oro. */
+[[nodiscard]] inline constexpr bool edit_pool_over_is_flexible(unsigned bit) {
+	return (bit & (IMM_DRAIN | IMM_POISON | IMM_CHARM)) != 0u;
+}
+
 /** Tipi non editabili sul PG: plus1..4 sono binari (0 o 100), sleep e nonmag
  *  non sono in vendita. Esclusi da editpool (show, acquisto, cap 0). */
 inline constexpr unsigned long kEditPoolResistNotEditable =
@@ -187,6 +213,13 @@ void edit_pool_normalize_resist_edit_over(int& edit, int& over, unsigned bit);
 
 /** Tipo resistenza del campo, nullptr se il campo non e' una resistenza. */
 [[nodiscard]] const EditPoolResistType* edit_pool_resist_type(EditPoolField field);
+
+/** Come edit_pool_over_is_flexible(bit), per campo editpool:
+ *  false se il campo non e' una resistenza. */
+[[nodiscard]] inline bool edit_pool_over_is_flexible(EditPoolField field) {
+	const EditPoolResistType* rt = edit_pool_resist_type(field);
+	return rt != nullptr && edit_pool_over_is_flexible(rt->bit);
+}
 
 /** Slot in resistance[]/edit_resistance[] per un bit IMM_*, -1 se non valido. */
 [[nodiscard]] int edit_pool_resist_slot(unsigned bit);
