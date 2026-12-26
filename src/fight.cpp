@@ -2008,17 +2008,19 @@ void raw_kill(struct char_data* ch,int killedbytype) {
 	/*
 	 *   return them from polymorph
 	 */
-	make_corpse(ch,killedbytype);
-	zero_rent(ch);
 	/* REQUIEM 2026: la MORTE in quest fa fallire l'incarico (penale). Rent/
 	 * quit/linkdeath NON fallisce (pulizia silenziosa in extract_char), e una
-	 * quest gia' completata (cooldown) non viene fatta fallire. */
+	 * quest gia' completata (cooldown) non viene fatta fallire.
+	 * Eseguito PRIMA di make_corpse/zero_rent cosi' polverizza contratto/oggetti
+	 * quest in inventario e chiude eventuali achievement prima dello spoglio. */
 	if(IS_PC(ch) && !IS_POLY(ch) && !QuestIsCompleted(ch) &&
 			(ch->specials.quest_ref != nullptr || affected_by_spell(ch, STATUS_QUEST))) {
 		send_to_char("$c0011Mi dispiace, hai fallito la tua quest!\n\r", ch);
 		mudlog(LOG_PLAYERS, "%s has failed the quest (death)!", GET_NAME(ch));
 		EndQuest(ch, true);
 	}
+	make_corpse(ch,killedbytype);
+	zero_rent(ch);
 	/* Real PC (after un-poly): instance death -> DarkStar temple. Poly/NPC: mob path. */
 	if(IS_PC(ch) && !IS_POLY(ch)) {
 		const long save_room =

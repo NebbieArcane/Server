@@ -2857,6 +2857,7 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 	if(t_desc) {
 		/* PG al menu: non e' in gioco; evita incantesimi/effetti su desc attivo */
 		if(was_pc && !ch_freed) {
+			ch->specials.rent_stripped = false;
 			ch->desc = nullptr;
 		}
 		/* Mob/poly gia' liberato: d->character / d->original non devono restare pendenti. */

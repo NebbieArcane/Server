@@ -917,6 +917,12 @@ void do_save_rent(struct char_data* ch, bool spill_overflow) {
 	if(!save_pc_valid(ch)) {
 		return;
 	}
+	struct char_data* strip_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (strip_pc != nullptr && strip_pc->specials.rent_stripped)) {
+		const char* who = (strip_pc && GET_NAME(strip_pc)) ? GET_NAME(strip_pc) : (GET_NAME(ch) ? GET_NAME(ch) : "?");
+		mudlog(LOG_SAVE, "do_save_rent: skip post-strip save for %s", who);
+		return;
+	}
 
 #if USE_MYSQL
 	InventoryOverflowHold ov_hold;
@@ -1133,6 +1139,10 @@ void schedule_inventory_save(struct char_data* ch) {
 	if(!save_pc_valid(ch) || !IS_PC(ch)) {
 		return;
 	}
+	struct char_data* strip_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (strip_pc != nullptr && strip_pc->specials.rent_stripped)) {
+		return;
+	}
 #if INVENTORY_SAVE_DEBOUNCE
 	ch->inventory_save_due_pulse = pulse + static_cast<unsigned long>(INVENTORY_SAVE_DEBOUNCE_SEC) *
 											   PULSE_PER_SEC;
@@ -1151,6 +1161,12 @@ ACTION_FUNC(do_save) {
 
 	if(ch == NULL) {
 		mudlog(LOG_SYSERR, "ch == NULL in do_save (act.other.c)");
+		return;
+	}
+	struct char_data* strip_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (strip_pc != nullptr && strip_pc->specials.rent_stripped)) {
+		const char* who = (strip_pc && GET_NAME(strip_pc)) ? GET_NAME(strip_pc) : (GET_NAME(ch) ? GET_NAME(ch) : "?");
+		mudlog(LOG_SAVE, "do_save: skip post-strip save for %s", who);
 		return;
 	}
 	if(!save_pc_valid(ch)) {

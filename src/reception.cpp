@@ -1171,6 +1171,9 @@ void old_obj_store_to_char(struct char_data* ch, struct old_obj_file_u* st)
 // date  +%s --date='TZ="Europe/Rome" 00:00 today'
 #define MUD_REBOOT_TIME 1516316400
 void load_char_objs(struct char_data* ch, bool ghost) {
+	if(ch != nullptr) {
+		ch->specials.rent_stripped = false;
+	}
 	FILE* fl;
 	bool found = FALSE;
 	long timegold;
@@ -1868,10 +1871,19 @@ void collect_char_inventory_flat(struct char_data* ch, struct obj_cost* cost, st
 }
 
 void save_obj(struct char_data* ch, struct obj_cost* cost, int bDelete) {
+	if(ch == nullptr) {
+		return;
+	}
+	struct char_data* save_pc = save_char_resolve_pc(ch);
+	if(ch->specials.rent_stripped || (save_pc != nullptr && save_pc->specials.rent_stripped)) {
+		const char* who = (save_pc && GET_NAME(save_pc)) ? GET_NAME(save_pc) : (GET_NAME(ch) ? GET_NAME(ch) : "?");
+		mudlog(LOG_SAVE, "save_obj: skip post-strip save for %s", who);
+		return;
+	}
+
 	static struct obj_file_u st;
 	std::vector<inventory_flat_item> rent_flat;
 #if USE_MYSQL && INVENTORY_SAVE_INCREMENTAL
-	struct char_data* save_pc = IS_POLY(ch) ? ch->desc->original : ch;
 	const bool collect_rent_flat =
 		save_pc != nullptr && toon_is_migrated_by_name(GET_NAME(save_pc));
 	if(collect_rent_flat) {
@@ -1900,6 +1912,14 @@ void save_obj(struct char_data* ch, struct obj_cost* cost, int bDelete) {
 			   st.number, GET_NAME(ch), GET_GOLD(ch));
 
 		fill_obj_file_u(ch, cost, &st, 1);
+		ch->specials.rent_stripped = true;
+		if(save_pc != nullptr) {
+			save_pc->specials.rent_stripped = true;
+		}
+		clear_inventory_save_pending(ch);
+		if(save_pc != nullptr && save_pc != ch) {
+			clear_inventory_save_pending(save_pc);
+		}
 		return;
 	}
 #endif
@@ -1916,6 +1936,16 @@ void save_obj(struct char_data* ch, struct obj_cost* cost, int bDelete) {
 	update_file(ch, &st, collect_rent_flat ? &rent_flat : nullptr);
 	mudlog(LOG_PLAYERS, "Saved  %d objects of %s:%d",
 		   st.number, GET_NAME(ch), GET_GOLD(ch));
+	if(bDelete) {
+		ch->specials.rent_stripped = true;
+		if(save_pc != nullptr) {
+			save_pc->specials.rent_stripped = true;
+		}
+		clear_inventory_save_pending(ch);
+		if(save_pc != nullptr && save_pc != ch) {
+			clear_inventory_save_pending(save_pc);
+		}
+	}
 }
 
 

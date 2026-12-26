@@ -872,6 +872,7 @@ struct char_special_data {
 	unsigned long act; /* flags for NPC behavior */
 
 	sh_int apply_saving_throw[MAX_SAVES]; /* Saving throw (Bonuses)  */
+	bool rent_stripped; /* true dopo lo strip del rent: blocca salvataggi inventario post-strip */
 
 };
 
