@@ -80,6 +80,7 @@
 #include "toon_migration.hpp"
 #include "toon_nuke_blacklist.hpp"
 #include "edit_portal_lock.hpp"
+#include "edit_listino.hpp" /* do_listino */
 #include "toon_rename.hpp"
 #include "utility.hpp"
 #include "vt_screen.hpp" /* do_statusbar */
@@ -991,6 +992,7 @@ void assign_command_pointers() {
 	AddCommand( "look",                 do_look,            CMD_LOOK,                   POSITION_RESTING,   TUTTI                   );  /*   15 */
 	AddCommand( "score",                do_score,           CMD_SCORE,                  POSITION_DEAD,      TUTTI                   );
 	AddCommand( "edits",                do_edits,           CMD_EDITS,                  POSITION_DEAD,      PRINCIPE                );
+	AddCommand( "listino",              do_listino,         CMD_LISTINO,                POSITION_DEAD,      TUTTI                   );
 	AddCommand( "configure",            do_configure,       CMD_CONFIGURE,              POSITION_DEAD,      QUESTMASTER             );
 	AddCommand( "dispelconf",           do_dispelconf,      CMD_DISPELCONF,             POSITION_DEAD,      QUESTMASTER             ); /* alias → configure dispel */
 	AddCommand( "say",                  do_new_say,         CMD_SAY,                    POSITION_RESTING,   TUTTI                   );

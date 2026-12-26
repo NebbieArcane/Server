@@ -6,6 +6,7 @@
 #define __EDIT_LISTINO_HPP
 
 #include "flags.hpp"
+#include "typedefs.hpp" /* ACTION_FUNC */
 
 #include <cstddef>
 #include <string>
@@ -227,6 +228,11 @@ edit_listino_obj_step_flags(const struct obj_data* obj,
  */
 [[nodiscard]] bool edit_listino_accept_obj_mod(const struct obj_data* obj, int slot,
 											   int new_mod, std::string& err);
+
+/** Comando giocatore "listino" [eq|pg|tutto|<filtro>|simula ...]:
+ *  listino edit live in gioco + simulazione costi (xp, rune, oro).
+ *  Implementato in edit_listino_cmd.cpp. */
+ACTION_FUNC(do_listino);
 
 /** Handler wiz: configure editpool [set|reset|help]. Solo righe on_pc=1 + regole. */
 void edit_listino_wiz(struct char_data* ch, const char* arg);
