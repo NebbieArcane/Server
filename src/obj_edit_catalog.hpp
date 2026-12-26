@@ -91,6 +91,8 @@ struct ObjEditMalusSplit {
  * se split_out != nullptr viene riempito.
  * Se other_worn_edited_dam >= 0 e l'edit tocca il dam → tetto 30
  * (somma delta vs proto su pezzi ITEM2_EDIT *indossati*, escluso questo).
+ * Se other_owned_edited_hr >= 0 e l'edit tocca l'hitroll → tetto 42 (idem, delta
+ * + trasferimento); chi e' gia' oltre e' bloccato solo se peggiora.
  * allow_combat_merge: se true e hr==dr (o hr==sp), accorpa in HITNDAM/HITNSP;
  * altrimenti lascia gli slot combat separati (scelta giocatore via UI).
  */
@@ -102,7 +104,8 @@ struct ObjEditMalusSplit {
 											  bool clear_slot = false,
 											  int other_owned_edited_spellfail = -1,
 											  bool allow_combat_merge = false,
-											  ObjEditMalusSplit* split_out = nullptr);
+											  ObjEditMalusSplit* split_out = nullptr,
+											  int other_owned_edited_hr = -1);
 
 /** Imposta affect target (stessa logica di quote). Restituisce false se invalido.
  *  clear_slot: libera lo slot (bonus positivo gratis).
@@ -114,7 +117,8 @@ struct ObjEditMalusSplit {
 											  int other_worn_edited_sp = -1,
 											  bool clear_slot = false,
 											  int other_owned_edited_spellfail = -1,
-											  bool allow_combat_merge = false);
+											  bool allow_combat_merge = false,
+											  int other_owned_edited_hr = -1);
 
 [[nodiscard]] int object_affect_current_modifier(const struct obj_data* obj,
 												 int location) noexcept;
@@ -139,8 +143,8 @@ struct ObjEditMalusSplit {
 
 /**
  * Breakdown delta combat pezzo vs baseline: full / broker / wiz.
- * I tetti pezzo usano solo wiz (HR<=2, dam+sp<=2); il personaggio DAM+SP
- * usa i delta full (come object_edit_*_edited_delta).
+ * I tetti pezzo usano solo wiz (HR<=2, dam+sp<=2, vedi edit_caps); il
+ * personaggio (DAM+SP, hitroll) usa i delta full (object_edit_*_edited_delta).
  */
 struct ObjEditCombatWizCaps {
 	int hr_full = 0;
@@ -194,6 +198,9 @@ object_edit_combat_wiz_caps(const struct obj_data* obj) noexcept;
 
 /** true se location puo' cambiare lo spellpower effettivo del pezzo. */
 [[nodiscard]] bool object_edit_location_affects_spellpower(int location) noexcept;
+
+/** true se location puo' cambiare l'hitroll effettivo del pezzo. */
+[[nodiscard]] bool object_edit_location_affects_hitroll(int location) noexcept;
 
 /** true se location tocca APPLY_SPELLFAIL. */
 [[nodiscard]] bool object_edit_location_affects_spellfail(int location) noexcept;

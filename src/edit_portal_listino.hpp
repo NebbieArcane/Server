@@ -23,21 +23,7 @@
 
 namespace Alarmud {
 
-/** Massimo listino edits per pezzo (STR/DEX/WIS/INT/CHR). */
-inline constexpr int kObjEditMaxStatPerPiece = 3;
-/** Hitroll delta (wiz) per pezzo; i trasferimenti broker non consumano questo tetto. */
-inline constexpr int kObjEditMaxHitrollPerPiece = 2;
-/**
- * Damroll/spellpower: sul pezzo la somma dei delta wiz (DAM+HITNDAM)+(SP+HITNSP)
- * e' al massimo 2. I trasferimenti broker sono un budget separato e non contano.
- */
-inline constexpr int kObjEditMaxDamrollPerPiece = 2;
-inline constexpr int kObjEditMaxSpellpowerPerPiece = 2;
-inline constexpr int kObjEditMaxDamSpPerPiece = 2;
-/** Tetto personaggio DAM+SP combinato (come EditAffectBroker / show edits). */
-inline constexpr int kObjEditMaxDamSpEditableTotal = 30;
-/** Hitroll editato totale (2/pezzo x 21 slot, escluso simbolo clan). */
-inline constexpr int kObjEditMaxHitrollEditableTotal = 42;
+/* Tetti per pezzo e per personaggio (stats, hitroll, dam+sp, armor): edit_caps. */
 /** Spellfail: step -5, per pezzo fino a -100 oltre proto; tetto personaggio 100. */
 inline constexpr int kObjEditSpellfailStep = -5;
 inline constexpr int kObjEditSpellfailMinTotal = -100;

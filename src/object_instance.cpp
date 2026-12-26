@@ -27,6 +27,8 @@
 #include "toon_migration.hpp"
 #include "reception.hpp"
 #include "modify.hpp"
+#include "mud_color.hpp"
+#include "edit_caps.hpp"
 #include "edit_pool.hpp"
 #include "edit_listino.hpp"
 #include "obj_value.hpp"
@@ -217,7 +219,7 @@ std::string truncate_for_diff(const std::string& s, size_t maxn = 40) {
 }
 
 std::string apply_loc_name(short loc) {
-	if(loc >= 0 && loc <= APPLY_SKIP) {
+	if(loc >= 0 && loc < E_APPLY_COUNT) {
 		return apply_types[loc];
 	}
 	return "loc" + std::to_string(loc);
@@ -1522,7 +1524,7 @@ void trim_segment(std::string& s) {
 }
 
 [[nodiscard]] int resolve_apply_name(const std::string& name) {
-	for(int loc = 0; loc <= APPLY_SKIP; ++loc) {
+	for(int loc = 0; loc < E_APPLY_COUNT; ++loc) {
 		if(apply_types[loc] && *apply_types[loc] != '\n' && name == apply_types[loc]) {
 			return loc;
 		}
@@ -2018,6 +2020,19 @@ bool object_instance_normalize_stored(unsigned* item_number,
 			changed = true;
 		}
 	}
+
+	if(!changed && (!instance_id || *instance_id == 0)) {
+		unsigned base = 0;
+		const unsigned long long id =
+			clan_symbol_find_active_instance(*item_number, &base);
+		if(id != 0 && base > 0) {
+			*item_number = base;
+			if(instance_id) {
+				*instance_id = id;
+			}
+			changed = true;
+		}
+	}
 	return changed;
 }
 
@@ -2036,6 +2051,17 @@ obj_data* object_instance_load_stored(int item_number, unsigned long long instan
 		unsigned base = 0;
 		const unsigned long long id =
 			object_instance_find_by_legacy_edit(static_cast<unsigned>(item_number), &base);
+		if(id != 0) {
+			struct obj_data* obj = object_instance_materialize(id);
+			if(obj) {
+				return obj;
+			}
+		}
+	}
+
+	if(item_number > 0) {
+		const unsigned long long id =
+			clan_symbol_find_active_instance(static_cast<unsigned>(item_number));
 		if(id != 0) {
 			struct obj_data* obj = object_instance_materialize(id);
 			if(obj) {
@@ -2912,14 +2938,8 @@ void add_edit_deltas(const AffectTotals& edited, const AffectTotals& proto,
 	}
 }
 
-/* Listino edits (nebbiearcane.it/listino-edits): tetti PG / per pezzo. */
+/* Listino edits (nebbiearcane.it/listino-edits): i tetti sono in edit_caps. */
 constexpr int kListinoMaxPieces = 21;
-constexpr int kListinoMaxDamSp = 30;
-constexpr int kListinoPerPieceDam = 2;
-constexpr int kListinoPerPieceHr = 2;
-constexpr int kListinoPerPieceArmor = -40;
-constexpr int kListinoPerPieceStat = 3;
-constexpr int kListinoMaxHitroll = kListinoPerPieceHr * kListinoMaxPieces;
 
 constexpr unsigned long kListinoSpellBits =
 	AFF_TELEPATHY | AFF_GLOBE_DARKNESS | AFF_WATERBREATH | AFF_TRUE_SIGHT |
@@ -2983,39 +3003,8 @@ void append_bit_names_filtered(std::ostringstream& out, unsigned long bits,
 	}
 }
 
-/* Toglie $cNNNN e $$cNNNN solo se dopo la c ci sono 4 cifre.
- * color_code_at / ParseAnsiColors non richiedono le cifre, quindi
- * un helper locale: evito di mangiare testi tipo $corazza$. */
-std::string strip_color_codes(const std::string& s) {
-	std::string out;
-	out.reserve(s.size());
-	for(std::size_t i = 0; i < s.size();) {
-		if(s[i] == '$') {
-			std::size_t digits = 0;
-			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
-				digits = i + 2;
-			}
-			else if(i + 2 < s.size() && s[i + 1] == '$' &&
-					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
-				digits = i + 3;
-			}
-			if(digits != 0 && digits + 3 < s.size() &&
-			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
-				i = digits + 4;
-				continue;
-			}
-		}
-		out.push_back(s[i]);
-		++i;
-	}
-	return out;
-}
-
 std::string short_label(const std::string& short_desc) {
-	std::string s = strip_color_codes(short_desc);
+	std::string s = strip_mud_colors(short_desc);
 	while(!s.empty() && s.front() == ' ') {
 		s.erase(s.begin());
 	}
@@ -3267,20 +3256,16 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 			add_edit_deltas(edited, baseline, data.numeric_totals, data.bit_added,
 							data.bit_removed);
 
-			/* Delta combat = differenza sui canali effective, non slot-per-slot. */
-			const long long piece_hr =
-				(affect_num(edited, APPLY_HITROLL) + affect_num(edited, APPLY_HITNDAM) +
-				 affect_num(edited, APPLY_HITNSP)) -
-				(affect_num(baseline, APPLY_HITROLL) + affect_num(baseline, APPLY_HITNDAM) +
-				 affect_num(baseline, APPLY_HITNSP));
-			const long long piece_dam =
-				(affect_num(edited, APPLY_DAMROLL) + affect_num(edited, APPLY_HITNDAM)) -
-				(affect_num(baseline, APPLY_DAMROLL) + affect_num(baseline, APPLY_HITNDAM));
-			const long long piece_sp =
-				(affect_num(edited, APPLY_SPELLPOWER) + affect_num(edited, APPLY_HITNSP)) -
-				(affect_num(baseline, APPLY_SPELLPOWER) +
-				 affect_num(baseline, APPLY_HITNSP));
-			const long long d_ac = affect_delta(edited, baseline, APPLY_AC);
+			/* Tetti per pezzo: canali effective, [delta] e [trasferimento] separati. */
+			auto channels_of = [](const AffectTotals& t) {
+				return edit_cap_channels_from([&t](int loc) {
+					return static_cast<long>(affect_num(t, static_cast<short>(loc)));
+				});
+			};
+			const EditCapPieceState caps = edit_cap_piece_state(
+				channels_of(edited), channels_of(baseline), inst.id,
+				IS_SET(static_cast<unsigned long>(inst.extra_flags2),
+					   ITEM2_PAID_MALUS) != 0);
 
 			std::ostringstream w;
 			bool any_w = false;
@@ -3291,25 +3276,24 @@ enum class EditTotalsStatus { Ok, NoDb, DbError, NotFound };
 				w << msg;
 				any_w = true;
 			};
-			if(piece_dam > kListinoPerPieceDam) {
-				push_w("dam+" + std::to_string(piece_dam));
-			}
-			if(piece_sp > kListinoPerPieceDam) {
-				push_w("sp+" + std::to_string(piece_sp));
-			}
-			if(piece_hr > kListinoPerPieceHr) {
-				push_w("hr+" + std::to_string(piece_hr));
-			}
-			if(d_ac < kListinoPerPieceArmor) {
-				push_w("ac" + std::to_string(d_ac));
-			}
-			for(short st : {static_cast<short>(APPLY_STR), static_cast<short>(APPLY_DEX),
-							static_cast<short>(APPLY_CON), static_cast<short>(APPLY_INT),
-							static_cast<short>(APPLY_WIS), static_cast<short>(APPLY_CHR)}) {
-				const long long ds = affect_delta(edited, baseline, st);
-				if(ds > kListinoPerPieceStat) {
-					push_w(apply_loc_name(st) + "+" + std::to_string(ds));
+			for(const EditCapBreach& b : edit_cap_piece_breaches(caps, edit_cap_limits())) {
+				std::string what;
+				switch(b.channel) {
+				case EditCapChannel::DamSp:
+					what = "dam+sp ";
+					break;
+				case EditCapChannel::Hitroll:
+					what = "hr ";
+					break;
+				case EditCapChannel::Armor:
+					what = "ac ";
+					break;
+				case EditCapChannel::Stat:
+					what = apply_loc_name(static_cast<short>(b.stat_location)) + " ";
+					break;
 				}
+				push_w(what + (b.value > 0 ? "+" : "") + std::to_string(b.value) + " " +
+					   edit_cap_budget_tag(b.budget));
 			}
 			if(any_w) {
 				data.piece_warn.push_back(short_label(inst.short_desc) + " (" + w.str() +
@@ -3462,7 +3446,7 @@ void append_edits_wrapped(std::ostringstream& out, std::string_view label,
 	std::string w;
 	bool first = true;
 	while(in >> w) {
-		const std::size_t vis = strip_color_codes(w).size();
+		const std::size_t vis = strip_mud_colors(w).size();
 		if(!first && x + 1 + vis > kEditsWidth - 2) {
 			out << "\n\r" << std::string(lead, ' ');
 			x = lead;
@@ -3654,10 +3638,10 @@ std::string format_edit_totals_player(const EditTotalsData& data, bool italian,
 					  ")$c0007";
 	}
 	eq_line(italian ? "Pezzi" : "Pieces", data.n_instances, kListinoMaxPieces, pieces_note);
-	eq_line(italian ? "DANNO+POT" : "DAM+SP", tot_dam_sp, kListinoMaxDamSp,
+	eq_line(italian ? "DANNO+POT" : "DAM+SP", tot_dam_sp, edit_cap_limits().pc_dam_sp,
 			"  $c0008(" + std::string(italian ? "DANNO " : "DAM ") + std::to_string(tot_dam) +
 				(italian ? " + POT " : " + SP ") + std::to_string(tot_sp) + ")$c0007");
-	eq_line(italian ? "TPC" : "HITROLL", tot_hr, kListinoMaxHitroll, std::string());
+	eq_line(italian ? "TPC" : "HITROLL", tot_hr, edit_cap_limits().pc_hitroll, std::string());
 
 	append_edits_wrapped(out, "Stats", edits_stats_text(data, italian));
 	append_edits_wrapped(out, "Spell",
@@ -3700,10 +3684,10 @@ std::string format_edit_totals_staff(const EditTotalsData& data, bool italian,
 		return std::string(ratio_color(cur, maxv)) + edits_ratio(cur, maxv) + "$c0007";
 	};
 	append_edits_wrapped(out, italian ? "DANNO+POT" : "DAM+SP",
-						 ratio_text(tot_dam_sp, kListinoMaxDamSp) + "  $c0008(d" +
+						 ratio_text(tot_dam_sp, edit_cap_limits().pc_dam_sp) + "  $c0008(d" +
 							 std::to_string(tot_dam) + "+sp" + std::to_string(tot_sp) +
 							 ")$c0007");
-	append_edits_wrapped(out, italian ? "TPC" : "HR", ratio_text(tot_hr, kListinoMaxHitroll));
+	append_edits_wrapped(out, italian ? "TPC" : "HR", ratio_text(tot_hr, edit_cap_limits().pc_hitroll));
 	append_edits_wrapped(out, "AC", std::to_string(tot_ac));
 
 	append_edits_wrapped(out, "Stats", edits_stats_text(data, italian));
@@ -3862,7 +3846,7 @@ void send_edit_totals_page(struct char_data* ch, const std::string& text) {
 			continue;
 		}
 		++shown;
-		std::string title = strip_color_codes(p.short_desc);
+		std::string title = strip_mud_colors(p.short_desc);
 		while(!title.empty() && title.front() == ' ') {
 			title.erase(title.begin());
 		}
@@ -3982,7 +3966,7 @@ void object_instance_show_own_edits(struct char_data* ch, bool with_list) {
 	send_edit_totals_page(ch, text);
 }
 
-bool object_instance_owner_dam_sp_totals(const char* owner_name, ObjInstDamSpTotals& out) {
+bool object_instance_owner_combat_totals(const char* owner_name, ObjInstCombatTotals& out) {
 	out = {};
 	if(!owner_name || !*owner_name) {
 		return false;
@@ -4060,6 +4044,7 @@ bool object_instance_owner_dam_sp_totals(const char* owner_name, ObjInstDamSpTot
 
 		std::map<unsigned, AffectTotals> proto_cache;
 		std::map<unsigned long long, AffectTotals> create_cache;
+		long long tot_hr = 0;
 		long long tot_dam = 0;
 		long long tot_sp = 0;
 		for(const InstRef& inst : instances) {
@@ -4071,17 +4056,21 @@ bool object_instance_owner_dam_sp_totals(const char* owner_name, ObjInstDamSpTot
 				instance_uses_create_baseline(inst.source, inst.extra_flags2);
 			const AffectTotals& baseline = baseline_affects_for_instance(
 				inst.id, inst.base_vnum, use_create, create_cache, proto_cache);
+			tot_hr += affect_delta(edited, baseline, APPLY_HITROLL) +
+					  affect_delta(edited, baseline, APPLY_HITNDAM) +
+					  affect_delta(edited, baseline, APPLY_HITNSP);
 			tot_dam += affect_delta(edited, baseline, APPLY_DAMROLL) +
 					   affect_delta(edited, baseline, APPLY_HITNDAM);
 			tot_sp += affect_delta(edited, baseline, APPLY_SPELLPOWER) +
 					  affect_delta(edited, baseline, APPLY_HITNSP);
 		}
+		out.hr = tot_hr;
 		out.dam = tot_dam;
 		out.sp = tot_sp;
 		return true;
 	}
 	catch(const odb::exception& e) {
-		mudlog(LOG_SYSERR, "object_instance_owner_dam_sp_totals: %s", e.what());
+		mudlog(LOG_SYSERR, "object_instance_owner_combat_totals: %s", e.what());
 		return false;
 	}
 }
@@ -4579,12 +4568,13 @@ long object_instance_sum_broker_delta(unsigned long long instance_id, int locati
 	if(!db) {
 		return 0;
 	}
-	long sum = 0;
+	long running = 0;
 	try {
 		with_odb_tx(db, [&]() {
 			using EvQ = odb::query<object_instance_event>;
-			for(const auto& ev :
-				db->query<object_instance_event>(EvQ::instance_id == instance_id)) {
+			/* Ordine cronologico obbligatorio: il saldo si ferma a zero a ogni passo. */
+			for(const auto& ev : db->query<object_instance_event>(
+					(EvQ::instance_id == instance_id) + "ORDER BY" + EvQ::id + "ASC")) {
 				/* kind dedicato broker_transfer, o legacy affect_transfer. */
 				if(ev.kind != "broker_transfer" && ev.kind != "affect_transfer") {
 					continue;
@@ -4614,12 +4604,7 @@ long object_instance_sum_broker_delta(unsigned long long instance_id, int locati
 				if(!parse_detail_long(detail, "broker_delta", delta)) {
 					continue;
 				}
-				if(is_add) {
-					sum += delta;
-				}
-				else {
-					sum -= delta;
-				}
+				running = edit_cap_transfer_step(location, running, delta, is_add);
 			}
 			return true;
 		});
@@ -4628,7 +4613,7 @@ long object_instance_sum_broker_delta(unsigned long long instance_id, int locati
 		mudlog(LOG_SYSERR, "object_instance_sum_broker_delta: %s", e.what());
 		return 0;
 	}
-	return sum;
+	return running;
 }
 
 void object_instance_show_history(struct char_data* ch, unsigned long long instance_id) {
@@ -5690,34 +5675,6 @@ std::string object_instance_strip_ed_tokens(const char* keywords) {
 
 namespace {
 
-[[nodiscard]] std::string edit_desc_strip_colors(const std::string& s) {
-	std::string out;
-	out.reserve(s.size());
-	for(std::size_t i = 0; i < s.size();) {
-		if(s[i] == '$') {
-			std::size_t digits = 0;
-			if(i + 1 < s.size() && (s[i + 1] == 'c' || s[i + 1] == 'C')) {
-				digits = i + 2;
-			}
-			else if(i + 2 < s.size() && s[i + 1] == '$' &&
-					(s[i + 2] == 'c' || s[i + 2] == 'C')) {
-				digits = i + 3;
-			}
-			if(digits != 0 && digits + 3 < s.size() &&
-			   std::isdigit(static_cast<unsigned char>(s[digits])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 1])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 2])) &&
-			   std::isdigit(static_cast<unsigned char>(s[digits + 3]))) {
-				i = digits + 4;
-				continue;
-			}
-		}
-		out.push_back(s[i]);
-		++i;
-	}
-	return out;
-}
-
 [[nodiscard]] std::vector<std::string> edit_desc_words(std::string_view plain) {
 	std::vector<std::string> words;
 	std::string cur;
@@ -5772,41 +5729,27 @@ namespace {
 	return false;
 }
 
-void edit_desc_capitalize_first_visible(std::string& text) {
-	std::size_t i = 0;
-	while(i < text.size()) {
-		if(text[i] == '$') {
-			std::size_t j = i + 1;
-			if(j < text.size() && text[j] == '$') {
-				++j;
-			}
-			if(j < text.size() && (text[j] == 'c' || text[j] == 'C') &&
-			   j + 5 <= text.size()) {
-				i = j + 5;
-				continue;
-			}
-		}
-		const unsigned char uc = static_cast<unsigned char>(text[i]);
-		if(std::isalpha(uc)) {
-			text[i] = static_cast<char>(std::toupper(uc));
-			return;
-		}
-		if(!std::isspace(uc)) {
-			return;
-		}
-		++i;
-	}
-}
-
 } // namespace
+
+bool object_edit_keywords_valid_chars(std::string_view in) {
+	for(const char ch : in) {
+		const unsigned char uc = static_cast<unsigned char>(ch);
+		const bool ok = (uc >= 'a' && uc <= 'z') || (uc >= 'A' && uc <= 'Z') ||
+						(uc >= '0' && uc <= '9') || uc == ' ';
+		if(!ok) {
+			return false;
+		}
+	}
+	return true;
+}
 
 std::string object_edit_finalize_description(const std::string& body,
 											 std::string_view plain) {
 	std::string out = body;
-	edit_desc_capitalize_first_visible(out);
+	capitalize_mud_text(out);
 	std::string plain_buf;
 	if(plain.empty()) {
-		plain_buf = edit_desc_strip_colors(body);
+		plain_buf = strip_mud_colors(body);
 		plain = plain_buf;
 	}
 	while(!plain.empty() &&

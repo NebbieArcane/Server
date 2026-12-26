@@ -36,6 +36,7 @@
 #include "clan_symbol.hpp"
 /***************************  Local    include ************************************/
 #include "db_export.hpp"
+#include "mud_color.hpp"
 
 #if USE_MYSQL
 #include <odb/mysql/database.hxx>
@@ -359,7 +360,7 @@ struct ExportResult {
 }
 
 [[nodiscard]] const char* apply_loc_label(int loc) {
-	if(loc >= 0 && loc <= APPLY_SKIP && apply_types[loc] != nullptr &&
+	if(loc >= 0 && loc < E_APPLY_COUNT && apply_types[loc] != nullptr &&
 	   apply_types[loc][0] != '\n') {
 		return apply_types[loc];
 	}
@@ -621,24 +622,6 @@ enum SheetStat : int {
 	}
 }
 
-[[nodiscard]] std::string strip_mud_color(const char* s) {
-	std::string out;
-	if(s == nullptr) {
-		return out;
-	}
-	for(const char* p = s; *p;) {
-		if(p[0] == '$' && (p[1] == 'c' || p[1] == 'C') &&
-		   std::isdigit(static_cast<unsigned char>(p[2])) &&
-		   std::isdigit(static_cast<unsigned char>(p[3])) &&
-		   std::isdigit(static_cast<unsigned char>(p[4])) &&
-		   std::isdigit(static_cast<unsigned char>(p[5]))) {
-			p += 6;
-			continue;
-		}
-		out.push_back(*p++);
-	}
-	return out;
-}
 
 [[nodiscard]] std::string format_grant_by(int loc, int mod) {
 	std::string out;
@@ -1060,7 +1043,7 @@ void append_stat_block(std::string& line, const int checks[MAX_OBJ_AFFECT], int 
 
 		std::string nome = obj_name;
 		if(nome.empty()) {
-			nome = strip_mud_color(short_desc);
+			nome = (short_desc != nullptr) ? strip_mud_colors(short_desc) : std::string();
 		}
 
 		const bool clan = (type_flag == ITEM_CLAN_SYMBOL) ||

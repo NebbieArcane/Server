@@ -32,6 +32,7 @@
 #include "opinion.hpp"
 #include "procarea_band_stats.inc"
 #include "procarea_mob_themes.inc"
+#include "mud_color.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1403,6 +1404,25 @@ static void procarea_apply_boss_elemental_traits(char_data* mob) {
 	SET_BIT(mob->immune, IMM_BLUNT | IMM_PIERCE | IMM_SLASH);
 	mob->immune |= elemental_resist;
 	mob->susc &= ~elemental_mask;
+
+	/* Stessi tratti su base_resistance (unica base letta da SyncImmunities);
+	 * SetMobBaseResistance riallinea i bit base_* e fa il Sync. */
+	constexpr unsigned physical_mask = IMM_BLUNT | IMM_PIERCE | IMM_SLASH;
+	for(std::size_t i = 0; i < mob->base_resistance.size(); ++i) {
+		const unsigned bit = 1u << static_cast<unsigned>(i);
+		if((bit & elemental_mask) != 0u) {
+			SetMobBaseResistance(mob, static_cast<int>(i),
+				(elemental_m_immune & bit) != 0u ? 100 : 50);
+		}
+		else if(bit == IMM_CHARM) {
+			SetMobBaseResistance(mob, static_cast<int>(i), 100);
+		}
+		else if((bit & physical_mask) != 0u &&
+				mob->base_resistance[i] < 50) {
+			/* resist fisica, senza abbassare un'eventuale immunita' (+100). */
+			SetMobBaseResistance(mob, static_cast<int>(i), 50);
+		}
+	}
 }
 
 static constexpr int kProcLowBandMaxInclusive = 3;
@@ -2074,11 +2094,7 @@ static void procarea_announce_treasure_item(char_data* ch, struct obj_data* item
 
 [[nodiscard]] static std::string procarea_capitalize_label(std::string_view label) {
 	std::string s(label);
-	if(s.size() > 7 && s[1] == '$') {
-		s[7] = UPPER(s[7]);
-	} else if(!s.empty()) {
-		s[0] = UPPER(s[0]);
-	}
+	capitalize_mud_text(s);
 	return s;
 }
 
@@ -3578,6 +3594,9 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 
 	procarea_apply_band_combat(mob, template_band, archetype_index);
 	procarea_apply_hold_defense(mob, kind);
+	/* Prima di equip classe / scaling / SetRacialStuff: tutti chiamano
+	 * SyncImmunities, che rilegge solo base_resistance. */
+	CaptureImmunityBase(mob);
 	procarea_apply_aggressive(mob, template_band, kind);
 	ProcBossRollClass boss_roll = ProcBossRollClass::Cleric;
 	float none_mult = 1.0f;
@@ -4852,6 +4871,167 @@ bool instance_has_ranger(const ProcAreaInstance& inst) {
 
 void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst) {
 	roll_reward_weapon_impl(obj, procarea_reward_band(inst), procarea_instance_has_ranger(inst));
+}
+
+/* Nome generico "della Gilda dei Mercenari" per lo slot: il premio quest non usa
+ * il naming a tema delle dimensioni (keywords, short description, long a terra). */
+static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot slot,
+                                       bool is_shield, const char* owner_name = nullptr) {
+    if(item == nullptr) {
+        return;
+    }
+    struct GildaNaming { const char* kw; const char* sht; const char* lng; };
+    static const GildaNaming kShield = {
+        "scudo gilda mercenari",
+        "uno scudo della Gilda dei Mercenari",
+        "Uno scudo della Gilda dei Mercenari giace qui."
+    };
+    static const GildaNaming kBySlot[static_cast<int>(ProcRewardGearSlot::Count)] = {
+        { "lanterna gilda mercenari",  "una lanterna della Gilda dei Mercenari",    "Una lanterna della Gilda dei Mercenari giace qui." },
+        { "anello gilda mercenari",    "un anello della Gilda dei Mercenari",       "Un anello della Gilda dei Mercenari giace qui." },
+        { "amuleto gilda mercenari",   "un amuleto della Gilda dei Mercenari",      "Un amuleto della Gilda dei Mercenari giace qui." },
+        { "corazza gilda mercenari",   "una corazza della Gilda dei Mercenari",     "Una corazza della Gilda dei Mercenari giace qui." },
+        { "elmo gilda mercenari",      "un elmo della Gilda dei Mercenari",         "Un elmo della Gilda dei Mercenari giace qui." },
+        { "gambali gilda mercenari",   "dei gambali della Gilda dei Mercenari",     "Dei gambali della Gilda dei Mercenari giacciono qui." },
+        { "stivali gilda mercenari",   "degli stivali della Gilda dei Mercenari",   "Degli stivali della Gilda dei Mercenari giacciono qui." },
+        { "guanti gilda mercenari",    "dei guanti della Gilda dei Mercenari",      "Dei guanti della Gilda dei Mercenari giacciono qui." },
+        { "spallacci gilda mercenari", "degli spallacci della Gilda dei Mercenari", "Degli spallacci della Gilda dei Mercenari giacciono qui." },
+        { "mantello gilda mercenari",  "un mantello della Gilda dei Mercenari",     "Un mantello della Gilda dei Mercenari giace qui." },
+        { "cintura gilda mercenari",   "una cintura della Gilda dei Mercenari",     "Una cintura della Gilda dei Mercenari giace qui." },
+        { "bracciale gilda mercenari", "un bracciale della Gilda dei Mercenari",    "Un bracciale della Gilda dei Mercenari giace qui." },
+        { "arma gilda mercenari",      "un'arma della Gilda dei Mercenari",         "Un'arma della Gilda dei Mercenari giace qui." },
+        { "focus gilda mercenari",     "un focus della Gilda dei Mercenari",        "Un focus della Gilda dei Mercenari giace qui." },
+        { "orecchino gilda mercenari", "un orecchino della Gilda dei Mercenari",    "Un orecchino della Gilda dei Mercenari giace qui." },
+        { "visore gilda mercenari",    "un visore della Gilda dei Mercenari",       "Un visore della Gilda dei Mercenari giace qui." },
+    };
+    const GildaNaming* nm = &kShield;
+    if(!is_shield) {
+        const int idx = static_cast<int>(slot);
+        if(idx < 0 || idx >= static_cast<int>(ProcRewardGearSlot::Count)) {
+            return;
+        }
+        nm = &kBySlot[idx];
+    }
+    const auto assign = [](char*& field, const char* text) {
+        if(char* copy = strdup(text)) {
+            free(field);
+            field = copy;
+        }
+    };
+    if(owner_name == nullptr || owner_name[0] == '\0') {
+        assign(item->name, nm->kw);
+        assign(item->short_description, nm->sht);
+        assign(item->description, nm->lng);
+        return;
+    }
+    /* variante parley: stesso sostantivo/articolo, 'della Gilda dei Mercenari'
+     * sostituito con 'di <nome mob>' (es. 'uno scudo di Grok'). */
+    std::string owner(owner_name);
+    std::string owner_lc = owner;
+    for(char& c : owner_lc) { if(c >= 'A' && c <= 'Z') { c = static_cast<char>(c + 32); } }
+    auto subst = [](std::string in, const std::string& from, const std::string& to) {
+        const std::size_t p = in.find(from);
+        if(p != std::string::npos) { in.replace(p, from.size(), to); }
+        return in;
+    };
+    const std::string kw  = subst(nm->kw,  "gilda mercenari", owner_lc);
+    const std::string sht = subst(nm->sht, "della Gilda dei Mercenari", "di " + owner);
+    const std::string lng = subst(nm->lng, "della Gilda dei Mercenari", "di " + owner);
+    assign(item->name, kw.c_str());
+    assign(item->short_description, sht.c_str());
+    assign(item->description, lng.c_str());
+}
+
+/* Premio equip "come una dimensione effimera in solitaria" per le quest fisse.
+ * qtype 0 (caccia): banda dal potere del PG, cristallo arancione (come il mob,
+ * scalato sul potere). qtype 1/2 (salvataggio/ricerca): il potere non conta, la
+ * banda la da' il livello, colore verde->fucsia. Riusa il tiro statistiche reale
+ * del drop; il naming e' generico della Gilda. nullptr se fallisce. */
+struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus, const char* reward_name) {
+    ch = procarea_real_pc(ch);
+    if(ch == nullptr) {
+        return nullptr;
+    }
+    const int lvl = GetMaxLevel(ch);
+
+    /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 6-7, max banda 7);
+     * ricerca (qtype 2) arriva fino a fucsia (banda 9). */
+    const int max_band = (qtype == 1) ? 7 : (PROCAREA_TEMPLATE_BANDS - 1);
+    int base_band;
+    int crystal_idx;
+    if(qtype == 0) {
+        base_band = effective_band_from_power(ProcAreaPowerIndex(ch));
+        crystal_idx = static_cast<int>(ProcCrystalTier::Orange);
+    } else {
+        base_band = std::clamp(((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0, max_band);
+        crystal_idx = std::clamp(base_band / 2, 0, PROCAREA_CRYSTAL_COUNT - 1);
+    }
+
+    int band_shift = 0;
+    {
+        const ProcCrystalBalance& bal = procarea_crystal_balance(crystal_idx);
+        const int r = number(0, 99);
+        if(r < bal.band_down_pct) {
+            band_shift = -1;
+        } else if(r < bal.band_down_pct + bal.band_up_pct) {
+            band_shift = 1;
+        }
+    }
+    const int band = std::clamp(base_band + band_shift - band_malus, 0, max_band);
+
+    bool is_shield = false;
+    ProcRewardGearSlot slot = ProcRewardGearSlot::Light;
+    procarea_pick_random_treasure_loot(is_shield, slot, ch);
+
+    long vnum;
+    int sub_variant = 0;
+    if(is_shield) {
+        vnum = procarea_reward_shield_vnum_for_band(band);
+    } else if(slot == ProcRewardGearSlot::Wield) {
+        sub_variant = number(0, 2);
+        vnum = reward_gear_vnum(slot, band, sub_variant);
+    } else {
+        sub_variant = procarea_pick_gear_sub_variant(slot);
+        vnum = reward_gear_vnum(slot, band, sub_variant);
+    }
+    if(vnum < 0) {
+        return nullptr;
+    }
+    const int rnum = real_object(static_cast<int>(vnum));
+    if(rnum < 0) {
+        return nullptr;
+    }
+    struct obj_data* item = read_object(rnum, REAL);
+    if(item == nullptr) {
+        return nullptr;
+    }
+
+    /* contesto solo minimale: serve a scudo (group_max_level, modello solo) e ai
+     * bonus; per il gear non-scudo i campi non vengono letti. */
+    ProcAreaInstance stub{};
+    stub.solo_mode = true;
+    stub.group_max_level = lvl;
+    stub.crystal_tier = static_cast<ProcCrystalTier>(crystal_idx);
+    stub.crystal_resolved = true;
+
+    if(is_shield) {
+        procarea_roll_reward_shield(stub, item, ch, band);
+    } else if(slot == ProcRewardGearSlot::Wield) {
+        SET_BIT(item->obj_flags.extra_flags, ITEM_RESISTANT);
+        roll_reward_weapon_impl(item, band, HasClass(ch, CLASS_RANGER));
+        item->obj_flags.value[3] = std::clamp(sub_variant, 0, 2);
+    } else {
+        procarea_roll_reward_bonuses(stub, item, ch, slot == ProcRewardGearSlot::Body,
+                                     GET_ITEM_TYPE(item) == ITEM_ARMOR, false, band);
+    }
+
+    /* Flag prince come la Dimensione Effimera: ONLY_PRINCE solo per i Principi
+     * (lvl 51), altrimenti NO_PRINCE, cosi' i premi sub-51 restano indossabili
+     * (e diventano off-limits una volta Principe, in linea con le effimere). */
+    procarea_apply_reward_prince_flags(item, lvl);
+
+    mint_quest_reward_restring(item, slot, is_shield, reward_name);
+    return item;
 }
 
 bool is_hireling_mob(const char_data* mob) {

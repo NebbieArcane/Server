@@ -211,6 +211,9 @@ struct CompactCombatScope {
 /** ch lascia la stanza o il mondo: escono subito le righe compatte in sospeso
  *  in cui attacca o viene colpito (niente puntatori pendenti). */
 void compact_combat_forget(struct char_data* ch);
+/** Incantesimo d'arma gia' attivo sul bersaglio: in vista compatta il
+ *  messaggio "non succede nulla di nuovo" esce una sola volta per round. */
+bool CombatCompactShouldShowNoNewEffect(struct char_data* ch);
 DamageResult damage(struct char_data* ch, struct char_data* victim,int dam, int attacktype, int location);
 void death_cry(struct char_data* ch) ;
 void die(struct char_data* ch,int killedbytype, struct char_data* killer);

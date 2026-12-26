@@ -31,6 +31,15 @@ void clan_symbol_boot_migrate();
  */
 bool clan_symbol_is_listed_vnum(unsigned vnum);
 
+/**
+ * Cerca in clan_symbol una riga attiva (active = 1, instance_id IS NOT NULL)
+ * per vnum, verificando che la relativa object_instance non sia deleted.
+ * Restituisce instance_id (e opzionalmente base_vnum in out_base_vnum), o 0.
+ * Sicura sia dentro sia fuori una transazione ODB attiva.
+ */
+[[nodiscard]] unsigned long long
+clan_symbol_find_active_instance(unsigned vnum, unsigned* out_base_vnum = nullptr);
+
 /** true se ch puo' indossare questo simbolo (principe / vassallo / imm). */
 bool clan_symbol_can_wear(struct char_data* ch, const struct obj_data* obj);
 
@@ -90,6 +99,13 @@ void clan_mail_prince_left(const std::string& prince_name,
 inline void clan_symbol_boot_migrate() {}
 inline bool clan_symbol_is_listed_vnum(unsigned) {
 	return false;
+}
+inline unsigned long long clan_symbol_find_active_instance(unsigned,
+														   unsigned* out_base_vnum = nullptr) {
+	if(out_base_vnum) {
+		*out_base_vnum = 0;
+	}
+	return 0;
 }
 inline bool clan_symbol_can_wear(struct char_data*, const struct obj_data*) {
 	return true;

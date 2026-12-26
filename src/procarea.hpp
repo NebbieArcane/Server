@@ -163,6 +163,10 @@ enum class ProcRewardGearSlot : int {
 /** Vnum prototipo premio gear per slot, banda (0-9) e sotto-variante (lato doppio o tipo danno). */
 long procarea_reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant = 0);
 
+/** Premio equip "come una dimensione effimera solo" per le quest fisse (vedi
+ *  procarea_internal::mint_quest_reward). nullptr se non riesce. */
+struct obj_data* procarea_mint_quest_reward(struct char_data* ch, int qtype, int band_malus = 0, const char* reward_name = nullptr);
+
 /** Roll bonus/proc su copia runtime di un'arma premio (band effettiva >= 7: slay e cause). */
 void procarea_roll_reward_weapon(struct obj_data* obj, int template_band,
 								 bool instance_has_ranger = false);
@@ -187,9 +191,10 @@ long procarea_vnum_to_instance(long vnum);
 bool procarea_is_generated_room(long vnum);
 /** Aggiorna last_activity (e timer clear) per l'istanza che contiene vnum. */
 void procarea_touch_instance_activity(long vnum);
-/** In istanza: solo wield, zaino (back), torcia e hold con dual wield. */
-bool procarea_instance_wear_keyword_allowed(char_data* ch, long keyword);
-void procarea_send_instance_wear_denied(char_data* ch, long keyword);
+/** In istanza: wear libero su ogni slot se, messo obj in pos, la potenza del PG
+ *  non supera di oltre 75 punti quella impressa al suo primo ingresso.
+ *  Se nega, manda il messaggio al PG. Fuori istanza ritorna sempre true. */
+bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos);
 void procarea_on_mob_death(struct char_data* victim);
 /** Achievement: morte PG in stanza procarea generata. */
 void procarea_achievement_on_pc_death(struct char_data* victim);

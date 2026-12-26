@@ -5,8 +5,25 @@
 #ifndef __SPEC_PROCS3_HPP
 #define __SPEC_PROCS3_HPP
 /***************************  System  include ************************************/
+#include <string>
 /***************************  Local    include ************************************/
 namespace Alarmud {
+/* REQUIEM 2026 Quest fisse: gestione centralizzata di fine/fallimento quest e
+ * hook di movimento/equip per le quest di caccia. */
+void EndQuest(struct char_data* ch, bool failed);
+bool QuestIsCompleted(struct char_data* ch);
+void QuestHuntTryParley(struct char_data* mob);
+void QuestRemovePlacedObject(struct char_data* ch, long modifier);
+void QuestHuntOnEnterRoom(struct char_data* ch);
+bool QuestHuntWalkBlocked(struct char_data* ch, long new_room);
+bool QuestHuntGearLocked(struct char_data* ch);
+bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj);
+std::string QuestHintLine(struct char_data* ch);
+int QuestTargetZoneIndex(struct char_data* ch);
+struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx);
+bool QuestHintAlreadyGiven(struct char_data* ch);
+void QuestHintMarkGiven(struct char_data* ch);
+void QuestHintResetGiven(struct char_data* ch);
 MOBSPECIAL_FUNC(AcidBlob);
 OBJSPECIAL_FUNC(AntiSunItem);
 MOBSPECIAL_FUNC(Barbarian);

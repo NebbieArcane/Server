@@ -786,6 +786,28 @@ static void procarea_touch_instance(int instance_id) {
 	return false;
 }
 
+[[nodiscard]] static std::string procarea_entry_power_key(char_data* member) {
+	char_data* real = procarea_real_pc(member);
+	const char* name = real != nullptr ? GET_NAME(real) : GET_NAME(member);
+	if(name == nullptr) {
+		return {};
+	}
+	return std::string(name);
+}
+
+/** Registra la potenza d'ingresso del PG solo la prima volta: rientri o pezzi
+ *  tolti dentro non cambiano la base del tetto wear. */
+static void procarea_record_entry_power(ProcAreaInstance& inst, char_data* member) {
+	if(member == nullptr || !IS_PC(member)) {
+		return;
+	}
+	const std::string key = procarea_entry_power_key(member);
+	if(key.empty() || inst.entry_power_by_pc.find(key) != inst.entry_power_by_pc.end()) {
+		return;
+	}
+	inst.entry_power_by_pc.emplace(key, ProcAreaPowerIndex(member));
+}
+
 static void procarea_record_instance_members(ProcAreaInstance& inst,
 											 const std::vector<char_data*>& group) {
 	for(char_data* member : group) {
@@ -799,6 +821,7 @@ static void procarea_record_instance_members(ProcAreaInstance& inst,
 		if(!procarea_instance_has_member(inst, name)) {
 			inst.member_names.emplace_back(name);
 		}
+		procarea_record_entry_power(inst, member);
 	}
 }
 
@@ -2228,66 +2251,43 @@ void procarea_touch_instance_activity(long vnum) {
 	procarea_clear_timer_sync(*inst);
 }
 
-namespace {
+/** Margine sul tetto wear dentro l'istanza: potenza d'ingresso del PG + 75. */
+static constexpr float kProcInstanceWearPowerSlack = kProcSoloEntryPowerSlack;
 
-constexpr long kProcareaWearKeywordLight = 0;
-constexpr long kProcareaWearKeywordWield = 12;
-constexpr long kProcareaWearKeywordHold = 13;
-constexpr long kProcareaWearKeywordBack = 15;
-
-[[nodiscard]] char_data* procarea_wear_subject(const char_data* ch) {
-	if(ch == nullptr) {
-		return nullptr;
-	}
-	if(IS_POLY(ch) && ch->desc != nullptr && ch->desc->original != nullptr) {
-		return ch->desc->original;
-	}
-	return const_cast<char_data*>(ch);
-}
-
-[[nodiscard]] bool procarea_pc_has_dual_wield(const char_data* ch) {
-	char_data* tch = procarea_wear_subject(ch);
-	if(tch == nullptr || !IS_PC(tch)) {
-		return false;
-	}
-	return tch->skills[SKILL_DUAL_WIELD].learned > 0;
-}
-
-} // namespace
-
-bool procarea_instance_wear_keyword_allowed(char_data* ch, long keyword) {
-	if(ch == nullptr || !IS_PC(ch) || ch->in_room < 0 ||
+bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos) {
+	if(ch == nullptr || obj == nullptr || !IS_PC(ch) || ch->in_room < 0 ||
 	   !procarea_is_generated_room(ch->in_room)) {
 		return true;
 	}
-	switch(keyword) {
-	case kProcareaWearKeywordLight:
-	case kProcareaWearKeywordWield:
-	case kProcareaWearKeywordBack:
+	ProcAreaInstance* inst = procarea_internal::find_instance_by_vnum(ch->in_room);
+	if(inst == nullptr) {
 		return true;
-	case kProcareaWearKeywordHold:
-		return procarea_pc_has_dual_wield(ch);
-	default:
-		return false;
 	}
-}
 
-void procarea_send_instance_wear_denied(char_data* ch, long keyword) {
-	if(ch == nullptr) {
-		return;
+	const std::string key = procarea_entry_power_key(ch);
+	auto it = key.empty() ? inst->entry_power_by_pc.end() : inst->entry_power_by_pc.find(key);
+	if(it == inst->entry_power_by_pc.end()) {
+		/* PG senza record (es. immortale entrato con goto): fissa la base adesso. */
+		if(key.empty()) {
+			return true;
+		}
+		it = inst->entry_power_by_pc.emplace(key, ProcAreaPowerIndex(ch)).first;
 	}
-	if(keyword == kProcareaWearKeywordHold) {
-		send_to_char(
-			"Nella Dimensione Effimera la tua forma e' gia' stata impressa:\n\r"
-			"la mano libera la puoi usare solo con dual wield.\n\r",
-			ch);
-		return;
+
+	const float limit = it->second + kProcInstanceWearPowerSlack;
+	const float simulated = ProcAreaPowerIndexWithSlot(ch, pos, obj);
+	if(simulated <= limit) {
+		return true;
 	}
-	send_to_char(
-		"Nella Dimensione Effimera la tua forma e' gia' stata impressa all'ingresso:\n\r"
-		"qui puoi solo cambiare l'arma in mano, accendere una luce (torcia o candela, anche con "
-		"hold), o indossare lo zaino sulle spalle.\n\r",
-		ch);
+
+	const char* const desc = obj->short_description != nullptr ? obj->short_description : "questo oggetto";
+	std::ostringstream os;
+	os << "Nella Dimensione Effimera " << desc
+	   << " supera il limite di potenza impresso all'ingresso ("
+	   << static_cast<int>(std::lround(simulated)) << " / "
+	   << static_cast<int>(std::lround(limit)) << ").\n\r";
+	send_to_char(os.str().c_str(), ch);
+	return false;
 }
 
 void procarea_boot_zone() {
@@ -2308,6 +2308,10 @@ void procarea_boot_reward_gear() {
 
 long procarea_reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant) {
 	return procarea_internal::reward_gear_vnum(slot, band, sub_variant);
+}
+
+struct obj_data* procarea_mint_quest_reward(struct char_data* ch, int qtype, int band_malus, const char* reward_name) {
+	return procarea_internal::mint_quest_reward(ch, qtype, band_malus, reward_name);
 }
 
 bool procarea_obj_is_reward(const struct obj_data* obj) {
@@ -3055,6 +3059,8 @@ ACTION_FUNC(do_antro) {
 			"  $c0010Solitario:$c0007 (senza compagni di gruppo in piazza)\n\r"
 			"  1) $c0014touch fontana$c0007 - apre un vortice personale\n\r"
 			"  2) $c0014entra nel vortice$c0007 - entra subito (il vortice scompare)\n\r"
+			"Equipaggiamento: dentro puoi cambiarlo liberamente, ma la tua potenza non puo'\n\r"
+			"superare di oltre 75 punti quella impressa al tuo primo ingresso.\n\r"
 			"Dentro o con istanza attiva:\n\r"
 			"  $c0014dimensione info$c0007 - stato, nemici, tesori, portale\n\r"
 			"  $c0014assolda$c0007 - in solitaria: scorta tank (frammenti+oro; spezza rune se serve)\n\r"

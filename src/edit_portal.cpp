@@ -41,6 +41,7 @@
 #include "constants.hpp"
 #include "db.hpp"
 #include "comm.hpp"
+#include "edit_caps.hpp"
 #include "edit_listino.hpp"
 #include "edit_pool.hpp"
 #include "edit_system_config.hpp"
@@ -1826,6 +1827,12 @@ void portal_set_obj_string(char*& field, const std::string& value) {
 	}
 
 	const std::string cur_name = obj->name ? obj->name : "";
+	/* Whitelist solo se il name cambia: vecchi name con simboli restano
+	 * modificabili su short/long. */
+	if(new_name != cur_name && !object_edit_keywords_valid_chars(new_name)) {
+		err = "name: ammessi solo lettere, cifre e spazi (niente virgolette o simboli)";
+		return false;
+	}
 	const std::string cur_short =
 		obj->short_description ? obj->short_description : "";
 	const std::string cur_long = obj->description ? obj->description : "";
@@ -1887,6 +1894,8 @@ inline constexpr long kEditPortalPqPerMegaXp = kEditPoolPqPerMegaXp;
 			over_out = row[1] ? std::atoi(row[1]) : 0;
 		}
 		mysql_free_result(res);
+		/* Legacy drain/poison/charm 100/0 -> 50/50, come in gioco. */
+		edit_pool_normalize_resist_edit_over(edit_out, over_out, bit);
 		return true;
 	}
 	catch(...) {
@@ -2496,7 +2505,7 @@ struct ToonInventoryEditScan {
 	{
 		/* Tetto personaggio unico DAM+SP (non 30 per canale). */
 		const int dam_sp_used = dam_total + sp_total;
-		const int dam_sp_cap = kObjEditMaxDamSpEditableTotal;
+		const int dam_sp_cap = edit_cap_limits().pc_dam_sp;
 		const int dam_sp_remaining = std::max(0, dam_sp_cap - dam_sp_used);
 		Json dam_sp;
 		dam_sp["used"] = dam_sp_used;
@@ -2536,9 +2545,9 @@ struct ToonInventoryEditScan {
 		main["spellpower"] = sp;
 		Json hr;
 		hr["used"] = hr_total;
-		hr["cap"] = kObjEditMaxHitrollEditableTotal;
-		hr["remaining"] = std::max(0, kObjEditMaxHitrollEditableTotal - hr_total);
-		hr["per_piece_max"] = kObjEditMaxHitrollPerPiece;
+		hr["cap"] = edit_cap_limits().pc_hitroll;
+		hr["remaining"] = std::max(0, edit_cap_limits().pc_hitroll - hr_total);
+		hr["per_piece_max"] = edit_cap_limits().piece_hitroll;
 		main["hitroll"] = hr;
 		Json sf;
 		sf["used"] = spellfail_total;
@@ -2904,9 +2913,14 @@ struct ToonInventoryEditScan {
 							while((row = mysql_fetch_row(res))) {
 								Json r;
 								const int dt = row[0] ? std::atoi(row[0]) : 0;
+								int raw_edit = row[1] ? std::atoi(row[1]) : 0;
+								int raw_over = row[2] ? std::atoi(row[2]) : 0;
+								/* Legacy drain/poison/charm 100/0 -> 50/50. */
+								edit_pool_normalize_resist_edit_over(
+									raw_edit, raw_over, static_cast<unsigned>(dt));
 								r["damage_type"] = dt;
-								r["edit_value"] = row[1] ? std::atoi(row[1]) : 0;
-								r["overedit_value"] = row[2] ? std::atoi(row[2]) : 0;
+								r["edit_value"] = raw_edit;
+								r["overedit_value"] = raw_over;
 								resistances.push_back(r);
 							}
 							mysql_free_result(res);
@@ -3023,10 +3037,12 @@ struct ToonInventoryEditScan {
 
 			int current = 0;
 			int cap = 0;
+			int normal_edit_now = 0;
 			if(res_rt != nullptr) {
 				int edit_v = 0;
 				int over_v = 0;
 				(void)load_resist_edit_over(toon_id, res_rt->bit, edit_v, over_v);
+				normal_edit_now = edit_v;
 				current = on_over ? over_v : edit_v;
 				cap = on_over ? edit_listino_over_cap(portal_pool_listino_code(pool_field))
 							  : edit_pool_field_cap(pool_field);
@@ -3053,6 +3069,7 @@ struct ToonInventoryEditScan {
 					current = pool_field_current(pool, pool_field, sf);
 					cap = edit_pool_field_cap(pool_field);
 				}
+				normal_edit_now = pool_field_current(pool, pool_field, sf);
 			}
 
 			const int requested = req.find("new_value") != req.end()
@@ -3065,6 +3082,24 @@ struct ToonInventoryEditScan {
 			}
 			const int target = std::min(requested, cap);
 			const int delta = target - current;
+			if(delta < 0) {
+				return json_error(
+					"non puoi ridurre il pool edit (solo aumentare rispetto all'attuale)",
+					400);
+			}
+			/* Over: prima l'edit normale al cap (cap_pc > 0; dispel_bonus = 0 libero). */
+			if(on_over && delta > 0) {
+				const int normal_cap =
+					edit_listino_cap_pc(portal_pool_listino_code(pool_field));
+				if(normal_cap > 0 && normal_edit_now < normal_cap) {
+					return json_error(
+						(std::string("Prima devi completare l'edit normale (") +
+							std::to_string(normal_cap) + "/" +
+							std::to_string(normal_cap) +
+							") prima di acquistare l'overedit.").c_str(),
+						400);
+				}
+			}
 			const int overflow = std::max(0, requested - target);
 			const int n_classes = class_count_for_toon(toon_id);
 			const int max_level = max_level_for_toon(toon_id);
@@ -3089,8 +3124,11 @@ struct ToonInventoryEditScan {
 			d["class_mult"] = portal_pool_class_mult(n_classes);
 			d["free_edit"] = free_edit ? 1 : 0;
 			d["payment_model"] = "editpool";
-			/* overedit: costo fisso xp + rune + oro, nessuno split XP/rune */
-			d["fixed_payment"] = (on_over && !free_edit) ? 1 : 0;
+			/* overedit: costo fisso xp + rune + oro, nessuno split XP/rune;
+			 * eccezione drain/poison/charm: xp, rune o misto come edit normale */
+			const bool flexible_over =
+				res_rt != nullptr && edit_pool_over_is_flexible(res_rt->bit);
+			d["fixed_payment"] = (on_over && !free_edit && !flexible_over) ? 1 : 0;
 			if(overflow > 0) {
 				d["note"] = on_over
 								? "Cap over listino: eccesso scartato"
@@ -3352,21 +3390,21 @@ struct ToonInventoryEditScan {
 				dam_budget["piece_proto_vnum"] = object_edit_prototype_vnum(obj);
 				dam_budget["piece_worn"] = piece_worn;
 				dam_budget["piece_edit"] = piece_edit;
-				dam_budget["piece_max"] = kObjEditMaxDamrollPerPiece;
+				dam_budget["piece_max"] = edit_cap_limits().piece_dam_sp;
 				dam_budget["other"] = other_dam;
 				dam_budget["char_total"] = char_dam_total;
-				dam_budget["char_max"] = kObjEditMaxDamSpEditableTotal;
+				dam_budget["char_max"] = edit_cap_limits().pc_dam_sp;
 				dam_budget["char_dam_sp_total"] = char_dam_sp_total;
-				dam_budget["char_dam_sp_max"] = kObjEditMaxDamSpEditableTotal;
+				dam_budget["char_dam_sp_max"] = edit_cap_limits().pc_dam_sp;
 				dam_budget["char_remaining"] =
-					std::max(0, kObjEditMaxDamSpEditableTotal - char_dam_sp_total);
+					std::max(0, edit_cap_limits().pc_dam_sp - char_dam_sp_total);
 				dam_budget["source"] = "owned_edit_delta_vs_baseline";
 				dam_budget["contributors"] =
 					owned_dam_budget_contributors_json(rows, toon_name.c_str());
 				dam_budget["piece_has_dam"] = object_edit_damroll_total(obj) > 0;
 				dam_budget["mutex_with_spellpower"] = false;
-				dam_budget["piece_dam_sp_max"] = kObjEditMaxDamSpPerPiece;
-				dam_budget["piece_hr_max"] = kObjEditMaxHitrollPerPiece;
+				dam_budget["piece_dam_sp_max"] = edit_cap_limits().piece_dam_sp;
+				dam_budget["piece_hr_max"] = edit_cap_limits().piece_hitroll;
 				d["dam_budget"] = dam_budget;
 
 				Json sp_budget;
@@ -3375,19 +3413,19 @@ struct ToonInventoryEditScan {
 				sp_budget["piece_wiz"] = wiz.sp_wiz();
 				sp_budget["piece_broker"] = wiz.sp_broker;
 				sp_budget["piece_current"] = object_edit_spellpower_total(obj);
-				sp_budget["piece_max"] = kObjEditMaxSpellpowerPerPiece;
+				sp_budget["piece_max"] = edit_cap_limits().piece_dam_sp;
 				sp_budget["other"] = other_sp;
 				sp_budget["char_total"] = char_sp_total;
-				sp_budget["char_max"] = kObjEditMaxDamSpEditableTotal;
-				sp_budget["char_dam_sp_max"] = kObjEditMaxDamSpEditableTotal;
+				sp_budget["char_max"] = edit_cap_limits().pc_dam_sp;
+				sp_budget["char_dam_sp_max"] = edit_cap_limits().pc_dam_sp;
 				sp_budget["char_dam_sp_total"] = char_dam_sp_total;
 				sp_budget["char_remaining"] =
-					std::max(0, kObjEditMaxDamSpEditableTotal - char_dam_sp_total);
+					std::max(0, edit_cap_limits().pc_dam_sp - char_dam_sp_total);
 				sp_budget["source"] = "owned_edit_delta_vs_baseline";
 				sp_budget["piece_has_spellpower"] =
 					object_edit_spellpower_total(obj) > 0;
 				sp_budget["mutex_with_dam"] = false;
-				sp_budget["piece_dam_sp_max"] = kObjEditMaxDamSpPerPiece;
+				sp_budget["piece_dam_sp_max"] = edit_cap_limits().piece_dam_sp;
 				d["sp_budget"] = sp_budget;
 
 				Json hr_budget;
@@ -3396,12 +3434,12 @@ struct ToonInventoryEditScan {
 				hr_budget["piece_wiz"] = wiz.hr_wiz();
 				hr_budget["piece_broker"] = wiz.hr_broker;
 				hr_budget["piece_current"] = object_edit_hitroll_total(obj);
-				hr_budget["piece_max"] = kObjEditMaxHitrollPerPiece;
+				hr_budget["piece_max"] = edit_cap_limits().piece_hitroll;
 				hr_budget["other"] = other_hr;
 				hr_budget["char_total"] = char_hr_total;
-				hr_budget["char_max"] = kObjEditMaxHitrollEditableTotal;
+				hr_budget["char_max"] = edit_cap_limits().pc_hitroll;
 				hr_budget["char_remaining"] =
-					std::max(0, kObjEditMaxHitrollEditableTotal - char_hr_total);
+					std::max(0, edit_cap_limits().pc_hitroll - char_hr_total);
 				hr_budget["piece_edit"] = piece_edit;
 				hr_budget["source"] = "owned_edit_delta_vs_baseline";
 				d["hr_budget"] = hr_budget;
@@ -3569,11 +3607,17 @@ struct ToonInventoryEditScan {
 					? sum_owned_edited_spellfail_excluding(rows, inventory_id,
 														  toon_name.c_str())
 					: -1;
+			const int other_hr =
+				object_edit_location_affects_hitroll(location)
+					? sum_owned_edited_hitroll_excluding(rows, inventory_id,
+														toon_name.c_str())
+					: -1;
 			const bool allow_combat_merge =
 				parse_json_int(req, "allow_combat_merge", 0) != 0;
 			if(!object_quote_affect_target(obj, location, target_modifier, xp_raw, pq,
 										   quote_err, other_dam, other_sp, clear_slot,
-										   other_sf, allow_combat_merge, &malus_split)) {
+										   other_sf, allow_combat_merge, &malus_split,
+										   other_hr)) {
 				extract_obj(obj);
 				return json_error(quote_err.c_str(), 400);
 			}
@@ -3909,13 +3953,18 @@ struct ToonInventoryEditScan {
 					? sum_owned_edited_spellfail_excluding(rows, inventory_id,
 														  target_name.c_str())
 					: -1;
+			const int other_hr =
+				object_edit_location_affects_hitroll(location)
+					? sum_owned_edited_hitroll_excluding(rows, inventory_id,
+														target_name.c_str())
+					: -1;
 			const bool allow_combat_merge =
 				parse_json_int(req, "allow_combat_merge", 0) != 0;
 			ObjEditMalusSplit malus_split {};
 			if(!object_quote_affect_target(obj, location, target_modifier, quote_xp,
 										   quote_pq, quote_err, other_dam, other_sp,
 										   clear_slot, other_sf, allow_combat_merge,
-										   &malus_split)) {
+										   &malus_split, other_hr)) {
 				extract_obj(obj);
 				return fail_affect(quote_err.c_str(), 400);
 			}
@@ -3995,7 +4044,7 @@ struct ToonInventoryEditScan {
 				 */
 				if(!object_apply_affect_target(after, location, 0, apply_err, other_dam,
 											   other_sp, false, other_sf,
-											   allow_combat_merge)) {
+											   allow_combat_merge, other_hr)) {
 					extract_obj(after);
 					return fail_affect(apply_err.c_str(), 400);
 				}
@@ -4019,7 +4068,7 @@ struct ToonInventoryEditScan {
 				apply_err.clear();
 				if(!object_apply_affect_target(after, location, target_modifier, apply_err,
 											   other_dam, other_sp, false, other_sf,
-											   allow_combat_merge)) {
+											   allow_combat_merge, other_hr)) {
 					extract_obj(after);
 					return fail_affect(apply_err.c_str(), 400);
 				}
@@ -4030,7 +4079,7 @@ struct ToonInventoryEditScan {
 			else {
 				if(!object_apply_affect_target(after, location, target_modifier, apply_err,
 											   other_dam, other_sp, clear_slot, other_sf,
-											   allow_combat_merge)) {
+											   allow_combat_merge, other_hr)) {
 					extract_obj(after);
 					return fail_affect(apply_err.c_str(), 400);
 				}
@@ -4211,12 +4260,33 @@ struct ToonInventoryEditScan {
 			}
 			const int target = std::min(requested, cap);
 			const int delta = target - current;
+			if(delta < 0) {
+				return fail_apply(
+					"non puoi ridurre il pool edit (solo aumentare rispetto all'attuale)",
+					400);
+			}
 			if(delta == 0) {
 				return fail_apply(
 					requested > current
 						? "listino gia' al cap: nessuna unita' applicabile"
 						: "nessuna modifica al pool",
 					400);
+			}
+			/* Over: prima l'edit normale al cap (cap_pc > 0; dispel_bonus = 0 libero). */
+			if(on_over) {
+				const int normal_cap =
+					edit_listino_cap_pc(portal_pool_listino_code(pool_field));
+				const int normal_edit_now =
+					res_rt != nullptr
+						? resist_edit
+						: static_cast<int>(pool_field_current(pool, pool_field, sf));
+				if(normal_cap > 0 && normal_edit_now < normal_cap) {
+					const std::string need_normal =
+						"Prima devi completare l'edit normale (" +
+						std::to_string(normal_cap) + "/" + std::to_string(normal_cap) +
+						") prima di acquistare l'overedit.";
+					return fail_apply(need_normal.c_str(), 400);
+				}
 			}
 
 			const int max_level = max_level_for_toon(target_toon_id);
@@ -4233,7 +4303,9 @@ struct ToonInventoryEditScan {
 			int rune_cost = 0;
 			long long gold_cost = 0;
 			std::string pay_cover_err;
-			if(!free_edit && on_over) {
+			const bool flexible_over =
+				res_rt != nullptr && edit_pool_over_is_flexible(res_rt->bit);
+			if(!free_edit && on_over && !flexible_over) {
 				/* overedit: costo fisso di listino, pay_xp/pay_rune ignorati */
 				if(quote.xp_raw > static_cast<long>(std::numeric_limits<int>::max())) {
 					return fail_apply("[portal:pay] costo xp over troppo alto: riduci il target",
@@ -4292,7 +4364,7 @@ struct ToonInventoryEditScan {
 				d["paid_xp"] = xp_cost;
 				d["paid_rune"] = rune_cost;
 				d["paid_gold"] = gold_cost;
-				d["fixed_payment"] = on_over ? 1 : 0;
+				d["fixed_payment"] = (on_over && !free_edit && !flexible_over) ? 1 : 0;
 				d["delta"] = delta;
 				d["free_edit"] = free_edit ? 1 : 0;
 				return ok_apply(d);

@@ -544,7 +544,8 @@ namespace Alarmud {
 #define CMD_CLONEORIGINAL       538 /* cloneoriginal: clone dal prototipo (vecchio clone) */
 #define CMD_COMBAT_VIEW         539 /* combat: visualizzazione compatta dei colpi */
 #define CMD_EDITS               540 /* edits: listino pool + cap eq del proprio PG */
-#define MAX_CMD_LIST            541
+#define CMD_LISTINO             541 /* listino: listino edit live + simulazione costi */
+#define MAX_CMD_LIST            542
 } // namespace Alarmud
 
 #endif

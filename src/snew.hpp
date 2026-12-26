@@ -58,8 +58,16 @@ bool IsPcShadow(const struct char_data* ch);
 float GetCharBonusIndex(struct char_data* ch);
 /** Moltiplicatore razziale procarea (1.0 = umano). */
 float ProcAreaRacialFactor(struct char_data* ch);
-/** Indice potenza equip per procarea (pesi ricalibrati, immune capped, racial factor). */
+/** Indice potenza equip per procarea (pesi ricalibrati, immune capped, racial factor).
+ *  Per lo slot WIELD conta l'arma impugnabile piu' forte tra mano, inventario e
+ *  contenitori (potenza d'ingresso). */
 float ProcAreaPowerIndex(struct char_data* ch);
+/** Come ProcAreaPowerIndex, ma nello slot override_slot considera override_obj
+ *  (anche nullptr = slot vuoto) invece di ch->equipment[override_slot]. Pura: non modifica ch.
+ *  override_slot < 0 = nessuna sostituzione. Valuta solo l'equip indossato:
+ *  non sostituisce WIELD con armi in inventario/borse (usata per il tetto wear). */
+float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
+								 struct obj_data* override_obj);
 } // namespace Alarmud
 #endif
 

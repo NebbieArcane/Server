@@ -4,6 +4,7 @@
  *ALARMUD*/
 /***************************  System  include ************************************/
 #include <algorithm>
+#include <charconv>
 #include <array>
 #include <cctype>
 #include <cerrno>
@@ -4778,6 +4779,7 @@ void boot_zones() {
  *********************************************************************** */
 
 static void read_mob_base_spellpower(FILE* fl, struct char_data* mob);
+static void read_mob_resistance_overrides(FILE* fl, struct char_data* mob);
 
 /* read a mobile from MOB_FILE */
 struct char_data* read_mobile(int nr, int type) {
@@ -5233,6 +5235,9 @@ struct char_data* read_mobile(int nr, int type) {
 	/* Baseline file/proto prima della razza (SyncImmunities = base + innate). */
 	CaptureImmunityBase(mob);
 
+	/* Righe opzionali 'R <TIPO> <VALORE>' (-100..+100) in fondo al mob nel .mob. */
+	read_mob_resistance_overrides(mob_f, mob);
+
 	/* set up things that all members of the race have */
 	SetRacialStuff(mob);
 
@@ -5334,10 +5339,185 @@ void clone_obj_to_obj(struct obj_data* obj, struct obj_data* osrc) {
 	}
 }
 
+static int lookup_resistance_type_index(std::string_view token);
+
+/** Legge un token come fscanf(f, " %160s \n", ...): salta spazi iniziali e
+ *  finali, e dice in newline_after se tra il token e il successivo c'e' un '\n'. */
+static bool read_obj_token(FILE* f, std::string& tok, bool& newline_after) {
+	tok.clear();
+	newline_after = false;
+	int c = fgetc(f);
+	while(c != EOF && std::isspace(static_cast<unsigned char>(c))) {
+		c = fgetc(f);
+	}
+	if(c == EOF) {
+		return false;
+	}
+	while(c != EOF && !std::isspace(static_cast<unsigned char>(c))) {
+		if(tok.size() < 160) {
+			tok.push_back(static_cast<char>(c));
+		}
+		c = fgetc(f);
+	}
+	while(c != EOF && std::isspace(static_cast<unsigned char>(c))) {
+		if(c == '\n') {
+			newline_after = true;
+		}
+		c = fgetc(f);
+	}
+	if(c != EOF) {
+		ungetc(c, f);
+	}
+	return true;
+}
+
+static bool obj_token_is(const std::string& tok, char letter) {
+	return tok.size() == 1 && tok[0] == letter;
+}
+
+/** Mette APPLY_RES_<TIPO> = valore nel primo slot libero di obj->affected[]. */
+static void add_obj_resistance_slot(struct obj_data* obj, int idx, int val,
+									std::string_view type_tok) {
+	for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+		if(obj->affected[i].location == APPLY_NONE ||
+		   obj->affected[i].location == APPLY_SKIP) {
+			obj->affected[i].location =
+				static_cast<short>(ApplyResLocationForIndex(idx));
+			obj->affected[i].modifier = val;
+			return;
+		}
+	}
+	const std::string type_name(type_tok);
+	const std::string obj_name = obj->name != nullptr ? obj->name : "?";
+	mudlog(LOG_ERROR,
+		   "read_obj_resistance_lines: nessuno slot affect libero (max %d) per '%s' %d su oggetto '%s', ignorato",
+		   MAX_OBJ_AFFECT, type_name.c_str(), val, obj_name.c_str());
+}
+
+/** Coppie <TIPO> <VALORE> di una riga 'R' (anche piu' coppie sulla stessa riga). */
+static void parse_obj_resistance_pairs(struct obj_data* obj, std::string_view line) {
+	std::size_t pos = 0;
+	const auto skip_ws = [&]() {
+		while(pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) {
+			++pos;
+		}
+	};
+	const auto next_tok = [&]() {
+		const std::size_t start = pos;
+		while(pos < line.size() && line[pos] != ' ' && line[pos] != '\t') {
+			++pos;
+		}
+		return line.substr(start, pos - start);
+	};
+	const std::string obj_name = obj->name != nullptr ? obj->name : "?";
+	for(;;) {
+		skip_ws();
+		if(pos >= line.size()) {
+			break;
+		}
+		const std::string_view type_tok = next_tok();
+		skip_ws();
+		if(pos >= line.size()) {
+			const std::string bad_type(type_tok);
+			mudlog(LOG_ERROR, "read_obj_resistance_lines: manca il valore per '%s' su oggetto '%s'",
+				   bad_type.c_str(), obj_name.c_str());
+			break;
+		}
+		std::string_view val_tok = next_tok();
+		if(val_tok.size() > 1 && val_tok.front() == '+') {
+			val_tok.remove_prefix(1);
+		}
+		int val = 0;
+		const auto [ptr, ec] = std::from_chars(val_tok.data(), val_tok.data() + val_tok.size(), val);
+		if(ec != std::errc{} || ptr != val_tok.data() + val_tok.size()) {
+			const std::string bad_val(val_tok);
+			const std::string bad_type(type_tok);
+			mudlog(LOG_ERROR, "read_obj_resistance_lines: valore non valido '%s' per '%s' su oggetto '%s'",
+				   bad_val.c_str(), bad_type.c_str(), obj_name.c_str());
+			continue;
+		}
+		const int idx = lookup_resistance_type_index(type_tok);
+		if(idx < 0) {
+			const std::string bad_type(type_tok);
+			mudlog(LOG_ERROR, "read_obj_resistance_lines: tipo sconosciuto '%s' su oggetto '%s'",
+				   bad_type.c_str(), obj_name.c_str());
+			continue;
+		}
+		if(val < -100 || val > 100) {
+			const int clamped = std::clamp(val, -100, 100);
+			const std::string type_name(type_tok);
+			mudlog(LOG_ERROR,
+				   "read_obj_resistance_lines: valore fuori range %d per '%s' su oggetto '%s' (clampato a %d)",
+				   val, type_name.c_str(), obj_name.c_str(), clamped);
+			val = clamped;
+		}
+		add_obj_resistance_slot(obj, idx, val, type_tok);
+	}
+}
+
+/** Legge il resto della riga corrente (fino a '\n' incluso). */
+static std::string read_obj_rest_of_line(FILE* f) {
+	std::string line;
+	int c = fgetc(f);
+	while(c != EOF && c != '\n') {
+		if(c != '\r') {
+			line.push_back(static_cast<char>(c));
+		}
+		c = fgetc(f);
+	}
+	return line;
+}
+
+/**
+ * Righe opzionali 'R <TIPO> <VALORE>' nel blocco oggetto.
+ * tok/newline_after: token gia' letto dal chiamante e non ancora consumato
+ * (has_tok=false se dopo 'F' il token successivo non e' stato letto).
+ * Dopo le righe R accetta ancora 'F' e 'P' se non gia' letti, cosi' R puo'
+ * stare anche prima di F/P. Si ferma al primo token estraneo (es. '#vnum'
+ * successivo): ogni oggetto viene comunque riletto con fseek sulla sua posizione.
+ */
+static void read_obj_resistance_lines(struct obj_data* obj, FILE* f, std::string& tok,
+									  bool& newline_after, bool has_tok,
+									  bool seen_f, bool seen_p) {
+	bool saw_r = false;
+	for(;;) {
+		if(!has_tok) {
+			if(!read_obj_token(f, tok, newline_after)) {
+				return;
+			}
+			has_tok = true;
+		}
+		if(obj_token_is(tok, 'R') || obj_token_is(tok, 'r')) {
+			saw_r = true;
+			if(!newline_after) {
+				const std::string line = read_obj_rest_of_line(f);
+				parse_obj_resistance_pairs(obj, line);
+			}
+			has_tok = false;
+			continue;
+		}
+		if(saw_r && !seen_f && obj_token_is(tok, 'F')) {
+			seen_f = true;
+			obj->obj_flags.extra_flags2 = static_cast<unsigned int>(fread_number(f));
+			has_tok = false;
+			continue;
+		}
+		if(saw_r && !seen_p && obj_token_is(tok, 'P')) {
+			seen_p = true;
+			obj->szForbiddenWearToChar = fread_string(f);
+			obj->szForbiddenWearToRoom = fread_string(f);
+			has_tok = false;
+			continue;
+		}
+		return;
+	}
+}
+
 int read_obj_from_file(struct obj_data* obj, FILE* f) {
 	int i, tmp;
 	long bc = 0L;
-	char chk[161];
+	std::string chk;
+	bool chk_nl = false;
 	struct extra_descr_data* new_descr;
 
 	obj->name = fread_string(f);
@@ -5375,7 +5555,7 @@ int read_obj_from_file(struct obj_data* obj, FILE* f) {
 
 	obj->ex_description = 0;
 
-	while(fscanf(f, " %160s \n", chk) == 1 && *chk == 'E') {
+	while(read_obj_token(f, chk, chk_nl) && chk == "E") {
 		CREATE(new_descr, struct extra_descr_data, 1);
 		new_descr->nMagicNumber = EXDESC_VALID_MAGIC;
 		bc += sizeof(struct extra_descr_data);
@@ -5392,12 +5572,12 @@ int read_obj_from_file(struct obj_data* obj, FILE* f) {
 		obj->ex_description = new_descr;
 	}
 
-	for(i = 0; (i < MAX_OBJ_AFFECT) && (*chk == 'A'); i++) {
+	for(i = 0; (i < MAX_OBJ_AFFECT) && (chk == "A"); i++) {
 		fscanf(f, " %d ", &tmp);
 		obj->affected[i].location = tmp;
 		fscanf(f, " %d \n", &tmp);
 		obj->affected[i].modifier = tmp;
-		if(fscanf(f, " %160s \n", chk) != 1) {
+		if(!read_obj_token(f, chk, chk_nl)) {
 			i++;
 			break;
 		}
@@ -5408,22 +5588,33 @@ int read_obj_from_file(struct obj_data* obj, FILE* f) {
 		obj->affected[i].modifier = 0;
 	}
 
-    if(*chk == 'F')
+	bool seen_f = false;
+	bool seen_p = false;
+	/* Dopo 'F' il token successivo non viene letto qui. */
+	bool has_tok = true;
+
+    if(chk == "F")
     {
+		seen_f = true;
+		has_tok = false;
         obj->obj_flags.extra_flags2 = fread_number(f);
     }
 
 	SetStatus("Reading forbidden string in read_obj_from_file", NULL);
 
-	if(*chk == 'P') {
+	if(chk == "P") {
+		seen_p = true;
 		obj->szForbiddenWearToChar = fread_string(f);
 		obj->szForbiddenWearToRoom = fread_string(f);
-		fscanf(f, " %160s \n", chk);
+		has_tok = read_obj_token(f, chk, chk_nl);
 	}
 	else {
 		obj->szForbiddenWearToChar = NULL;
 		obj->szForbiddenWearToRoom = NULL;
 	}
+
+	/* Righe opzionali 'R <TIPO> <VALORE>': riempiono slot APPLY_RES_<TIPO>. */
+	read_obj_resistance_lines(obj, f, chk, chk_nl, has_tok, seen_f, seen_p);
 
 	SetStatus("Returning from read_obj_from_file", "None");
 
@@ -9562,6 +9753,123 @@ static void read_mob_base_spellpower(FILE* fl, struct char_data* mob) {
 		sp = 127;
 	}
 	GET_BASE_SPELLPOWER(mob) = static_cast<sbyte>(sp);
+}
+
+static int lookup_resistance_type_index(std::string_view token) {
+	if(token.empty()) {
+		return -1;
+	}
+	auto eq_ci = [](std::string_view a, std::string_view b) {
+		if(a.size() != b.size()) {
+			return false;
+		}
+		for(std::size_t i = 0; i < a.size(); ++i) {
+			if(std::toupper(static_cast<unsigned char>(a[i])) !=
+			   std::toupper(static_cast<unsigned char>(b[i]))) {
+				return false;
+			}
+		}
+		return true;
+	};
+	for(int i = 0; immunity_names[i] != nullptr && immunity_names[i][0] != '\n'; ++i) {
+		if(eq_ci(token, immunity_names[i])) {
+			return i;
+		}
+	}
+	if(eq_ci(token, "ELEC") || eq_ci(token, "ELECTRICITY")) return 2;
+	if(eq_ci(token, "ENERGY")) return 3;
+	if(eq_ci(token, "BLUNT")) return 4;
+	if(eq_ci(token, "PIERCE")) return 5;
+	if(eq_ci(token, "SLASH")) return 6;
+	if(eq_ci(token, "DRAIN")) return 9;
+	if(eq_ci(token, "NONMAG")) return 13;
+	return -1;
+}
+
+static void read_mob_resistance_overrides(FILE* fl, struct char_data* mob) {
+	if(fl == nullptr || mob == nullptr) {
+		return;
+	}
+	for(;;) {
+		const long line_start = ftell(fl);
+		int ch = fgetc(fl);
+		while(ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+			ch = fgetc(fl);
+		}
+		if(ch != 'R' && ch != 'r') {
+			if(line_start >= 0) {
+				fseek(fl, line_start, SEEK_SET);
+			}
+			break;
+		}
+		const int sep = fgetc(fl);
+		if(sep != ' ' && sep != '\t') {
+			if(line_start >= 0) {
+				fseek(fl, line_start, SEEK_SET);
+			}
+			break;
+		}
+		std::string line;
+		int c = fgetc(fl);
+		while(c != EOF && c != '\n') {
+			if(c != '\r') {
+				line.push_back(static_cast<char>(c));
+			}
+			c = fgetc(fl);
+		}
+		std::size_t pos = 0;
+		while(pos < line.size()) {
+			while(pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) {
+				++pos;
+			}
+			if(pos >= line.size()) {
+				break;
+			}
+			const std::size_t tok_start = pos;
+			while(pos < line.size() && line[pos] != ' ' && line[pos] != '\t') {
+				++pos;
+			}
+			const std::string_view type_tok(line.data() + tok_start, pos - tok_start);
+			while(pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) {
+				++pos;
+			}
+			if(pos >= line.size()) {
+				break;
+			}
+			const std::size_t val_start = pos;
+			while(pos < line.size() && line[pos] != ' ' && line[pos] != '\t') {
+				++pos;
+			}
+			std::string_view val_tok(line.data() + val_start, pos - val_start);
+			if(val_tok.size() > 1 && val_tok.front() == '+') {
+				val_tok.remove_prefix(1);
+			}
+			int val = 0;
+			const auto [ptr, ec] = std::from_chars(val_tok.data(), val_tok.data() + val_tok.size(), val);
+			if(ec != std::errc{} || ptr != val_tok.data() + val_tok.size()) {
+				const std::string bad_val(val_tok);
+				mudlog(LOG_ERROR, "read_mob_resistance_overrides: valore non valido '%s' su mob #%d",
+					   bad_val.c_str(), mob_index[mob->nr].iVNum);
+				continue;
+			}
+			const int idx = lookup_resistance_type_index(type_tok);
+			if(idx < 0) {
+				const std::string bad_type(type_tok);
+				mudlog(LOG_ERROR, "read_mob_resistance_overrides: tipo sconosciuto '%s' su mob #%d",
+					   bad_type.c_str(), mob_index[mob->nr].iVNum);
+				continue;
+			}
+			if(val < -100 || val > 100) {
+				const int clamped = std::clamp(val, -100, 100);
+				const std::string type_name(type_tok);
+				mudlog(LOG_ERROR,
+					   "read_mob_resistance_overrides: valore fuori range %d per '%s' su mob #%d (clampato a %d)",
+					   val, type_name.c_str(), mob_index[mob->nr].iVNum, clamped);
+				val = clamped;
+			}
+			SetMobBaseResistance(mob, idx, static_cast<short>(val));
+		}
+	}
 }
 
 void fwrite_flag(FILE* pFile, unsigned long ulFlags) {
