@@ -5391,13 +5391,17 @@ void QuestHuntTryParley(struct char_data* mob) {
     }
     QuestParleyMarkRolled(t);
     if(number(1, 100) <= QUEST_PARLEY_PCT) {
-        stop_fighting(mob);
-        stop_fighting(t);
+        if(mob->specials.fighting) { stop_fighting(mob); }
+        if(t->specials.fighting)   { stop_fighting(t); }  /* evita SYSERR se t non sta gia' combattendo */
         QuestParleyEnter(t);
-        send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'area e' tesa....$c0007\n\r", t);
-        const std::string tell = std::string(GET_NAME(t)) +
-            " Non deve per forza finire cosi'... lasciami andare e ti daro' qualcosa di prezioso. Annuisci senza movimenti bruschi se ci stai, o fatti sotto";
-        do_tell(mob, tell.c_str(), CMD_TELL);
+        send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'aria e' tesa....$c0007\n\r", t);
+        /* Proposta recapitata col send_to_char diretto (canale garantito): do_tell
+         * verrebbe soppresso se la preda e' cieca/silenziata/stunnata/addormentata
+         * o il PG e' invisibile, facendo perdere al PG l'istruzione per il nod. */
+        std::string msg = std::string("$c0014La tua preda, a corto di fiato, ti dice:$c0007 '") +
+            "Non deve per forza finire cosi'... lasciami andare e ti daro' qualcosa di prezioso. "
+            "Annuisci senza movimenti bruschi se ci stai, o fatti sotto'\n\r";
+        send_to_char(msg.c_str(), t);
     }
 }
 
