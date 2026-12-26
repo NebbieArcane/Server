@@ -260,10 +260,6 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 		}
 	}
 
-	if(!procarea_instance_wear_keyword_allowed(ch, keyword)) {
-		procarea_send_instance_wear_denied(ch, keyword);
-		return;
-	}
 
 	/* REQUIEM 2026: durante una caccia, finche' sei nella zona della preda non
 	 * puoi cambiare equipaggiamento (il mob e' tarato sui tuoi valori d'ingresso). */
@@ -290,6 +286,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 			send_to_char("Non puoi accenderla sott'acqua!\n\r", ch);
 		}
 		else {
+			if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_LIGHT)) {
+				return;
+			}
 			if(obj_object->obj_flags.value[2]) {
 				real_roomp(ch->in_room)->light++;
 				if(real_roomp(ch->in_room)->light < 1) {
@@ -319,6 +318,11 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Sta gia' indossando qualcosa sulle tue dita.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(
+					   ch, obj_object,
+					   ch->equipment[WEAR_FINGER_L] ? WEAR_FINGER_R : WEAR_FINGER_L)) {
+					return;
+				}
 				perform_wear(ch,obj_object,keyword);
 				if(ch->equipment[WEAR_FINGER_L]) {
 					act("Indossi $p su un dito della mano destra.",
@@ -346,6 +350,11 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 							 ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(
+					   ch, obj_object,
+					   ch->equipment[WEAR_NECK_1] ? WEAR_NECK_2 : WEAR_NECK_1)) {
+					return;
+				}
 				act("Ti metti $p intorno al collo.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -370,6 +379,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Stai gia' indossando qualcosa sul corpo.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_BODY)) {
+					return;
+				}
 				act("Indossi $p.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -388,6 +400,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa in testa.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_HEAD)) {
+					return;
+				}
 				act("Ti metti $p in testa.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -406,6 +421,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa sulle tue gambe.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_LEGS)) {
+					return;
+				}
 				act("Indossi $p sulle gambe.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -424,6 +442,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' un qualche tipo di calzatura.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_FEET)) {
+					return;
+				}
 				act("Ti metti $p ai piedi.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -442,6 +463,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Indossi gia' qualcosa sulle tue mani.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_HANDS)) {
+					return;
+				}
 				act("Metti $p sulle mani.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -460,6 +484,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa sulle braccia.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_ARMS)) {
+					return;
+				}
 				act("Indossi $p sulle braccia.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -478,6 +505,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Indossi gia' qualcosa intorno al tuo corpo.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_ABOUT)) {
+					return;
+				}
 				act("Ti avvolgi con $p.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -496,6 +526,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa intorno alla vita.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_WAISTE)) {
+					return;
+				}
 				act("Ti metti $p alla vita.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -515,6 +548,11 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 							 ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(
+					   ch, obj_object,
+					   ch->equipment[WEAR_WRIST_L] ? WEAR_WRIST_R : WEAR_WRIST_L)) {
+					return;
+				}
 				perform_wear(ch,obj_object,keyword);
 				obj_from_char(obj_object);
 				if(ch->equipment[WEAR_WRIST_L]) {
@@ -558,6 +596,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 										 ch);
 						} /* holding light type */
 						else {
+							if(!procarea_instance_wear_slot_allowed(ch, obj_object, WIELD)) {
+								return;
+							}
 							perform_wear(ch,obj_object,keyword);
 							obj_from_char(obj_object);
 							equip_char(ch, obj_object, WIELD);
@@ -569,6 +610,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 					} /* to weak to wield two handed */
 				}
 				else {
+					if(!procarea_instance_wear_slot_allowed(ch, obj_object, WIELD)) {
+						return;
+					}
 					act("Impugni $p.",
 						false, ch, obj_object, nullptr, TO_CHAR);
 					perform_wear(ch,obj_object,keyword);
@@ -619,6 +663,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 						return;
 					}
 				}
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, HOLD)) {
+					return;
+				}
 
 				act("Prendi $p in mano.",
 					false, ch, obj_object, nullptr, TO_CHAR);
@@ -649,6 +696,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				return;
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_SHIELD)) {
+					return;
+				}
 				perform_wear(ch,obj_object,keyword);
 				act("Usi $p.", false, ch, obj_object, nullptr, TO_CHAR);
 				obj_from_char(obj_object);
@@ -672,6 +722,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa sulle tue spalle.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_BACK)) {
+					return;
+				}
 				act("Ti metti $p sulle spalle.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -690,6 +743,11 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa su entrambe le orecchie.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(
+					   ch, obj_object,
+					   ch->equipment[WEAR_EAR_L] ? WEAR_EAR_R : WEAR_EAR_L)) {
+					return;
+				}
 				perform_wear(ch,obj_object,keyword);
 				obj_from_char(obj_object);
 				if(ch->equipment[WEAR_EAR_L]) {
@@ -717,6 +775,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 				send_to_char("Hai gia' qualcosa sui tuoi occhi.\n\r", ch);
 			}
 			else {
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_EYES)) {
+					return;
+				}
 				act("Ti metti $p davanti agli occhi.",
 					false, ch, obj_object, nullptr, TO_CHAR);
 				perform_wear(ch,obj_object,keyword);
@@ -738,6 +799,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 			else {
 				if(!clan_symbol_can_wear(ch, obj_object)) {
 					break;
+				}
+				if(!procarea_instance_wear_slot_allowed(ch, obj_object, WEAR_CLAN_SYMBOL)) {
+					return;
 				}
 				act("Indossi $p come simbolo del clan.", false, ch, obj_object,
 					nullptr, TO_CHAR);
@@ -792,25 +856,15 @@ ACTION_FUNC(do_wear) {
 			send_to_char("Mentre combatti? Meglio vestirsi in un momento piu' tranquillo!\n\r", ch);
 			return;
 		}
-		const bool in_procarea =
-			IS_PC(ch) && ch->in_room >= 0 && procarea_is_generated_room(ch->in_room);
-		bool wore_any = false;
-		bool skipped_procarea = false;
+		/* Dimensione Effimera: ogni pezzo passa da wear(), che applica il tetto
+		 * di potenza (+75) e stampa il diniego per i pezzi che lo sforano. */
 		for(obj_object = ch->carrying; obj_object != nullptr; obj_object = next_obj) {
 			next_obj = obj_object->next_content;
 			const int keyword = obj_infer_wear_keyword(obj_object);
 			if(keyword == kObjWearKeywordNone) {
 				continue;
 			}
-			if(in_procarea && !procarea_instance_wear_keyword_allowed(ch, keyword)) {
-				skipped_procarea = true;
-				continue;
-			}
 			wear(ch, obj_object, keyword);
-			wore_any = true;
-		}
-		if(in_procarea && !wore_any && skipped_procarea) {
-			procarea_send_instance_wear_denied(ch, -1);
 		}
 		return;
 	}

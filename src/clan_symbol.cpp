@@ -3,6 +3,7 @@
  *ALARMUD* See COPYING for licence information
  *ALARMUD*/
 #include "clan_symbol.hpp"
+#include "procarea.hpp"
 
 #if USE_MYSQL
 
@@ -876,6 +877,10 @@ void clan_symbol_try_auto_wear(struct char_data* ch, struct obj_data* obj) {
 		obj_to_char(obj, ch);
 	}
 	if(obj->carried_by != ch) {
+		return;
+	}
+	/* Dimensione Effimera: anche l'auto-wear rispetta il tetto di potenza (+75). */
+	if(!procarea_instance_wear_slot_allowed(ch, obj, WEAR_CLAN_SYMBOL)) {
 		return;
 	}
 	obj_from_char(obj);

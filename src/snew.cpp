@@ -1096,7 +1096,8 @@ float ProcAreaRacialFactor(struct char_data* ch) {
 	return procarea_racial_factor(ch);
 }
 
-float ProcAreaPowerIndex(struct char_data* ch) {
+float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
+								 struct obj_data* override_obj) {
 	if(ch == nullptr) {
 		return 0.0f;
 	}
@@ -1111,7 +1112,7 @@ float ProcAreaPowerIndex(struct char_data* ch) {
 	float immune_raw = 0.0f;
 
 	for(int i = 0; i < MAX_WEAR; i++) {
-		struct obj_data* item = ch->equipment[i];
+		struct obj_data* item = (i == override_slot) ? override_obj : ch->equipment[i];
 		if(item == nullptr) {
 			continue;
 		}
@@ -1171,6 +1172,10 @@ float ProcAreaPowerIndex(struct char_data* ch) {
 	defense += std::min(static_cast<float>(PROCAREA_POWER_IMMUNE_CAP), immune_raw);
 	const float equip_index = combat + defense + sustain;
 	return equip_index * procarea_racial_factor(ch);
+}
+
+float ProcAreaPowerIndex(struct char_data* ch) {
+	return ProcAreaPowerIndexWithSlot(ch, -1, nullptr);
 }
 
 ACTION_FUNC(do_setalign) {
