@@ -6442,7 +6442,6 @@ MOBSPECIAL_FUNC(AssignQuest) {
              * switch per razza + messaggio fuorviante: il tipo veniva comunque
              * sovrascritto subito dopo). Consegna (3) scartata. */
             quest_type = number(0,2);
-            quest_type = 0;  /* TEST: forza sempre caccia (rimuovere per ripristinare) */
             QuestHintResetGiven(ch);
             QuestClearCompleted(ch);  /* nuovo ingaggio: un indizio disponibile */
             QuestParleyForgetAll(ch);  /* parley squarciato: slate pulito */
