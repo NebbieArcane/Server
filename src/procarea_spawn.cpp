@@ -5025,6 +5025,11 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
                                      GET_ITEM_TYPE(item) == ITEM_ARMOR, false, band);
     }
 
+    /* Flag prince come la Dimensione Effimera: ONLY_PRINCE solo per i Principi
+     * (lvl 51), altrimenti NO_PRINCE, cosi' i premi sub-51 restano indossabili
+     * (e diventano off-limits una volta Principe, in linea con le effimere). */
+    procarea_apply_reward_prince_flags(item, lvl);
+
     mint_quest_reward_restring(item, slot, is_shield, reward_name);
     return item;
 }
