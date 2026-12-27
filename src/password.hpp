@@ -68,6 +68,9 @@ bool toon_rehash_after_login(const std::string& toon_name, std::string& stored,
 /** Ricarica user.password dal DB in acc (prima di un Sql::update dell'intera riga,
  * per non riscrivere una password vecchia). No-op se acc.id == 0. */
 void account_reload_password(user& acc);
+// Dopo un UPDATE raw di toon.name (rename): riallinea il nome nell'istanza toon
+// in cache di sessione ODB, cercandola per id. No-op se toon_id == 0.
+void toon_cache_set_name(unsigned long long toon_id, const std::string& new_name);
 
 } // namespace Alarmud
 

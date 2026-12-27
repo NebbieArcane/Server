@@ -129,6 +129,31 @@ void toon_cache_set_password(const std::string& toon_name, const std::string& ha
 
 } // namespace
 
+// Stesso motivo di toon_cache_set_password: toon e' in cache di sessione ODB.
+// do_rename cambia toon.name con una UPDATE raw, quindi senza questo
+// riallineamento la cache tiene il nome vecchio: la lista PG dell'account lo
+// mostra ancora e il login con quel nome non trova piu' la riga nel DB.
+// Si cerca per id, perche' dopo il rename il nome vecchio non e' piu' nel DB.
+void toon_cache_set_name(unsigned long long toon_id, const std::string& new_name) {
+#if USE_MYSQL
+	if(toon_id == 0 || new_name.empty()) {
+		return;
+	}
+	try {
+		const toonPtr cached = Sql::getOne<toon>(toonQuery::id == toon_id);
+		if(cached && cached->id == toon_id) {
+			cached->name = new_name;
+		}
+	}
+	catch(const odb::exception& e) {
+		mudlog(LOG_SYSERR, "toon_cache_set_name: %s", e.what());
+	}
+#else
+	(void)toon_id;
+	(void)new_name;
+#endif
+}
+
 bool password_length_ok(std::string_view plain) noexcept {
 	return plain.size() >= kPasswordMinLen && plain.size() <= kPasswordMaxLen;
 }
