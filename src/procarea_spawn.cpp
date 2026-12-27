@@ -2340,12 +2340,13 @@ void break_treasure_seals(ProcAreaInstance& inst, const char_data* boss) {
 	return true;
 }
 
-/**
- * Curva bonus premio su 20 fasce: B0=0.20 → B12~0.96 / B13~1.02 → B19=1.40.
- */
+// Curva bonus premio su 20 fasce: B0=0.20, B13=1.45 (ex F17), B19=1.60.
 [[nodiscard]] static float procarea_shield_band_factor(int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	return 0.20f + 1.20f * static_cast<float>(b) / static_cast<float>(PROCAREA_TEMPLATE_BANDS - 1);
+	if(b <= 13) {
+		return 0.20f + (1.45f - 0.20f) * static_cast<float>(b) / 13.0f;
+	}
+	return 1.45f + (1.60f - 1.45f) * static_cast<float>(b - 13) / 6.0f;
 }
 
 [[nodiscard]] static int procarea_shield_bonus_count(int group_max_level) {
@@ -2370,20 +2371,26 @@ static void procarea_shield_scaled_range(int ref_min, int ref_max, float scale, 
 	hi = std::max(lo, static_cast<int>(std::lround(static_cast<float>(ref_max) * scale)));
 }
 
-/** HITROLL / DAMROLL / SPELLPOWER: B0–B13 da scale; B14+ range fissi (scudo puo' arrivare a 5). */
+// HITROLL / DAMROLL / SPELLPOWER: B0-B8 da scale con hi<=4; da B9 range fissi.
+// Scudo damroll/spellpower: hi 6 da B16. Hitroll scudo resta a 5.
 static void procarea_combat_flat_range(int band, bool is_shield, int& lo, int& hi) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 18) {
+	if(b >= 15) {
+		lo = is_shield ? 4 : 3;
+		hi = 5;
+		return;
+	}
+	if(b >= 13) {
 		lo = 3;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 16) {
+	if(b >= 11) {
 		lo = 2;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 14) {
+	if(b >= 9) {
 		lo = 2;
 		hi = 4;
 		return;
@@ -2395,20 +2402,26 @@ static void procarea_combat_flat_range(int band, bool is_shield, int& lo, int& h
 	lo = std::min(lo, hi);
 }
 
-/** HITNDAM / HITNSP: gear ref 1–3 / scudo 1–4 fino a B13; poi range fissi (cap gear 4, scudo 5). */
+// HITNDAM / HITNSP: B0-B8 da scale (ref gear 3 / scudo 4); da B9 range fissi.
+// Scudo hit&dam / hit&sp: hi 6 da B18.
 static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 18) {
+	if(b >= 15) {
+		lo = is_shield ? 4 : 3;
+		hi = is_shield ? 5 : 4;
+		return;
+	}
+	if(b >= 13) {
 		lo = 3;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 16) {
+	if(b >= 11) {
 		lo = 2;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 14) {
+	if(b >= 9) {
 		lo = 2;
 		hi = is_shield ? 4 : 3;
 		return;
@@ -2441,13 +2454,23 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 		procarea_shield_scaled_range(5, 30, scale, lo, hi);
 		return true;
 	case APPLY_HITROLL:
+		procarea_combat_flat_range(band, is_shield, lo, hi);
+		return true;
 	case APPLY_DAMROLL:
 	case APPLY_SPELLPOWER:
 		procarea_combat_flat_range(band, is_shield, lo, hi);
+		// Scudo: damroll e spellpower fino a 6 da F17.
+		if(is_shield && band >= 16) {
+			hi = std::max(hi, 6);
+		}
 		return true;
 	case APPLY_HITNDAM:
 	case APPLY_HITNSP:
 		procarea_hitndam_range(band, is_shield, lo, hi);
+		// Scudo: hit&dam e hit&sp fino a 6 da F19.
+		if(is_shield && band >= 18) {
+			hi = std::max(hi, 6);
+		}
 		return true;
 	case APPLY_SAVE_ALL:
 		lo = std::max(1, static_cast<int>(std::lround(2.0f * scale)));
@@ -2455,14 +2478,14 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 		sign = -1;
 		return true;
 	case APPLY_SPELLFAIL: {
-		// Banda 0: -5...-10 -> banda 19: -20...-30 (cap).
+		// B0: 5..10, B9: 15..23, B10: 17..26, B12: 20..30, B13: 21..31, B19: 22..34.
 		static constexpr int kSpellfailAbsMinByBand[PROCAREA_TEMPLATE_BANDS] = {
-			5, 5, 6, 7, 8, 8, 9, 10, 11, 11,
-			12, 13, 14, 14, 15, 16, 17, 18, 19, 20,
+			5, 6, 7, 8, 9, 11, 12, 13, 14, 15,
+			17, 19, 20, 21, 21, 21, 22, 22, 22, 22,
 		};
 		static constexpr int kSpellfailAbsMaxByBand[PROCAREA_TEMPLATE_BANDS] = {
-			10, 10, 11, 12, 14, 14, 15, 16, 18, 18,
-			19, 20, 22, 22, 23, 24, 26, 27, 28, 30,
+			10, 11, 13, 14, 16, 17, 19, 20, 22, 23,
+			26, 28, 30, 31, 32, 32, 33, 33, 34, 34,
 		};
 		const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 		lo = kSpellfailAbsMinByBand[b];
@@ -2863,7 +2886,7 @@ static void procarea_roll_reward_bonuses(const ProcAreaInstance& inst, struct ob
 	if(try_ac_upgrade && GET_ITEM_TYPE(obj) == ITEM_ARMOR) {
 		const int ac_upgrade_chance = 30 + band * 5;
 		if(number(0, 99) < ac_upgrade_chance) {
-			const int ac_jitter_max = band >= 14 ? 2 : band >= 10 ? 1 : 0;
+			const int ac_jitter_max = band >= 9 ? 2 : band >= 5 ? 1 : 0;
 			const int ac_jitter = number(0, ac_jitter_max);
 			obj->obj_flags.value[0] = std::max(3, obj->obj_flags.value[0] + ac_jitter);
 			obj->obj_flags.value[1] = obj->obj_flags.value[0];
@@ -4936,70 +4959,70 @@ static constexpr ProcRewardShieldTpl kProcRewardShields[PROCAREA_REWARD_SHIELD_C
 		"scudo eclisse disco assorbente",
 		"uno scudo disco assorbente",
 		"Uno scudo e' stato dimenticato in un angolo, la lamiera assorbe la luce come il varco.",
-		12, ITEM_RESISTANT, 0, 7500, 0,
+		10, ITEM_RESISTANT, 0, 7500, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(10),
 		"scudo bruma orlo temperato",
 		"uno scudo dall'orlo temperato",
 		"Uno scudo giace sulla pietra, il bordo temperato riflette bagliori del varco.",
-		9, ITEM_RESISTANT, 0, 2850, 0,
+		11, ITEM_RESISTANT, 0, 2850, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(11),
 		"pavese soglia lastra runica",
 		"un pavese a lastra runica",
 		"Un pavese e' stato lasciato qui, incisioni profonde percorrono l'intera lastra.",
-		9, ITEM_RESISTANT, 0, 3150, 0,
+		11, ITEM_RESISTANT, 0, 3150, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(12),
 		"scudo varco bastione oscuro",
 		"uno scudo del bastione oscuro",
 		"Uno scudo riposa sul pavimento, forgiato con ferro estratto oltre la soglia.",
-		10, ITEM_RESISTANT, 0, 3500, 0,
+		12, ITEM_RESISTANT, 0, 3500, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(13),
 		"scudo custode egida vigile",
 		"un'egida del custode vigile",
 		"Un'egida giace abbandonata qui, il metallo vibra al passaggio della nebbia.",
-		10, ITEM_RESISTANT, 0, 3850, 0,
+		12, ITEM_RESISTANT, 0, 3850, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(14),
 		"pavese custode scaglia astrale",
 		"un pavese di scaglia astrale",
 		"Un pavese e' stato dimenticato in un angolo, scaglie opache ne rinforzano la faccia.",
-		11, ITEM_RESISTANT, 0, 4250, 0,
+		12, ITEM_RESISTANT, 0, 4250, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(15),
 		"scudo abisso lamina spezzata",
 		"uno scudo dalla lamina spezzata",
 		"Uno scudo giace sulla pietra, le crepe luminose lo rendono piu' solido dell'acciaio.",
-		11, ITEM_RESISTANT, 0, 4600, 0,
+		13, ITEM_RESISTANT, 0, 4600, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(16),
 		"egida eclisse corona d'ombra",
 		"un'egida della corona d'ombra",
 		"Un'egida e' stata lasciata cadere, un alone d'ombra ne smorza ogni riflesso.",
-		12, ITEM_RESISTANT, 0, 5000, 0,
+		13, ITEM_RESISTANT, 0, 5000, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(17),
 		"pavese eclisse sigillo eterno",
 		"un pavese dal sigillo eterno",
 		"Un pavese riposa sul pavimento, un sigillo inciso al centro respinge l'aria circostante.",
-		12, ITEM_RESISTANT, 0, 6200, 0,
+		14, ITEM_RESISTANT, 0, 6200, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(18),
 		"egida varco cuore d'eclissi",
 		"un'egida cuore d'eclissi",
 		"Un'egida giace qui, pesante e silenziosa, capace di inghiottire ogni scintilla.",
-		13, ITEM_RESISTANT, 0, 7500, 0,
+		14, ITEM_RESISTANT, 0, 7500, 0,
 	},
 	{
 		procarea_reward_shield_vnum_for_band(19),
@@ -5049,12 +5072,17 @@ void boot_reward_shields_impl() {
 	}
 }
 
+// AC premio: F1 = lo, F14 = AC che aveva F17, F20 = hi.
 [[nodiscard]] static int procarea_reward_gear_lerp(int lo, int hi, int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	if(PROCAREA_TEMPLATE_BANDS <= 1) {
 		return lo;
 	}
-	return lo + (hi - lo) * b / (PROCAREA_TEMPLATE_BANDS - 1);
+	const int mid = lo + (hi - lo) * 16 / 19;
+	if(b <= 13) {
+		return lo + (mid - lo) * b / 13;
+	}
+	return mid + (hi - mid) * (b - 13) / 6;
 }
 
 [[nodiscard]] static const ProcRewardGearSlotDef*
@@ -5105,28 +5133,29 @@ struct ProcRewardWeaponDice {
 	int sides;
 };
 
-/** Media danno ~9 (band 0) → ~18 (band 18) → ~20 (band 19). */
+// Media danno ~9 (B0) -> ~18 (B13, F14) -> ~27 (B19, F20).
+// Da F15 sale un dado e ripartono le facce, come 3d9 -> 4d7.
 static constexpr ProcRewardWeaponDice kProcRewardWeaponDiceByBand[PROCAREA_TEMPLATE_BANDS] = {
-	{ 2, 8 },  /* B0:  9.0 */
-	{ 2, 8 },  /* B1:  9.0 */
-	{ 2, 9 },  /* B2:  10.0 */
-	{ 2, 9 },  /* B3:  10.0 */
-	{ 3, 6 },  /* B4:  10.5 */
-	{ 3, 6 },  /* B5:  10.5 */
-	{ 3, 7 },  /* B6:  12.0 */
-	{ 3, 7 },  /* B7:  12.0 */
-	{ 3, 7 },  /* B8:  12.0 */
-	{ 3, 8 },  /* B9:  13.5 */
-	{ 3, 8 },  /* B10: 13.5 */
-	{ 3, 9 },  /* B11: 15.0 */
-	{ 4, 7 },  /* B12: 16.0 */
-	{ 4, 7 },  /* B13: 16.0 */
-	{ 4, 7 },  /* B14: 16.0 */
-	{ 4, 8 },  /* B15: 18.0 */
-	{ 4, 8 },  /* B16: 18.0 */
-	{ 4, 8 },  /* B17: 18.0 */
-	{ 4, 8 },  /* B18: 18.0 */
-	{ 4, 9 },  /* B19: 20.0 */
+	{ 2, 8 }, // B0:  9.0
+	{ 2, 8 }, // B1:  9.0
+	{ 2, 9 }, // B2:  10.0
+	{ 2, 9 }, // B3:  10.0
+	{ 3, 6 }, // B4:  10.5
+	{ 3, 6 }, // B5:  10.5
+	{ 3, 7 }, // B6:  12.0
+	{ 3, 8 }, // B7:  13.5
+	{ 3, 9 }, // B8:  15.0
+	{ 4, 7 }, // B9:  16.0
+	{ 4, 7 }, // B10: 16.0
+	{ 4, 7 }, // B11: 16.0
+	{ 4, 8 }, // B12: 18.0
+	{ 4, 8 }, // B13: 18.0
+	{ 5, 7 }, // B14: 20.0
+	{ 5, 7 }, // B15: 20.0
+	{ 5, 8 }, // B16: 22.5
+	{ 5, 8 }, // B17: 22.5
+	{ 5, 9 }, // B18: 25.0
+	{ 6, 8 }, // B19: 27.0
 };
 
 static constexpr int kProcRewardWeaponDamageValue[] = {
@@ -5137,10 +5166,10 @@ static constexpr int kProcRewardWeaponDamageValue[] = {
 
 [[nodiscard]] static int procarea_weapon_hit_dam_bonus(int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 14) {
+	if(b >= 11) {
 		return 5;
 	}
-	if(b >= 8) {
+	if(b >= 5) {
 		return 4;
 	}
 	return 3;
@@ -5350,7 +5379,7 @@ void roll_reward_weapon_impl(struct obj_data* obj, int template_band,
 	}
 
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(band < 14) {
+	if(band < 9) {
 		return;
 	}
 
