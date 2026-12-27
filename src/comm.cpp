@@ -622,7 +622,9 @@ void game_loop(int s) {
                                 ? "[Batti INVIO per continuare/Q per uscire] "
                                 : "[Batti INVIO] ");
       else if (point->connected == CON_PLYNG) {
-        if (point->character->term == VT100) {
+        const struct char_data* const term_ch =
+            point->original != nullptr ? point->original : point->character;
+        if (term_ch->term == VT100) {
           /* statusbar in fondo: ridisegna solo le righe cambiate */
           vt_status_update(point);
           promptbuf = "> ";

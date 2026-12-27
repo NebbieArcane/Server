@@ -65,16 +65,26 @@ static constexpr int kProcExitPortalObj = 9071;
 static constexpr int kProcTreasureHoardObj = PROCAREA_TREASURE_HOARD_OBJ;
 static constexpr int kProcSentinelChancePct = 20;
 static constexpr int kProcAggressiveChanceByBand[PROCAREA_TEMPLATE_BANDS] = {
-	20,  /* band 0 */
-	29,
-	38,
-	47,
-	56,
-	64,
-	73,
-	82,
-	91,
-	100, /* band 9 */
+	20,  /* band 0  */
+	24,
+	28,
+	33,
+	37,
+	41,
+	45,
+	49,
+	54,
+	58,
+	62,
+	66,
+	71,
+	75,
+	79,
+	83,
+	87,
+	92,
+	96,
+	100, /* band 19 */
 };
 
 static_assert(std::size(kProcCorridorClassByBand) == PROCAREA_TEMPLATE_BANDS,
@@ -190,7 +200,10 @@ static constexpr std::size_t kThemeSetCount = std::size(kThemeSets);
 }
 
 static constexpr float kProcPowerBandThresholds[PROCAREA_TEMPLATE_BANDS] = {
-	0.0f, 500.0f, 1000.0f, 1800.0f, 2800.0f, 4000.0f, 5200.0f, 6400.0f, 7600.0f, 8800.0f,
+	0.0f,     500.0f,   1100.0f,  1800.0f,  2600.0f,
+	3500.0f,  4500.0f,  5600.0f,  6700.0f,  7800.0f,
+	8900.0f,  10000.0f, 11100.0f, 12200.0f, 13300.0f,
+	14400.0f, 15500.0f, 16600.0f, 17700.0f, 18800.0f,
 };
 
 [[nodiscard]] int template_band_from_power(float power_index) {
@@ -2187,7 +2200,7 @@ void break_treasure_seals(ProcAreaInstance& inst, const char_data* boss) {
 	const float factor = procarea_eq_factor(inst.group_eq_index);
 	const int band = std::clamp(inst.effective_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	const float eq_part = inst.group_eq_index * (0.55f + factor * 0.45f);
-	const int band_part = 100 + band * 250;
+	const int band_part = 100 + band * 125;
 	const float jitter = 0.85f + static_cast<float>(number(0, 30)) / 100.0f;
 	return std::max(50, static_cast<int>((eq_part + band_part) * jitter * 50.0f));
 }
@@ -2295,12 +2308,11 @@ void break_treasure_seals(ProcAreaInstance& inst, const char_data* boss) {
 }
 
 /**
- * Curva bonus premio: B0 entry → B4 soft → B5 mezzo → B6 = pieno storico (ex B4) →
- * B7–B9 sopra il vecchio cap. scale(B6)=1, scale(B9)=1.4.
+ * Curva bonus premio su 20 fasce: B0=0.20 → B12~0.96 / B13~1.02 → B19=1.40.
  */
 [[nodiscard]] static float procarea_shield_band_factor(int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	return 0.20f + 0.80f * static_cast<float>(b) / 6.0f;
+	return 0.20f + 1.20f * static_cast<float>(b) / static_cast<float>(PROCAREA_TEMPLATE_BANDS - 1);
 }
 
 [[nodiscard]] static int procarea_shield_bonus_count(int group_max_level) {
@@ -2325,20 +2337,20 @@ static void procarea_shield_scaled_range(int ref_min, int ref_max, float scale, 
 	hi = std::max(lo, static_cast<int>(std::lround(static_cast<float>(ref_max) * scale)));
 }
 
-/** HITROLL / DAMROLL / SPELLPOWER: B0–B6 da scale; B7+ range fissi (scudo puo' arrivare a 5). */
+/** HITROLL / DAMROLL / SPELLPOWER: B0–B13 da scale; B14+ range fissi (scudo puo' arrivare a 5). */
 static void procarea_combat_flat_range(int band, bool is_shield, int& lo, int& hi) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 9) {
+	if(b >= 18) {
 		lo = 3;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 8) {
+	if(b >= 16) {
 		lo = 2;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 7) {
+	if(b >= 14) {
 		lo = 2;
 		hi = 4;
 		return;
@@ -2350,20 +2362,20 @@ static void procarea_combat_flat_range(int band, bool is_shield, int& lo, int& h
 	lo = std::min(lo, hi);
 }
 
-/** HITNDAM / HITNSP: gear ref 1–3 / scudo 1–4 fino a B6; poi range fissi (cap gear 4, scudo 5). */
+/** HITNDAM / HITNSP: gear ref 1–3 / scudo 1–4 fino a B13; poi range fissi (cap gear 4, scudo 5). */
 static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 9) {
+	if(b >= 18) {
 		lo = 3;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 8) {
+	if(b >= 16) {
 		lo = 2;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 7) {
+	if(b >= 14) {
 		lo = 2;
 		hi = is_shield ? 4 : 3;
 		return;
@@ -2410,12 +2422,14 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 		sign = -1;
 		return true;
 	case APPLY_SPELLFAIL: {
-		// Banda 0: -5...-10 -> banda 9: -20...-30 (cap).
+		// Banda 0: -5...-10 -> banda 19: -20...-30 (cap).
 		static constexpr int kSpellfailAbsMinByBand[PROCAREA_TEMPLATE_BANDS] = {
-			5, 6, 8, 9, 11, 12, 14, 15, 17, 20,
+			5, 5, 6, 7, 8, 8, 9, 10, 11, 11,
+			12, 13, 14, 14, 15, 16, 17, 18, 19, 20,
 		};
 		static constexpr int kSpellfailAbsMaxByBand[PROCAREA_TEMPLATE_BANDS] = {
-			10, 11, 14, 15, 18, 19, 22, 23, 26, 30,
+			10, 10, 11, 12, 14, 14, 15, 16, 18, 18,
+			19, 20, 22, 22, 23, 24, 26, 27, 28, 30,
 		};
 		const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 		lo = kSpellfailAbsMinByBand[b];
@@ -2814,9 +2828,9 @@ static void procarea_roll_reward_bonuses(const ProcAreaInstance& inst, struct ob
 	SET_BIT(obj->obj_flags.extra_flags, ITEM_RESISTANT);
 
 	if(try_ac_upgrade && GET_ITEM_TYPE(obj) == ITEM_ARMOR) {
-		const int ac_upgrade_chance = 30 + band * 10;
+		const int ac_upgrade_chance = 30 + band * 5;
 		if(number(0, 99) < ac_upgrade_chance) {
-			const int ac_jitter_max = band >= 7 ? 2 : band >= 5 ? 1 : 0;
+			const int ac_jitter_max = band >= 14 ? 2 : band >= 10 ? 1 : 0;
 			const int ac_jitter = number(0, ac_jitter_max);
 			obj->obj_flags.value[0] = std::max(3, obj->obj_flags.value[0] + ac_jitter);
 			obj->obj_flags.value[1] = obj->obj_flags.value[0];
@@ -3539,6 +3553,337 @@ static struct room_data* procarea_create_room(long vnum, const ProcRoomTemplate&
 	return rp;
 }
 
+
+enum class ProcResistRole { Corridor, Treasure, Boss };
+
+struct ProcResistAnchor {
+	int band;
+	int value;
+};
+
+/** Ancore 0-based (F1 = 0). Le fasce intermedie interpolano linearmente. */
+static constexpr std::array<ProcResistAnchor, 10> kProcPhysBudgetCorridor{{
+	{0, -40}, {2, -15}, {4, 10}, {7, 45}, {9, 65},
+	{11, 85}, {13, 105}, {15, 125}, {17, 145}, {19, 165},
+}};
+static constexpr std::array<ProcResistAnchor, 10> kProcPhysBudgetBoss{{
+	{0, 0}, {2, 20}, {4, 45}, {7, 80}, {9, 105},
+	{11, 130}, {13, 155}, {15, 180}, {17, 205}, {19, 225},
+}};
+static constexpr std::array<ProcResistAnchor, 10> kProcMagicBudgetCorridor{{
+	{0, -120}, {2, -40}, {4, 40}, {7, 140}, {9, 210},
+	{11, 285}, {13, 360}, {15, 435}, {17, 510}, {19, 580},
+}};
+static constexpr std::array<ProcResistAnchor, 10> kProcMagicBudgetBoss{{
+	{0, 0}, {2, 40}, {4, 100}, {7, 220}, {9, 300},
+	{11, 390}, {13, 480}, {15, 560}, {17, 640}, {19, 720},
+}};
+
+static constexpr std::array<unsigned, 3> kProcPhysicalResistBits{{
+	IMM_BLUNT, IMM_PIERCE, IMM_SLASH,
+}};
+static constexpr std::array<unsigned, 10> kProcMagicalResistBits{{
+	IMM_FIRE, IMM_COLD, IMM_ELEC, IMM_ENERGY, IMM_ACID,
+	IMM_POISON, IMM_DRAIN, IMM_RADIANT, IMM_PSYCHIC, IMM_THUNDER,
+}};
+
+[[nodiscard]] static int procarea_resist_index(unsigned bit) {
+	int index = 0;
+	while(bit > 1u) {
+		bit >>= 1u;
+		++index;
+	}
+	return index;
+}
+
+[[nodiscard]] static int procarea_round_div(int num, int den) {
+	if(den <= 0) {
+		return 0;
+	}
+	if(num >= 0) {
+		return (2 * num + den) / (2 * den);
+	}
+	return -((2 * (-num) + den) / (2 * den));
+}
+
+[[nodiscard]] static int procarea_interp_resist_budget(
+	int band, const std::array<ProcResistAnchor, 10>& anchors) {
+	const int clamped = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	for(std::size_t i = 1; i < anchors.size(); ++i) {
+		if(clamped <= anchors[i].band) {
+			const ProcResistAnchor& a = anchors[i - 1];
+			const ProcResistAnchor& b = anchors[i];
+			const int den = b.band - a.band;
+			return a.value + procarea_round_div((b.value - a.value) * (clamped - a.band), den);
+		}
+	}
+	return anchors.back().value;
+}
+
+[[nodiscard]] static int procarea_resist_midpoint(int a, int b) {
+	return procarea_round_div(a + b, 2);
+}
+
+[[nodiscard]] static ProcResistRole procarea_resist_role(ProcMobKind kind, int add_slot,
+														 ProcMobClassContext class_ctx) {
+	if(kind == ProcMobKind::Boss) {
+		return ProcResistRole::Boss;
+	}
+	if(kind == ProcMobKind::Trap || add_slot >= 0 ||
+	   class_ctx == ProcMobClassContext::Treasure || class_ctx == ProcMobClassContext::Trap) {
+		return ProcResistRole::Treasure;
+	}
+	return ProcResistRole::Corridor;
+}
+
+[[nodiscard]] static int procarea_resist_budget(int band, ProcResistRole role, bool magical) {
+	const int corridor = procarea_interp_resist_budget(
+		band, magical ? kProcMagicBudgetCorridor : kProcPhysBudgetCorridor);
+	const int boss = procarea_interp_resist_budget(
+		band, magical ? kProcMagicBudgetBoss : kProcPhysBudgetBoss);
+	switch(role) {
+	case ProcResistRole::Boss:
+		return boss;
+	case ProcResistRole::Treasure:
+		return procarea_resist_midpoint(corridor, boss);
+	case ProcResistRole::Corridor:
+		break;
+	}
+	return corridor;
+}
+
+[[nodiscard]] static int procarea_physical_resist_cap(ProcResistRole role) {
+	switch(role) {
+	case ProcResistRole::Boss:
+		return 95;
+	case ProcResistRole::Treasure:
+		return 90;
+	case ProcResistRole::Corridor:
+		break;
+	}
+	return 85;
+}
+
+[[nodiscard]] static int procarea_magical_resist_cap(int band, ProcResistRole role) {
+	const int clamped = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	switch(role) {
+	case ProcResistRole::Corridor:
+		return clamped >= 14 ? 100 : 85;
+	case ProcResistRole::Treasure:
+		return clamped >= 12 ? 100 : 85;
+	case ProcResistRole::Boss:
+		return clamped >= 10 ? 100 : 85;
+	}
+	return 85;
+}
+
+/**
+ * Distribuisce budget in modo casuale e non proporzionale su count tipi,
+ * ognuno in [lo, hi], con somma esatta uguale al budget (limitato al
+ * range realizzabile). Termina sempre: prima passata casuale limitata,
+ * poi correzione deterministica.
+ */
+static void procarea_distribute_resist_budget(int budget, int count, int lo, int hi,
+											  int* out) {
+	if(out == nullptr || count <= 0) {
+		return;
+	}
+	const int target = std::clamp(budget, count * lo, count * hi);
+	for(int i = 0; i < count; ++i) {
+		out[i] = number(lo, hi);
+	}
+	int sum = 0;
+	for(int i = 0; i < count; ++i) {
+		sum += out[i];
+	}
+	constexpr int kMaxRandomSteps = 20000;
+	for(int step = 0; step < kMaxRandomSteps && sum != target; ++step) {
+		const int i = number(0, count - 1);
+		if(sum < target && out[i] < hi) {
+			++out[i];
+			++sum;
+		}
+		else if(sum > target && out[i] > lo) {
+			--out[i];
+			--sum;
+		}
+	}
+	for(int i = 0; i < count && sum != target; ++i) {
+		while(sum < target && out[i] < hi) {
+			++out[i];
+			++sum;
+		}
+		while(sum > target && out[i] > lo) {
+			--out[i];
+			--sum;
+		}
+	}
+}
+
+struct ProcHoldRange {
+	int lo;
+	int hi;
+};
+
+/** HOLD per fascia 0-based: intervallo casuale e probabilita' (per mille) di +100. */
+[[nodiscard]] static ProcHoldRange procarea_hold_range(int band) {
+	static constexpr ProcHoldRange kRanges[PROCAREA_TEMPLATE_BANDS] = {
+		{0, 0},   {0, 0},   {0, 0},   {0, 0},
+		{0, 15},  {3, 20},  {5, 25},
+		{10, 35}, {13, 40}, {15, 45},
+		{20, 55}, {20, 55}, {20, 55},
+		{30, 75}, {30, 75}, {30, 75},
+		{45, 85}, {45, 85}, {45, 85}, {45, 85},
+	};
+	return kRanges[std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1)];
+}
+
+[[nodiscard]] static int procarea_hold_immune_permille(int band, ProcResistRole role) {
+	static constexpr int kCorridor[PROCAREA_TEMPLATE_BANDS] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 50, 60, 80, 100, 110, 110, 120,
+	};
+	static constexpr int kBoss[PROCAREA_TEMPLATE_BANDS] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 80, 80, 120, 130, 150, 180, 190, 190, 200,
+	};
+	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	switch(role) {
+	case ProcResistRole::Boss:
+		return kBoss[b];
+	case ProcResistRole::Treasure:
+		return (kCorridor[b] + kBoss[b]) / 2;
+	case ProcResistRole::Corridor:
+		break;
+	}
+	return kCorridor[b];
+}
+
+[[nodiscard]] static int procarea_roll_hold_resist(int band, ProcResistRole role) {
+	if(number(1, 1000) <= procarea_hold_immune_permille(band, role)) {
+		return 100;
+	}
+	const ProcHoldRange range = procarea_hold_range(band);
+	return number(range.lo, range.hi);
+}
+
+/**
+ * Contributo di razza/classe/eq oltre base_resistance, per indice.
+ * Azzera temporaneamente la base, sincronizza e legge resistance[].
+ */
+static void procarea_measure_resist_overlay(char_data* mob,
+											std::array<short, kMaxResistTypes>& overlay) {
+	const std::array<short, kMaxResistTypes> saved = mob->base_resistance;
+	mob->base_resistance.fill(0);
+	SyncImmunities(mob);
+	overlay = mob->resistance;
+	mob->base_resistance = saved;
+}
+
+static void procarea_set_final_resistance(char_data* mob, int index, int desired, int overlay) {
+	const int base = std::clamp(desired - overlay, -100, 100);
+	SetMobBaseResistance(mob, index, static_cast<short>(base));
+}
+
+/**
+ * Se la razza impedisce a un tipo di raggiungere il valore voluto (base
+ * gia' a +/-100), sposta la differenza sugli altri tipi dello stesso
+ * gruppo che hanno margine, cosi' la somma del gruppo resta quella voluta.
+ */
+template <std::size_t N>
+static void procarea_rebalance_resist_group(char_data* mob, const std::array<unsigned, N>& bits,
+											const std::array<short, kMaxResistTypes>& overlay,
+											int target_sum, int lo, int hi) {
+	constexpr int kMaxPasses = 4;
+	for(int pass = 0; pass < kMaxPasses; ++pass) {
+		int sum = 0;
+		for(const unsigned bit : bits) {
+			sum += mob->resistance[static_cast<std::size_t>(procarea_resist_index(bit))];
+		}
+		int diff = target_sum - sum;
+		if(diff == 0) {
+			return;
+		}
+		for(const unsigned bit : bits) {
+			if(diff == 0) {
+				break;
+			}
+			const int index = procarea_resist_index(bit);
+			const int current = mob->resistance[static_cast<std::size_t>(index)];
+			int wanted = current;
+			if(diff > 0) {
+				wanted = std::min(hi, current + diff);
+			}
+			else {
+				wanted = std::max(lo, current + diff);
+			}
+			if(wanted == current) {
+				continue;
+			}
+			procarea_set_final_resistance(mob, index, wanted,
+										  overlay[static_cast<std::size_t>(index)]);
+			const int after = mob->resistance[static_cast<std::size_t>(index)];
+			diff -= after - current;
+		}
+	}
+}
+
+/**
+ * Nuovo sistema resistenze Dimensione: budget di fascia (fisici / magici)
+ * diviso a caso tra i tipi di danno. CHARM sempre +100, HOLD per fascia.
+ * SLEEP e soglie arma (NONMAG, +1..+4) restano quelli dell'archetipo.
+ * Da chiamare dopo SetRacialStuff, che sincronizza le resistenze di razza.
+ */
+static void procarea_apply_resist_budget(char_data* mob, int template_band, ProcMobKind kind,
+										 int add_slot, ProcMobClassContext class_ctx) {
+	if(mob == nullptr || kind == ProcMobKind::Hireling) {
+		return;
+	}
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const ProcResistRole role = procarea_resist_role(kind, add_slot, class_ctx);
+
+	std::array<short, kMaxResistTypes> overlay{};
+	procarea_measure_resist_overlay(mob, overlay);
+
+	constexpr int kResistFloor = -100;
+	const int phys_cap = procarea_physical_resist_cap(role);
+	const int magic_cap = procarea_magical_resist_cap(band, role);
+	const int phys_budget = procarea_resist_budget(band, role, false);
+	const int magic_budget = procarea_resist_budget(band, role, true);
+
+	std::array<int, 3> phys{};
+	std::array<int, 10> magic{};
+	procarea_distribute_resist_budget(phys_budget, static_cast<int>(phys.size()), kResistFloor,
+									  phys_cap, phys.data());
+	procarea_distribute_resist_budget(magic_budget, static_cast<int>(magic.size()), kResistFloor,
+									  magic_cap, magic.data());
+
+	for(std::size_t i = 0; i < kProcPhysicalResistBits.size(); ++i) {
+		const int index = procarea_resist_index(kProcPhysicalResistBits[i]);
+		procarea_set_final_resistance(mob, index, phys[i], overlay[static_cast<std::size_t>(index)]);
+	}
+	for(std::size_t i = 0; i < kProcMagicalResistBits.size(); ++i) {
+		const int index = procarea_resist_index(kProcMagicalResistBits[i]);
+		procarea_set_final_resistance(mob, index, magic[i],
+									  overlay[static_cast<std::size_t>(index)]);
+	}
+
+	const int charm_index = procarea_resist_index(IMM_CHARM);
+	procarea_set_final_resistance(mob, charm_index, 100,
+								  overlay[static_cast<std::size_t>(charm_index)]);
+	const int hold_index = procarea_resist_index(IMM_HOLD);
+	procarea_set_final_resistance(mob, hold_index, procarea_roll_hold_resist(band, role),
+								  overlay[static_cast<std::size_t>(hold_index)]);
+
+	const int phys_target = std::clamp(phys_budget, 3 * kResistFloor, 3 * phys_cap);
+	const int magic_target = std::clamp(magic_budget, 10 * kResistFloor, 10 * magic_cap);
+	procarea_rebalance_resist_group(mob, kProcPhysicalResistBits, overlay, phys_target,
+									kResistFloor, phys_cap);
+	procarea_rebalance_resist_group(mob, kProcMagicalResistBits, overlay, magic_target,
+									kResistFloor, magic_cap);
+	SyncImmunities(mob);
+}
+
 static char_data* procarea_create_mob(int archetype_index, float eq_index, int template_band,
 									  int group_max_level, ProcMobKind kind, ProcAreaInstance* inst,
 									  bool follow_anchor_sentinel, int add_slot,
@@ -3665,6 +4010,8 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 	mob->commandp = static_cast<int>(kind);
 	GET_RACE(mob) = text.race;
 	SetRacialStuff(mob);
+	// Budget resistenze fisiche/magiche per fascia: dopo SetRacialStuff (razza gia' sincronizzata).
+	procarea_apply_resist_budget(mob, template_band, kind, add_slot, class_ctx);
 	procarea_clear_npc_grudges(mob);
 	mob->points.mana = mana_limit(mob);
 	mob->points.move = move_limit(mob);
@@ -4541,6 +4888,76 @@ static constexpr ProcRewardShieldTpl kProcRewardShields[PROCAREA_REWARD_SHIELD_C
 		"Uno scudo e' stato dimenticato in un angolo, la lamiera assorbe la luce come il varco.",
 		12, ITEM_RESISTANT, 0, 7500, 0,
 	},
+	{
+		procarea_reward_shield_vnum_for_band(10),
+		"scudo bruma orlo temperato",
+		"uno scudo dall'orlo temperato",
+		"Uno scudo giace sulla pietra, il bordo temperato riflette bagliori del varco.",
+		9, ITEM_RESISTANT, 0, 2850, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(11),
+		"pavese soglia lastra runica",
+		"un pavese a lastra runica",
+		"Un pavese e' stato lasciato qui, incisioni profonde percorrono l'intera lastra.",
+		9, ITEM_RESISTANT, 0, 3150, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(12),
+		"scudo varco bastione oscuro",
+		"uno scudo del bastione oscuro",
+		"Uno scudo riposa sul pavimento, forgiato con ferro estratto oltre la soglia.",
+		10, ITEM_RESISTANT, 0, 3500, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(13),
+		"scudo custode egida vigile",
+		"un'egida del custode vigile",
+		"Un'egida giace abbandonata qui, il metallo vibra al passaggio della nebbia.",
+		10, ITEM_RESISTANT, 0, 3850, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(14),
+		"pavese custode scaglia astrale",
+		"un pavese di scaglia astrale",
+		"Un pavese e' stato dimenticato in un angolo, scaglie opache ne rinforzano la faccia.",
+		11, ITEM_RESISTANT, 0, 4250, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(15),
+		"scudo abisso lamina spezzata",
+		"uno scudo dalla lamina spezzata",
+		"Uno scudo giace sulla pietra, le crepe luminose lo rendono piu' solido dell'acciaio.",
+		11, ITEM_RESISTANT, 0, 4600, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(16),
+		"egida eclisse corona d'ombra",
+		"un'egida della corona d'ombra",
+		"Un'egida e' stata lasciata cadere, un alone d'ombra ne smorza ogni riflesso.",
+		12, ITEM_RESISTANT, 0, 5000, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(17),
+		"pavese eclisse sigillo eterno",
+		"un pavese dal sigillo eterno",
+		"Un pavese riposa sul pavimento, un sigillo inciso al centro respinge l'aria circostante.",
+		12, ITEM_RESISTANT, 0, 6200, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(18),
+		"egida varco cuore d'eclissi",
+		"un'egida cuore d'eclissi",
+		"Un'egida giace qui, pesante e silenziosa, capace di inghiottire ogni scintilla.",
+		13, ITEM_RESISTANT, 0, 7500, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(19),
+		"scudo assoluto baluardo dimensione",
+		"un baluardo della dimensione effimera",
+		"Un baluardo riposa dimenticato sulla pietra, la sua superficie piega la luce del varco.",
+		14, ITEM_RESISTANT, 0, 9000, 0,
+	},
 };
 
 static_assert(PROCAREA_REWARD_SHIELD_COUNT == PROCAREA_TEMPLATE_BANDS,
@@ -4638,18 +5055,28 @@ struct ProcRewardWeaponDice {
 	int sides;
 };
 
-/** Media danno ~9 (band 0) → ~18 (band 9). */
+/** Media danno ~9 (band 0) → ~18 (band 18) → ~20 (band 19). */
 static constexpr ProcRewardWeaponDice kProcRewardWeaponDiceByBand[PROCAREA_TEMPLATE_BANDS] = {
-	{ 2, 8 },  /* 9.0 */
-	{ 2, 9 },  /* 10.0 */
-	{ 3, 6 },  /* 10.5 */
-	{ 3, 7 },  /* 12.0 */
-	{ 3, 7 },  /* 12.0 */
-	{ 3, 8 },  /* 13.5 */
-	{ 4, 7 },  /* 16.0 */
-	{ 4, 7 },  /* 16.0 */
-	{ 4, 8 },  /* 18.0 */
-	{ 4, 8 },  /* 18.0 */
+	{ 2, 8 },  /* B0:  9.0 */
+	{ 2, 8 },  /* B1:  9.0 */
+	{ 2, 9 },  /* B2:  10.0 */
+	{ 2, 9 },  /* B3:  10.0 */
+	{ 3, 6 },  /* B4:  10.5 */
+	{ 3, 6 },  /* B5:  10.5 */
+	{ 3, 7 },  /* B6:  12.0 */
+	{ 3, 7 },  /* B7:  12.0 */
+	{ 3, 7 },  /* B8:  12.0 */
+	{ 3, 8 },  /* B9:  13.5 */
+	{ 3, 8 },  /* B10: 13.5 */
+	{ 3, 9 },  /* B11: 15.0 */
+	{ 4, 7 },  /* B12: 16.0 */
+	{ 4, 7 },  /* B13: 16.0 */
+	{ 4, 7 },  /* B14: 16.0 */
+	{ 4, 8 },  /* B15: 18.0 */
+	{ 4, 8 },  /* B16: 18.0 */
+	{ 4, 8 },  /* B17: 18.0 */
+	{ 4, 8 },  /* B18: 18.0 */
+	{ 4, 9 },  /* B19: 20.0 */
 };
 
 static constexpr int kProcRewardWeaponDamageValue[] = {
@@ -4660,13 +5087,26 @@ static constexpr int kProcRewardWeaponDamageValue[] = {
 
 [[nodiscard]] static int procarea_weapon_hit_dam_bonus(int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 7) {
+	if(b >= 14) {
 		return 5;
 	}
-	if(b >= 4) {
+	if(b >= 8) {
 		return 4;
 	}
 	return 3;
+}
+
+[[nodiscard]] static long procarea_reward_gear_vnum_for_variant(const ProcRewardGearSlotDef& def,
+																int legacy_slot_offset,
+																int variant) {
+	const int per_band = std::max(1, def.variant_count / PROCAREA_TEMPLATE_BANDS);
+	const int band = variant / per_band;
+	const int sub = variant % per_band;
+	if(band < PROCAREA_REWARD_LEGACY_BANDS) {
+		return PROCAREA_REWARD_GEAR_VNUM_BASE + legacy_slot_offset + band * per_band + sub;
+	}
+	const int ext_band = band - PROCAREA_REWARD_LEGACY_BANDS;
+	return PROCAREA_REWARD_GEAR_HIGH_VNUM_BASE + legacy_slot_offset + ext_band * per_band + sub;
 }
 
 long reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant) {
@@ -4679,12 +5119,13 @@ long reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant) {
 		return -1;
 	}
 
-	int offset = 0;
+	int legacy_offset = 0;
 	for(const ProcRewardGearSlotDef& entry : kProcRewardGearSlots) {
 		if(entry.slot == slot) {
-			return PROCAREA_REWARD_GEAR_VNUM_BASE + offset + variant;
+			return procarea_reward_gear_vnum_for_variant(entry, legacy_offset, variant);
 		}
-		offset += entry.variant_count;
+		const int per_band = std::max(1, entry.variant_count / PROCAREA_TEMPLATE_BANDS);
+		legacy_offset += per_band * PROCAREA_REWARD_LEGACY_BANDS;
 	}
 	return -1;
 }
@@ -4769,17 +5210,18 @@ static bool procarea_write_reward_gear_file(long vnum, const ProcRewardGearSlotD
 }
 
 void boot_reward_gear_impl() {
-	int offset = 0;
+	int legacy_offset = 0;
 	for(const ProcRewardGearSlotDef& def : kProcRewardGearSlots) {
 		for(int variant = 0; variant < def.variant_count; ++variant) {
-			const long vnum = PROCAREA_REWARD_GEAR_VNUM_BASE + offset + variant;
+			const long vnum = procarea_reward_gear_vnum_for_variant(def, legacy_offset, variant);
 			const int band = procarea_reward_gear_band_from_variant(def, variant);
 			if(procarea_write_reward_gear_file(vnum, def, band, variant)) {
 				mudlog(LOG_CHECK, "procarea: wrote reward gear %ld (%s band %d)", vnum,
 					   def.keyword, band);
 			}
 		}
-		offset += def.variant_count;
+		const int per_band = std::max(1, def.variant_count / PROCAREA_TEMPLATE_BANDS);
+		legacy_offset += per_band * PROCAREA_REWARD_LEGACY_BANDS;
 	}
 }
 
@@ -4858,7 +5300,7 @@ void roll_reward_weapon_impl(struct obj_data* obj, int template_band,
 	}
 
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(band < 7) {
+	if(band < 14) {
 		return;
 	}
 
@@ -4954,9 +5396,9 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     }
     const int lvl = GetMaxLevel(ch);
 
-    /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 6-7, max banda 7);
-     * ricerca (qtype 2) arriva fino a fucsia (banda 9). */
-    const int max_band = (qtype == 1) ? 7 : (PROCAREA_TEMPLATE_BANDS - 1);
+    /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 12-15, max banda 15);
+     * ricerca (qtype 2) arriva fino a fucsia (banda 19). */
+    const int max_band = (qtype == 1) ? 15 : (PROCAREA_TEMPLATE_BANDS - 1);
     int base_band;
     int crystal_idx;
     if(qtype == 0) {
@@ -4964,7 +5406,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
         crystal_idx = static_cast<int>(ProcCrystalTier::Orange);
     } else {
         base_band = std::clamp(((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0, max_band);
-        crystal_idx = std::clamp(base_band / 2, 0, PROCAREA_CRYSTAL_COUNT - 1);
+        crystal_idx = std::clamp(base_band / 4, 0, PROCAREA_CRYSTAL_COUNT - 1);
     }
 
     int band_shift = 0;

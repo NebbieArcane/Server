@@ -940,7 +940,7 @@ void dump_levels(char_data* ch) {
 	os << "$c0014=== Livelli Dimensione (runtime, default B1.5) ===$c0007\n\r"
 	   << "Vale per i mob delle $c0010prossime$c0007 istanze.\n\r"
 	   << "normale = (group_max_level - 1) + fascia[band]; trap +lo..hi; boss +bonus.\n\r"
-	   << cfg_k("fascia bande 0..9") << ":";
+	   << cfg_k("fascia bande 0..19") << ":";
 	for(int i = 0; i < PROCAREA_TEMPLATE_BANDS; ++i) {
 		os << " " << cfg_v(static_cast<long long>(L.fascia[i]));
 	}
@@ -952,7 +952,7 @@ void dump_levels(char_data* ch) {
 		os << " " << cfg_kv("b" + std::to_string(band), n);
 	}
 	os << "\n\rUso: $c0014configure dimensione livelli set <chiave> <val>$c0007 | $c0014reset$c0007\n\r"
-	   << "Chiavi: fascia_0..fascia_9, boss_bonus, trap_bonus_lo, trap_bonus_hi\n\r";
+	   << "Chiavi: fascia_0..fascia_19, boss_bonus, trap_bonus_lo, trap_bonus_hi\n\r";
 	send_to_char(os.str().c_str(), ch);
 }
 
@@ -960,8 +960,8 @@ void livelli_help(char_data* ch) {
 	send_to_char(
 		"$c0014configure dimensione livelli$c0007 - mostra fascia livelli per banda\n\r"
 		"$c0014configure dimensione livelli set <chiave> <val>$c0007\n\r"
-		"$c0014configure dimensione livelli reset$c0007 - torna a B1.5 (1,1,1,1,2,2,2,3,3,4)\n\r"
-		"Chiavi: fascia_0..fascia_9 (0-8), boss_bonus, trap_bonus_lo/hi\n\r"
+		"$c0014configure dimensione livelli reset$c0007 - torna ai default su 20 fasce\n\r"
+		"Chiavi: fascia_0..fascia_19 (0-8), boss_bonus, trap_bonus_lo/hi\n\r"
 		"Effetto: solo istanze $c0010nuove$c0007.\n\r"
 		"Esempi: $c0014wizhelp dimensione livelli esempi$c0007\n\r",
 		ch);

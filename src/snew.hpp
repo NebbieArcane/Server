@@ -58,7 +58,9 @@ bool IsPcShadow(const struct char_data* ch);
 float GetCharBonusIndex(struct char_data* ch);
 /** Moltiplicatore razziale procarea (1.0 = umano). */
 float ProcAreaRacialFactor(struct char_data* ch);
-/** Indice potenza equip per procarea (pesi ricalibrati, immune capped, racial factor).
+/** Potenza di combattimento reale per procarea: Tenuta 60% (HP, resistenze
+ *  effettive fisiche e magiche, dodge, sanctuary), Danno al round 40%
+ *  (attacchi, dadi, damroll/spellpower, fireshield), sustain max +12%.
  *  Per lo slot WIELD conta l'arma impugnabile piu' forte tra mano, inventario e
  *  contenitori (potenza d'ingresso). */
 float ProcAreaPowerIndex(struct char_data* ch);

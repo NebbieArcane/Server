@@ -50,12 +50,21 @@ namespace {
 constexpr int kMinScrollRows = 8;   /* sotto: display 2 si comporta come display 1 */
 constexpr int kMinPaneRows = 4;     /* nome, almeno 2 righe di descrizione, uscite */
 
+const struct char_data* term_owner(const struct char_data* ch) {
+	if(ch != nullptr && ch->desc != nullptr && ch->desc->original != nullptr) {
+		return ch->desc->original;
+	}
+	return ch;
+}
+
 int screen_rows(const struct char_data* ch) {
-	return (ch != nullptr && ch->size > 0) ? ch->size : 25;
+	const struct char_data* const own = term_owner(ch);
+	return (own != nullptr && own->size > 0) ? own->size : 25;
 }
 
 int screen_cols(const struct char_data* ch) {
-	return (ch != nullptr && ch->width >= 40) ? ch->width : 80;
+	const struct char_data* const own = term_owner(ch);
+	return (own != nullptr && own->width >= 40) ? own->width : 80;
 }
 
 std::string cursor_pos(int row, int col) {
@@ -526,7 +535,8 @@ std::string map_updown_row(long room) {
 } // namespace
 
 int vt_pane_rows(const struct char_data* ch) {
-	if(ch == nullptr || ch->term != VT100 || !ch->term_pane) {
+	const struct char_data* const own = term_owner(ch);
+	if(own == nullptr || own->term != VT100 || !own->term_pane) {
 		return 0;
 	}
 	const int R = screen_rows(ch);
@@ -821,7 +831,8 @@ std::string vt_pane_sequence(struct char_data* ch) {
 }
 
 void vt_room_look(struct char_data* ch) {
-	if(ch == nullptr || ch->desc == nullptr || ch->term != VT100) {
+	const struct char_data* const own = term_owner(ch);
+	if(ch == nullptr || ch->desc == nullptr || own == nullptr || own->term != VT100) {
 		return;
 	}
 	vt_screen_state& s = ch->desc->screen;
@@ -846,7 +857,8 @@ std::string vt_take_output_prefix(struct descriptor_data* d) {
 	}
 	d->screen.clear_pending = false;
 	struct char_data* const ch = d->character;
-	if(ch == nullptr || ch->term != VT100 || d->connected != CON_PLYNG) {
+	const struct char_data* const own = term_owner(ch);
+	if(ch == nullptr || own == nullptr || own->term != VT100 || d->connected != CON_PLYNG) {
 		return "";
 	}
 	/* pulisce solo le righe che scorrono: pannello, separatori e barra
@@ -1352,7 +1364,8 @@ void vt_status_update(struct descriptor_data* d) {
 		return;
 	}
 	struct char_data* const ch = d->character;
-	if(ch->term != VT100 || (IS_NPC(ch) && d->original == nullptr)) {
+	const struct char_data* const own = term_owner(ch);
+	if(own == nullptr || own->term != VT100 || (IS_NPC(ch) && d->original == nullptr)) {
 		return;
 	}
 	const std::string out = vt_status_sequence(ch);

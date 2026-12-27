@@ -91,7 +91,10 @@ struct ProcRewardsConfig {
  * Livello normale = (group_max_level - 1) + fascia[band]; trap/boss + bonus.
  */
 struct ProcLevelConfig {
-	int fascia[PROCAREA_TEMPLATE_BANDS] = {1, 1, 1, 1, 2, 2, 2, 3, 3, 4};
+	int fascia[PROCAREA_TEMPLATE_BANDS] = {
+		1, 1, 1, 1, 1, 1, 1, 1, 2, 2,
+		2, 2, 2, 2, 3, 3, 3, 3, 4, 4,
+	};
 	int boss_bonus = 3;
 	int trap_bonus_lo = 1;
 	int trap_bonus_hi = 2;
