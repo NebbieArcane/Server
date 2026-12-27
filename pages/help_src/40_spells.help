@@ -663,17 +663,23 @@ $c0013Vedi anche:$c0007 BASH
 |
 |  Se la vittima non e' un giocatore questo spell dara' al caster
 |  informazioni sulle statistiche della vittima. Quali statistiche
-|  saranno rivelate dipende dal livello del caster.
+|  saranno rivelate dipende dal livello della classe magica migliore.
 |
-|  Livello-> Informazioni
+|  Dal livello  Informazioni
 |
-|  1-5 -> Razza 6-10 -> Livello approssimativo 11-15 -> Valore
-|  approssimativo in punti esperienza 16-20 -> Razze odiate dalla
-|  vittima 21-25 -> Punti vita approssimati 26-30 -> Suscettibilita'
-|  della vittima 31-35 -> Resistenza della vittima 36-40 -> Immunita'
-|  della vittima 41-45 -> Numero approssimativo di attacchi della
-|  vittima 46-50 -> Quantita' di danno per attacco approssimativo 51 ->
-|  Non puoi usare questo spell a questo livello 52+ ->
+|  1   Razza
+|  6   Punti esperienza approssimati
+|  11  Livello approssimativo
+|  16  Razze e classi odiate
+|  21  Punti vita approssimati
+|  26  Suscettibilita' con i punti (valori negativi)
+|  31  Resistenze con i punti, da +1 a +99
+|  36  Immunita' con i punti, a +100
+|  41  Numero approssimativo di attacchi
+|  46  Danno approssimativo per attacco
+|
+|  I punti di resistenza sono quelli effettivi del bersaglio.
+|  Compaiono anche i valori parziali, da -49 a +49.
 |
 |______________________________________________________________________
 
