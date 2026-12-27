@@ -2852,13 +2852,8 @@ static void procarea_send_dimension_info(char_data* ch, const ProcAreaInstance& 
 								kCrystalLabels[tier_idx] :
 								"?";
 		info << "Cristallo: " << label << " (mob x" << std::setprecision(2) << inst.crystal_mob_mult
-			 << ", frammenti x" << inst.crystal_frag_mult;
-		const int dispel_bonus =
-			procarea_crystal_balance(tier_idx).dispel_pct;
-		if(dispel_bonus > 0) {
-			info << ", dispel +" << dispel_bonus << "%";
-		}
-		info << ")\n\r";
+			 << ", frammenti x" << inst.crystal_frag_mult
+			 << ", dispel +" << procarea_crystal_balance(tier_idx).dispel_pct << "%)\n\r";
 	}
 	if(inst.solo_mode) {
 		info << "Modalita': solitaria | esploratore: " << inst.owner_name << " | stanze: "
@@ -2992,8 +2987,13 @@ static void procarea_append_hireling_status(std::ostringstream& info,
 		 << " | prossimo (#" << next_n << "): ";
 	procarea_append_hireling_cost_line(info, cost);
 	info << ".\n\r";
-	info << "Penalita' fascia oggetti tesoro: $c0009-" << penalty
-		 << "$c0007 (frammenti invariati; cap -3).\n\r";
+	info << "Penalita' fascia oggetti tesoro: ";
+	if(penalty > 0) {
+		info << "$c0009-" << penalty << "$c0007";
+	} else {
+		info << "0";
+	}
+	info << " (frammenti invariati; cap -3).\n\r";
 }
 
 [[nodiscard]] static procarea_internal::ProcHirelingRole
@@ -3020,8 +3020,13 @@ static void procarea_send_assolda_syntax(char_data* ch, const ProcAreaInstance& 
 	   << "Prossimo acquisto (#" << next_n << "): ";
 	procarea_append_hireling_cost_line(os, cost);
 	os << ".\n\r"
-	   << "Penalita' attuale fascia oggetti tesoro: $c0009-" << penalty
-	   << "$c0007 (dopo questo acquisto: $c0009-"
+	   << "Penalita' attuale fascia oggetti tesoro: ";
+	if(penalty > 0) {
+		os << "$c0009-" << penalty << "$c0007";
+	} else {
+		os << "0";
+	}
+	os << " (dopo questo acquisto: $c0009-"
 	   << std::min(inst.hireling_hires + 1, 3)
 	   << "$c0007). I frammenti di runa non subiscono la penalita'.\n\r";
 	if(cost.fragments > 0) {
@@ -3156,8 +3161,13 @@ static void procarea_try_assolda(char_data* ch, std::string_view role_arg) {
 	   << "$c0007 come $c0014" << procarea_internal::hireling_role_label(role) << "$c0007 per ";
 	procarea_append_hireling_cost_line(ok, cost);
 	ok << ".\n\r"
-	   << "Penalita' fascia oggetti tesoro: $c0009-" << penalty
-	   << "$c0007 (i frammenti di runa restano invariati).\n\r";
+	   << "Penalita' fascia oggetti tesoro: ";
+	if(penalty > 0) {
+		ok << "$c0009-" << penalty << "$c0007";
+	} else {
+		ok << "0";
+	}
+	ok << " (i frammenti di runa restano invariati).\n\r";
 	if(runes_to_break > 0) {
 		ok << "Spezzi " << runes_to_break
 		   << (runes_to_break == 1 ? " runa" : " rune")

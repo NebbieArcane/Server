@@ -519,8 +519,8 @@ $c0014Quando vale$c0007:
     dispel del caster.
   - Prima della scelta (cristallo "in attesa") non si applica nessun
     moltiplicatore.
-  - $c0014dimensione info$c0007 in gioco mostra mob, frammenti e, se > 0, il
-    bonus dispel: xp, oro e fascia si leggono con $c0014dimensione premi$c0007.
+  - $c0014dimensione info$c0007 in gioco mostra mob, frammenti e il bonus
+    dispel: xp, oro e fascia si leggono con $c0014dimensione premi$c0007.
 
 Esempi: $c0014dimensione premi set crystal_blu_xp 1.5$c0007
         $c0014dimensione premi set crystal_fucsia_band_up 25$c0007
