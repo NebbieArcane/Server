@@ -1648,6 +1648,15 @@ int RawMove(struct char_data* ch, int dir, int bCheckSpecial) {
 		return (FALSE);
 	}
 
+	/* Antro del Leviatano: la bolla d'aria scoppia a contatto con l'aria aperta.
+	 * Se chi la porta entra in una stanza non-underwater, l'incantesimo si dissolve. */
+	if(affected_by_spell(ch, SPELL_AIR_BUBBLE) && to_here->sector_type != SECT_UNDERWATER) {
+		send_to_char("La tua bolla magica svanisce al contatto con l'aria aperta.\n\r", ch);
+		act("La bolla d'aria attorno a $n svanisce al contatto con l'aria aperta.",
+			TRUE, ch, nullptr, nullptr, TO_ROOM);
+		affect_from_char(ch, SPELL_AIR_BUBBLE);
+	}
+
 	/* Ingresso/uscita zona per la caccia: ora gestiti centralmente in
 	 * char_to_room (coprono tutti i trasferimenti, non solo la camminata). */
 
@@ -2069,7 +2078,8 @@ ACTION_FUNC(do_open_exit) {
 		return;
 	}
 
-	const bool canOperate = (cmd == CMD_DIG && canDig(ch)) || (cmd == CMD_SCYTHE && canScythe(ch)) ||
+	const bool canOperate = (cmd == CMD_DIG && (canDig(ch) || IS_SET(exitp->exit_info, EX_SECRET))) ||
+	                        (cmd == CMD_SCYTHE && canScythe(ch)) ||
 	                        (cmd != CMD_DIG && cmd != CMD_SCYTHE);
 	if(!canOperate) {
 		act("Forse usando l'attrezzo adatto...", FALSE, ch, nullptr, nullptr, TO_CHAR);

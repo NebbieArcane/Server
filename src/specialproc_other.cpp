@@ -35,6 +35,7 @@
 #include "phase_boss.hpp"
 #include "spec_mount_olymp.hpp"
 #include "spec_bot.hpp"
+#include "spec_antro_leviatano.hpp"
 namespace Alarmud {
 struct OtherSpecialProcEntry otherproc[] = {
 	{ "AGGRESSIVE",(genericspecial_func) AGGRESSIVE, SpecialProcKind::Mob },
@@ -42,6 +43,8 @@ struct OtherSpecialProcEntry otherproc[] = {
 	{ "AbyssGateKeeper",(genericspecial_func) AbyssGateKeeper, SpecialProcKind::Mob },
 	{ "Ankheg",(genericspecial_func) Ankheg, SpecialProcKind::Mob },
 	{ "banshee_lorelai",(genericspecial_func) banshee_lorelai, SpecialProcKind::Mob },
+	{ "leviathan_vortex",(genericspecial_func) leviathan_vortex, SpecialProcKind::Mob },
+	{ "NaturalistTeacher",(genericspecial_func) NaturalistTeacher, SpecialProcKind::Mob },
 	{ "Beholder",(genericspecial_func) Beholder, SpecialProcKind::Mob },
 	{ "BerserkerItem",(genericspecial_func) BerserkerItem, SpecialProcKind::Obj },
 	{ "BiosKaiThanatos",(genericspecial_func) BiosKaiThanatos, SpecialProcKind::Mob },

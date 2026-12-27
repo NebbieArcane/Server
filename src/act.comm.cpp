@@ -38,6 +38,7 @@
 #include "comm.hpp"
 #include "db.hpp"
 #include "handler.hpp"
+#include "spell_parser.hpp"
 #include "spec_procs3.hpp"
 #include "interpreter.hpp"
 #include "maximums.hpp"

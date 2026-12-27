@@ -46,6 +46,7 @@ char in_group(struct char_data* ch1, struct char_data* ch2);
 char* lower(const char* s);
 char* replace(char* s, char vecchio, char nuovo);
 int anti_barbarian_stuff(struct obj_data* obj_object);
+bool room_has_air_bubble(struct room_data* rp);
 int apply_soundproof(struct char_data* ch);
 int CanFightEachOther(struct char_data* ch, struct char_data* ch2);
 /** Se ch e' un PG polimorfato con originale raggiungibile, restituisce

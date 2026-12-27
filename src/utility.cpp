@@ -3832,6 +3832,22 @@ void RiverPulseStuff(unsigned long localPulse) {
 /*
 **  Apply soundproof is for ch making noise
 */
+/* Antro del Leviatano: true se nella stanza c'e' almeno una bolla d'aria attiva
+ * (qualcuno affetto da SPELL_AIR_BUBBLE). La bolla e' room-wide: finche' dura,
+ * la stanza va trattata come NON sott'acqua per parlare, castare, combattere,
+ * lanciare oggetti, accendere luci, ecc. */
+bool room_has_air_bubble(struct room_data* rp) {
+	if(rp == nullptr) {
+		return(false);
+	}
+	for(struct char_data* bt = rp->people; bt != nullptr; bt = bt->next_in_room) {
+		if(affected_by_spell(bt, SPELL_AIR_BUBBLE)) {
+			return(true);
+		}
+	}
+	return(false);
+}
+
 int apply_soundproof(struct char_data* ch) {
 	struct room_data* rp;
 
@@ -3852,7 +3868,13 @@ int apply_soundproof(struct char_data* ch) {
 		return(TRUE);   /* for shouts, emotes, etc */
 	}
 
-	if(rp->sector_type == SECT_UNDERWATER) {
+	if(rp->sector_type == SECT_UNDERWATER && !room_has_air_bubble(rp)) {
+		/* Antro del Leviatano: aprire la bocca sott'acqua (parlare o lanciare un
+		 * incantesimo verbale) richiede una bolla d'aria. La spell air bubble crea
+		 * una bolla GIGANTE che riempie la stanza: basta che UN presente ce l'abbia
+		 * perche' chiunque nella stanza possa parlare e lanciare. I psionici non
+		 * fanno eccezione per il parlato: la loro telepatia/mindcast passa da
+		 * CMD_MIND, che salta del tutto questo controllo. */
 		send_to_char("Parlare sott'acqua ? Scherzi ?\n\r", ch);
 		return(TRUE);
 	}
@@ -3879,7 +3901,7 @@ int check_soundproof(struct char_data* ch) {
 	if(IS_SET(rp->room_flags, SILENCE)) {
 		return(TRUE);   /* for shouts, emotes, etc */
 	}
-	if(rp->sector_type == SECT_UNDERWATER) {
+	if(rp->sector_type == SECT_UNDERWATER && !room_has_air_bubble(rp)) {
 		return(TRUE);
 	}
 

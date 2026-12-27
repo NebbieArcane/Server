@@ -5494,4 +5494,64 @@ void cast_prot_dragon_breath_gas(byte level, struct char_data* ch, const char* a
 	}
 
 }
+
+/* --- Antro del Leviatano: bolla d'aria (air bubble) --- */
+
+bool can_cast_or_speak_underwater(struct char_data* ch) {
+	if(ch == nullptr) {
+		return false;
+	}
+	/* Gli psionici hanno la facolta' innata; gli altri serve la bolla d'aria. */
+	if(HasClass(ch, CLASS_PSI)) {
+		return true;
+	}
+	return affected_by_spell(ch, SPELL_AIR_BUBBLE);
+}
+
+void spell_air_bubble(byte level, struct char_data* ch, struct char_data* victim,
+					  struct obj_data* obj) {
+	struct affected_type af;
+	(void) ch;
+	(void) obj;
+	if(victim == nullptr) {
+		return;
+	}
+	if(level < 0 || level > ABS_MAX_LVL) {
+		return;
+	}
+	if(affected_by_spell(victim, SPELL_AIR_BUBBLE)) {
+		return;
+	}
+	af.type      = SPELL_AIR_BUBBLE;
+	af.duration  = (level < LOW_IMMORTAL) ? 3 : level;   /* stessa durata del sanctuary */
+	af.modifier  = 0;
+	af.location  = APPLY_NONE;
+	af.bitvector = AFF_WATERBREATH;   /* chi porta la bolla respira sott'acqua */
+	affect_to_char(victim, &af);
+	send_to_char("Articoli le labbra come per parlare e una $c0012enorme bolla d'aria$c0007 "
+				 "cresce dalla tua bocca riempiendo la stanza.\n\r", victim);
+	act("$n articola le labbra e una $c0012enorme bolla d'aria$c0007 gli cresce dalla "
+		"bocca, riempiendo la stanza e ricacciando l'acqua.",
+		TRUE, victim, nullptr, nullptr, TO_ROOM);
+}
+
+void cast_air_bubble(byte level, struct char_data* ch, const char* arg, int type,
+					 struct char_data* tar_ch, struct obj_data* tar_obj) {
+	(void) arg;
+	if(blocked_by_anti_magic(ch, tar_ch, SPELL_AIR_BUBBLE)) {
+		return;
+	}
+	switch(type) {
+	case SPELL_TYPE_SPELL:
+		if(tar_ch != nullptr && affected_by_spell(tar_ch, SPELL_AIR_BUBBLE)) {
+			send_to_char("Hai gia' una bolla d'aria.\n\r", tar_ch);
+			return;
+		}
+		spell_air_bubble(level, ch, tar_ch, tar_obj);
+		break;
+	default:
+		break;
+	}
+}
+
 } // namespace Alarmud

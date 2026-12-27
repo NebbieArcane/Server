@@ -59,6 +59,8 @@ void add_follower(struct char_data* ch, struct char_data* leader);
 void say_spell(struct char_data* ch, int si);
 char* skip_spaces(const char* string);
 void do_cast(struct char_data* ch, const char* argument, int cmd);
+void cast_air_bubble(byte level, struct char_data* ch, const char* arg, int type, struct char_data* tar_ch, struct obj_data* tar_obj);
+bool can_cast_or_speak_underwater(struct char_data* ch);
 void assign_spell_pointers(void);
 void check_falling_obj(struct obj_data* obj, int room);
 } // namespace Alarmud

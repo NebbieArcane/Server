@@ -2439,7 +2439,8 @@ void spell_summon(byte level, struct char_data* ch,
 		return;
 	}
 
-	if((rp->sector_type == SECT_AIR) || rp->sector_type == SECT_UNDERWATER) {
+	if((rp->sector_type == SECT_AIR) ||
+	   (rp->sector_type == SECT_UNDERWATER && !room_has_air_bubble(rp))) {
 		send_to_char("$c0008Oscuri poteri$c0007 bloccano la tua evocazione.\n\r", ch);
 		return;
 	}

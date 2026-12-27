@@ -4482,6 +4482,24 @@ void boot_spells() {
 		   /*align       */ 0,
 		   /*ostile      */ -1);
 
+	/* cast_air_bubble - bolla d'aria: solo mago/stregone/druido L51; cast e parlato sott'acqua */
+	spello(SPELL_AIR_BUBBLE,
+		   /*beats       */ 12,
+		   /*min position*/ POSITION_STANDING,
+		   /*Mage        */ 49,
+		   /*Cleric      */ IMMORTALE,
+		   /*Druid       */ 49,
+		   /*Sorcerer    */ 49,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ IMMORTALE,
+		   /*mana        */ 40,
+		   /*target      */ TAR_SELF_ONLY,
+		   /*funzione    */ cast_air_bubble,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ -1);
+
 	/* cast_enchant_armor */
 	spello(260,
 		   /*beats       */ 48,
