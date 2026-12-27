@@ -2239,6 +2239,19 @@ bool procarea_is_generated_room(long vnum) {
 	return procarea_internal::find_instance_by_vnum(vnum) != nullptr;
 }
 
+int procarea_dispel_chance_bonus(const char_data* victim) {
+	if(victim == nullptr || !IS_NPC(victim) || IS_POLY(victim) ||
+	   procarea_is_hireling_mob(victim)) {
+		return 0;
+	}
+	const ProcAreaInstance* inst =
+		procarea_internal::find_instance_by_vnum(victim->in_room);
+	if(inst == nullptr || !inst->crystal_resolved) {
+		return 0;
+	}
+	return procarea_crystal_balance(static_cast<int>(inst->crystal_tier)).dispel_pct;
+}
+
 void procarea_touch_instance_activity(long vnum) {
 	if(!procarea_is_generated_room(vnum)) {
 		return;
@@ -2839,7 +2852,13 @@ static void procarea_send_dimension_info(char_data* ch, const ProcAreaInstance& 
 								kCrystalLabels[tier_idx] :
 								"?";
 		info << "Cristallo: " << label << " (mob x" << std::setprecision(2) << inst.crystal_mob_mult
-			 << ", frammenti x" << inst.crystal_frag_mult << ")\n\r";
+			 << ", frammenti x" << inst.crystal_frag_mult;
+		const int dispel_bonus =
+			procarea_crystal_balance(tier_idx).dispel_pct;
+		if(dispel_bonus > 0) {
+			info << ", dispel +" << dispel_bonus << "%";
+		}
+		info << ")\n\r";
 	}
 	if(inst.solo_mode) {
 		info << "Modalita': solitaria | esploratore: " << inst.owner_name << " | stanze: "

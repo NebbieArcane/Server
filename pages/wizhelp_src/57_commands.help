@@ -449,7 +449,7 @@ $c0015procarea_balance$c0007.
     gear_base_N, gear_decay_N, gold_pct_N (N = 0..5 fatigue),
     frag_drop_corr/tes/add/trap/boss, frag_qty_*, frag_qty_bias,
     frag_per_rune,
-    crystal_<colore>_mob/frag/drop_corr/drop_tes/xp/gold/band_down/band_up
+    crystal_<colore>_mob/frag/drop_corr/drop_tes/xp/gold/band_down/band_up/dispel
     (verde, blu, rosso, arancione, fucsia).
     Cosa fa ogni chiave dei cristalli: wizhelp dimensione cristalli
 
@@ -469,7 +469,7 @@ $c0014Livello minimo$c0007: 57 (Questmaster)
 Parametri del cristallo di sintonia scelto all'ingresso della Dimensione
 Effimera (il capogruppo fa $c0014touch <colore>$c0007). Si leggono con
 $c0014dimensione premi$c0007 (una riga per colore: "crystal_verde: mob x.. frag x..
-drop c/t xp x.. oro x.. fascia -N% +M%") e si cambiano con
+drop c/t xp x.. oro x.. fascia -N% +M% dispel +P%") e si cambiano con
 $c0014dimensione premi set crystal_<colore>_<chiave> <valore>$c0007.
 Colori: verde, blu, rosso, arancione, fucsia. Salvato in
 $c0015procarea_balance$c0007 (sopravvive al reboot); fuori range viene clampato.
@@ -490,13 +490,15 @@ $c0015Chiave           Range        Cosa fa$c0007
   _band_up         0 - (100 - band_down) %
                                 % per oggetto del tesoro di uscire una
                                 fascia sopra
+  _dispel          0 - 100 %    bonus al primo tiro di dispel magic sui
+                                custodi dell'istanza (PG e scorte esclusi)
 
-$c0014Default$c0007 (mob / frag / drop corr-tes / xp / oro / band_down / band_up):
-  verde      0.75 / 0.50 /  9-21 / 1.00 / 0.80 / 80 /  0
-  blu        0.88 / 0.75 / 12-28 / 1.50 / 0.90 / 40 /  0
-  rosso      1.00 / 1.00 / 15-35 / 2.50 / 1.00 /  0 /  0
-  arancione  1.20 / 1.38 / 18-41 / 4.00 / 1.15 /  0 / 10
-  fucsia     1.30 / 1.50 / 19-44 / 7.00 / 1.30 /  0 / 20
+$c0014Default$c0007 (mob / frag / drop corr-tes / xp / oro / band_down / band_up / dispel):
+  verde      0.75 / 0.50 /  9-21 / 1.00 / 0.80 / 80 /  0 / 10
+  blu        0.88 / 0.75 / 12-28 / 1.50 / 0.90 / 40 /  0 /  5
+  rosso      1.00 / 1.00 / 15-35 / 2.50 / 1.00 /  0 /  0 /  2
+  arancione  1.20 / 1.38 / 18-41 / 4.00 / 1.15 /  0 / 10 /  0
+  fucsia     1.30 / 1.50 / 19-44 / 7.00 / 1.30 /  0 / 20 /  0
 
 $c0014Band shift$c0007: un solo tiro per oggetto (d100): sotto band_down = fascia -1;
 fino a band_down+band_up = fascia +1; altrimenti invariata. Parte dalla fascia
@@ -512,10 +514,13 @@ $c0014Quando vale$c0007:
     subito dopo la scelta del cristallo (istanze gia' popolate non cambiano).
   - _gold sui cumuli del tesoro e _band_*: letti dalla config live al momento
     dell'apertura del tesoro, quindi valgono anche per istanze in corso.
+  - _dispel: letto dalla config live al momento del cast, quindi vale
+    anche per istanze in corso. Si somma al primo tiro, dopo il bonus
+    dispel del caster.
   - Prima della scelta (cristallo "in attesa") non si applica nessun
     moltiplicatore.
-  - $c0014dimensione info$c0007 in gioco mostra solo mob e frammenti: xp, oro e
-    fascia si leggono con $c0014dimensione premi$c0007.
+  - $c0014dimensione info$c0007 in gioco mostra mob, frammenti e, se > 0, il
+    bonus dispel: xp, oro e fascia si leggono con $c0014dimensione premi$c0007.
 
 Esempi: $c0014dimensione premi set crystal_blu_xp 1.5$c0007
         $c0014dimensione premi set crystal_fucsia_band_up 25$c0007
@@ -576,7 +581,8 @@ $c0014Frammenti: bias globale e conversione$c0007:
   dimensione premi set frag_per_rune 800
 
 $c0014Cristalli$c0007 (mob = potenza, frag = moltiplicatore frammenti, xp/gold = moltiplicatori,
-           band_down/band_up = % fascia premio; vedi wizhelp dimensione cristalli):
+           band_down/band_up = % fascia premio; dispel = bonus primo tiro;
+           vedi wizhelp dimensione cristalli):
   dimensione premi set crystal_verde_mob 0.75
   dimensione premi set crystal_verde_frag 0.50
   dimensione premi set crystal_verde_drop_corr 9
@@ -611,6 +617,11 @@ $c0014Cristalli$c0007 (mob = potenza, frag = moltiplicatore frammenti, xp/gold =
   dimensione premi set crystal_fucsia_gold 1.30
   dimensione premi set crystal_fucsia_band_down 0
   dimensione premi set crystal_fucsia_band_up 20
+  dimensione premi set crystal_verde_dispel 10
+  dimensione premi set crystal_blu_dispel 5
+  dimensione premi set crystal_rosso_dispel 2
+  dimensione premi set crystal_arancione_dispel 0
+  dimensione premi set crystal_fucsia_dispel 0
 
 $c0014Utility$c0007:
   dimensione premi

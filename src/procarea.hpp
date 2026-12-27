@@ -207,6 +207,9 @@ void procarea_abort_pending_crystal(int instance_id);
 
 long procarea_vnum_to_instance(long vnum);
 bool procarea_is_generated_room(long vnum);
+/** Bonus % al primo tiro dispel magic sui custodi, dal cristallo dell'istanza.
+ *  0 fuori istanza, a cristallo in attesa, sui PG e sulle scorte. */
+[[nodiscard]] int procarea_dispel_chance_bonus(const char_data* victim);
 /** Aggiorna last_activity (e timer clear) per l'istanza che contiene vnum. */
 void procarea_touch_instance_activity(long vnum);
 /** In istanza: wear libero su ogni slot se, messo obj in pos, la potenza del PG

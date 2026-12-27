@@ -207,6 +207,7 @@ void sanitize_rewards(ProcRewardsConfig& r) {
 		/* down + up <= 100: un solo tiro per oggetto decide giu'/su/invariato */
 		r.crystal[i].band_up_pct =
 			clamp_int(r.crystal[i].band_up_pct, 0, 100 - r.crystal[i].band_down_pct);
+		r.crystal[i].dispel_pct = clamp_int(r.crystal[i].dispel_pct, 0, 100);
 	}
 }
 
@@ -321,6 +322,7 @@ void export_rewards(KeyMap& m) {
 		put_float(m, p + "gold", g_rewards.crystal[i].gold_mult);
 		put_int(m, p + "band_down", g_rewards.crystal[i].band_down_pct);
 		put_int(m, p + "band_up", g_rewards.crystal[i].band_up_pct);
+		put_int(m, p + "dispel", g_rewards.crystal[i].dispel_pct);
 	}
 }
 
@@ -626,6 +628,8 @@ void apply_rewards_key(std::string_view key_in, const std::string& val) {
 				g_rewards.crystal[i].band_down_pct = iv;
 			} else if(key == p + "band_up" && parse_int_val(val, iv)) {
 				g_rewards.crystal[i].band_up_pct = iv;
+			} else if(key == p + "dispel" && parse_int_val(val, iv)) {
+				g_rewards.crystal[i].dispel_pct = iv;
 			}
 		}
 	}
@@ -894,13 +898,14 @@ void dump_rewards(char_data* ch) {
 			 << " drop " << r.crystal[i].frag_drop_corridor_pct << "/"
 			 << r.crystal[i].frag_drop_treasure_pct << " xp x" << r.crystal[i].xp_mult
 			 << " oro x" << r.crystal[i].gold_mult << " fascia -"
-			 << r.crystal[i].band_down_pct << "% +" << r.crystal[i].band_up_pct << "%";
+			 << r.crystal[i].band_down_pct << "% +" << r.crystal[i].band_up_pct
+			 << "% dispel +" << r.crystal[i].dispel_pct << "%";
 		os << cfg_k(std::string("crystal_") + kCrystalNames[i]) << ": " << cfg_v(line.str())
 		   << "\n\r";
 	}
 	os << "Uso: $c0014configure dimensione premi set <chiave> <val>$c0007 | $c0014reset$c0007\n\r"
 	   << "Chiavi: gear_base_N, gear_decay_N, gold_pct_N, frag_drop_*, frag_qty_*, "
-		  "frag_qty_bias, frag_per_rune, crystal_<colore>_mob/frag/drop_corr/drop_tes/xp/gold/band_down/band_up\n\r";
+		  "frag_qty_bias, frag_per_rune, crystal_<colore>_mob/frag/drop_corr/drop_tes/xp/gold/band_down/band_up/dispel\n\r";
 	send_to_char(os.str().c_str(), ch);
 }
 
@@ -926,7 +931,7 @@ void premi_help(char_data* ch) {
 		"$c0014configure dimensione premi reset$c0007 - default\n\r"
 		"No editor oggetti: solo %, moltiplicatori, conversione frammenti.\n\r"
 		"Cristalli: crystal_<verde|blu|rosso|arancione|fucsia>_<mob|frag|drop_corr|drop_tes|"
-		"xp|gold|band_down|band_up> (vedi: $c0014wizhelp dimensione cristalli$c0007)\n\r"
+		"xp|gold|band_down|band_up|dispel> (vedi: $c0014wizhelp dimensione cristalli$c0007)\n\r"
 		"\n\r"
 		"$c0010Edit loot procarea (staff):$c0007\n\r"
 		"  1) osave <obj> db procarea   (subito dopo il drop, con bonus rolled)\n\r"

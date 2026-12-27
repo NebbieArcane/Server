@@ -559,12 +559,12 @@ passano 90 secondi senza scelta la dimensione ti rigetta in piazza.
 Una volta scelto, il cristallo non si cambia piu'. Cambiano la durezza
 dei custodi e quanto rende la dimensione:
 
-  Colore     custodi   XP    oro    frammenti   fascia degli oggetti
-  Verde      x0.75    x1.00  x0.80    x0.50     80% scende di una fascia
-  Blu        x0.88    x1.50  x0.90    x0.75     40% scende di una fascia
-  Rosso      x1.00    x2.50  x1.00    x1.00     invariata
-  Arancione  x1.20    x4.00  x1.15    x1.38     10% sale di una fascia
-  Fucsia     x1.30    x7.00  x1.30    x1.50     20% sale di una fascia
+  Colore     custodi   XP    oro    frammenti   fascia degli oggetti   dispel
+  Verde      x0.75    x1.00  x0.80    x0.50     80% scende di una fascia  +10%
+  Blu        x0.88    x1.50  x0.90    x0.75     40% scende di una fascia   +5%
+  Rosso      x1.00    x2.50  x1.00    x1.00     invariata                  +2%
+  Arancione  x1.20    x4.00  x1.15    x1.38     10% sale di una fascia     +0%
+  Fucsia     x1.30    x7.00  x1.30    x1.50     20% sale di una fascia     +0%
 
   - $c0010Custodi$c0007: forza dei nemici rispetto alla potenza impressa
     all'ingresso (meno punti ferita e armatura se sotto 1, di piu' se sopra).
@@ -580,11 +580,15 @@ dei custodi e quanto rende la dimensione:
     dado. Con Verde e Blu l'oggetto puo' uscire di una fascia piu' scarsa,
     con Arancione e Fucsia puo' uscire di una fascia migliore. Il Rosso
     non sposta nulla.
+  - $c0010Dispel$c0007: sui custodi della dimensione, il primo tiro di
+    dispel magic riceve il bonus del cristallo. L'auto-dispel sui
+    bersagli di livello pari o inferiore resta invariato.
 
 Questi numeri sono quelli di $c0014default$c0007: possono essere ritoccati
 dallo staff per bilanciare il gioco, quindi possono cambiare nel tempo.
 Dopo la scelta, $c0014dimensione info$c0007 ti mostra il colore scelto con la
-durezza dei custodi e il moltiplicatore dei frammenti.
+durezza dei custodi, il moltiplicatore dei frammenti e, se c'e', il
+bonus dispel.
 
 $c0014Consigli$c0007
   - Entrate gia' equipaggiati come volete combattere.

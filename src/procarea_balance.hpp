@@ -61,6 +61,7 @@ struct ProcCrystalBalance {
 	float gold_mult = 1.0f; /* tutto l'oro: cumuli e mob */
 	int band_down_pct = 0;  /* % premio una fascia sotto (tiro per oggetto) */
 	int band_up_pct = 0;    /* % premio una fascia sopra (tiro per oggetto) */
+	int dispel_pct = 0;     // bonus % al primo tiro dispel sui custodi
 };
 
 /** Premi numerici (fatigue %, frammenti, cristalli, conversione). */
@@ -76,12 +77,12 @@ struct ProcRewardsConfig {
 	int fragments_per_rune = 1000;
 
 	ProcCrystalBalance crystal[PROCAREA_CRYSTAL_COUNT] = {
-		/* mob, frag, drop corr/tes, xp, gold, band down %, band up % */
-		{ 0.75f, 0.50f, 9, 21, 1.00f, 0.80f, 80, 0 },
-		{ 0.88f, 0.75f, 12, 28, 1.50f, 0.90f, 40, 0 },
-		{ 1.00f, 1.00f, 15, 35, 2.50f, 1.00f, 0, 0 },
-		{ 1.20f, 1.38f, 18, 41, 4.00f, 1.15f, 0, 10 },
-		{ 1.30f, 1.50f, 19, 44, 7.00f, 1.30f, 0, 20 },
+		// mob, frag, drop corr/tes, xp, gold, band down %, band up %, dispel %
+		{ 0.75f, 0.50f, 9, 21, 1.00f, 0.80f, 80, 0, 10 },
+		{ 0.88f, 0.75f, 12, 28, 1.50f, 0.90f, 40, 0, 5 },
+		{ 1.00f, 1.00f, 15, 35, 2.50f, 1.00f, 0, 0, 2 },
+		{ 1.20f, 1.38f, 18, 41, 4.00f, 1.15f, 0, 10, 0 },
+		{ 1.30f, 1.50f, 19, 44, 7.00f, 1.30f, 0, 20, 0 },
 	};
 };
 
