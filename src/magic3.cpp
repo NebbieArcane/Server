@@ -2612,17 +2612,48 @@ void spell_know_monster(byte level, struct char_data* ch,
 		tell("Probabilmente $c0015$N$c0007 ha $c0015" +
 			 num(GetApprox(GET_MAX_HIT(victim), 40 + level)) + "$c0007 punti vita.");
 	}
-	if(level > 25 && victim->susc) {
-		tell("$c0015$N$c0007 e' suscettibile a $c0015" +
-			 format_bit_names(victim->susc, immunity_names) + "$c0007.");
+	// Valori esatti da resistance[]: i bit legacy nascondono i punti intermedi.
+	const char** const resist_names = immunity_names_for(ch);
+	const auto resist_line = [victim, resist_names](short lo, short hi) {
+		std::string line;
+		const int n = immunity_flag_count();
+		for(int ri = 0; ri < n; ++ri) {
+			if(static_cast<std::size_t>(ri) >= victim->resistance.size()) {
+				break;
+			}
+			const short rv = victim->resistance[static_cast<std::size_t>(ri)];
+			if(rv < lo || rv > hi || resist_names[ri] == nullptr) {
+				continue;
+			}
+			if(!line.empty()) {
+				line += ' ';
+			}
+			line += resist_names[ri];
+			line += ' ';
+			if(rv > 0) {
+				line += '+';
+			}
+			line += std::to_string(static_cast<int>(rv));
+		}
+		return line;
+	};
+	if(level > 25) {
+		const std::string weak = resist_line(-100, -1);
+		if(!weak.empty()) {
+			tell("$c0015$N$c0007 e' suscettibile a $c0015" + weak + "$c0007.");
+		}
 	}
-	if(level > 30 && victim->immune) {
-		tell("$c0015$N$c0007 e' resistente a $c0015" +
-			 format_bit_names(victim->immune, immunity_names) + "$c0007.");
+	if(level > 30) {
+		const std::string resist = resist_line(1, 99);
+		if(!resist.empty()) {
+			tell("$c0015$N$c0007 e' resistente a $c0015" + resist + "$c0007.");
+		}
 	}
-	if(level > 35 && victim->M_immune) {
-		tell("$c0015$N$c0007 e' immune a $c0015" +
-			 format_bit_names(victim->M_immune, immunity_names) + "$c0007.");
+	if(level > 35) {
+		const std::string immune = resist_line(100, 100);
+		if(!immune.empty()) {
+			tell("$c0015$N$c0007 e' immune a $c0015" + immune + "$c0007.");
+		}
 	}
 	if(level > 40) {
 		tell("$c0015$N$c0007 ha circa $c0015" +

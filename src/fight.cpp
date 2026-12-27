@@ -6291,7 +6291,7 @@ int HitOrMiss(struct char_data* ch, struct char_data* victim, int calc_thaco)
 		victim_ac -= dex_app[(int)GET_DEX(victim) ].defensive;
 	}
 
-	victim_ac = MAX(-10, victim_ac);  /* -10 is lowest */
+	victim_ac = MAX(procarea_is_procarea_victim(victim) ? -20 : -10, victim_ac);  /* -10, -20 in dimensione */
 #if defined (GGDEBUG)
 	mudlog(LOG_CHECK,"%s thaco %d - hit %d = %d vs armor %d",
 		   GET_NAME(ch),calc_thaco,diceroll,calc_thaco-diceroll,victim_ac);
@@ -8643,7 +8643,7 @@ int range_hit(struct char_data* ch, struct char_data* targ, int rng, struct
 		victim_ac += dex_app[(int)GET_DEX(targ) ].defensive;
 	}
 
-	victim_ac = MAX(-10, victim_ac);  /* -10 is lowest */
+	victim_ac = MAX(procarea_is_procarea_victim(targ) ? -20 : -10, victim_ac);  /* -10, -20 in dimensione */
 
 	if((diceroll < 20) &&
 			((diceroll==1) || ((calc_thaco-diceroll) > victim_ac))) {

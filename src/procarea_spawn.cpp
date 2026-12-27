@@ -194,8 +194,43 @@ static constexpr std::size_t kThemeSetCount = std::size(kThemeSets);
 					  0.0f, 1.0f);
 }
 
-[[nodiscard]] static float procarea_lerp_float(float factor, float lo, float hi) {
-	return lo + (hi - lo) * factor;
+/* Curva di combattimento di gruppo: la vecchia fascia 10 coincide con la
+ * nuova fascia 14. HP, AC, damroll e dadi usano lo stesso rapporto.
+ * Dalla 15 alla 20 il rapporto resta quello della 14 e salgono le tabelle
+ * di fascia. Stanze e oro restano sul fattore 0-20000. */
+[[nodiscard]] static float procarea_combat_ratio(float power_index) {
+	struct Step {
+		float power;
+		float ratio;
+	};
+	static constexpr Step kSteps[] = {
+		{200.0f, 0.66f},   {550.0f, 0.83f},   {1150.0f, 0.95f},
+		{1850.0f, 1.06f},  {2650.0f, 1.21f},  {3550.0f, 1.40f},
+		{4550.0f, 1.61f},  {5650.0f, 1.85f},  {6750.0f, 2.26f},
+		{7850.0f, 2.71f},  {8950.0f, 3.03f},  {10050.0f, 3.14f},
+		{11150.0f, 3.37f}, {12250.0f, 3.62f}, {13350.0f, 3.62f},
+		{14450.0f, 3.62f}, {15550.0f, 3.62f}, {16650.0f, 3.62f},
+		{17750.0f, 3.62f}, {18850.0f, 3.62f}, {20000.0f, 3.62f},
+	};
+	const float power = std::max(power_index, kSteps[0].power);
+	if(power >= kSteps[std::size(kSteps) - 1].power) {
+		return kSteps[std::size(kSteps) - 1].ratio;
+	}
+	for(std::size_t i = 1; i < std::size(kSteps); ++i) {
+		if(power <= kSteps[i].power) {
+			const float span = kSteps[i].power - kSteps[i - 1].power;
+			const float t = span > 0.0f ? (power - kSteps[i - 1].power) / span : 0.0f;
+			return kSteps[i - 1].ratio + (kSteps[i].ratio - kSteps[i - 1].ratio) * t;
+		}
+	}
+	return kSteps[std::size(kSteps) - 1].ratio;
+}
+
+/* Tetto della scala precedente. Le soglie di combattimento tarate prima
+ * delle 20 fasce restano su questa curva. */
+[[nodiscard]] static float procarea_legacy_combat_factor(float power_index) {
+	return std::clamp((power_index - PROCAREA_POWER_SCALE_MIN) / (9500.0f - PROCAREA_POWER_SCALE_MIN),
+					  0.0f, 1.0f);
 }
 
 [[nodiscard]] static int procarea_lerp_int(float factor, int lo, int hi) {
@@ -1102,12 +1137,15 @@ static void procarea_apply_standalone_class(char_data* mob, int template_band,
 	return roll == ProcBossRollClass::Paladin || roll == ProcBossRollClass::Ranger;
 }
 
-static void procarea_boost_mob_damage_pct(char_data* mob, float pct) {
+[[nodiscard]] static int procarea_damroll_cap(int template_band);
+
+static void procarea_boost_mob_damage_pct(char_data* mob, float pct, int template_band) {
 	if(mob == nullptr || pct <= 1.0f) {
 		return;
 	}
 	mob->points.damroll = static_cast<sbyte>(std::clamp(
-		static_cast<int>(std::lround(static_cast<float>(mob->points.damroll) * pct)), -30, 40));
+		static_cast<int>(std::lround(static_cast<float>(mob->points.damroll) * pct)), -30,
+		procarea_damroll_cap(template_band)));
 	const float dice_ratio = std::sqrt(pct);
 	if(mob->specials.damnodice > 0) {
 		mob->specials.damnodice = static_cast<ubyte>(std::clamp(
@@ -1138,14 +1176,14 @@ static void procarea_boost_mob_damage_pct(char_data* mob, float pct) {
 }
 
 static void procarea_apply_boss_class_buffs(char_data* mob, int template_band,
-											ProcBossRollClass roll) {
+											ProcBossRollClass roll, int combat_band) {
 	if(mob == nullptr) {
 		return;
 	}
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	if(procarea_boss_roll_is_melee_pure(roll)) {
 		mob->mult_att += 1.0f;
-		procarea_boost_mob_damage_pct(mob, 1.15f);
+		procarea_boost_mob_damage_pct(mob, 1.15f, combat_band);
 		return;
 	}
 	if(procarea_boss_roll_is_caster(roll)) {
@@ -1158,7 +1196,7 @@ static void procarea_apply_boss_class_buffs(char_data* mob, int template_band,
 	}
 	if(procarea_boss_roll_is_hybrid(roll)) {
 		GET_EQ_SPELLPOWER(mob) += 4 + band;
-		procarea_boost_mob_damage_pct(mob, 1.08f);
+		procarea_boost_mob_damage_pct(mob, 1.08f, combat_band);
 	}
 }
 
@@ -1519,7 +1557,6 @@ static void procarea_apply_scaling_affects(char_data* mob, float eq_index, int t
 
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	const int mob_level = procarea_spawn_level(group_max_level, band, kind);
-	const float factor = procarea_eq_factor(eq_index);
 	const bool trap_ctx = procarea_is_trap_context(kind, class_ctx);
 
 	if(kind == ProcMobKind::Boss) {
@@ -1558,7 +1595,8 @@ static void procarea_apply_scaling_affects(char_data* mob, float eq_index, int t
 	const int sanc_pct = procarea_group_normals_sanc_chance(band, treasure_room);
 	if(sanc_pct > 0 && number(0, 99) < sanc_pct) {
 		SET_BIT(mob->specials.affected_by, AFF_SANCTUARY);
-		if(factor >= 0.75f && mob_level >= kProcSoloFireshieldMinMobLevel) {
+		if(procarea_legacy_combat_factor(eq_index) >= 0.75f &&
+		   mob_level >= kProcSoloFireshieldMinMobLevel) {
 			procarea_maybe_fireshield(mob, mob_level, kProcSoloFireshieldMinMobLevel,
 									  kProcGroupHighFactorFireshieldPct);
 		}
@@ -1698,16 +1736,49 @@ static int procarea_try_density_reinforce(ProcAreaInstance& inst, int new_party_
 	}
 }
 
-/* Scala la distanza da "nudo" (AC 100): factor > 1 da' sempre piu' armatura,
- * anche quando l'AC di partenza e' positiva. */
-static constexpr int PROCAREA_MIN_MOB_ARMOR = -150;
+/** Solo: combattimento due fasce sotto. Fascia mostrata, stanze e premi restano quelli della run. */
+static constexpr int kProcSoloCombatBandLag = 2;
 
-[[nodiscard]] static int procarea_scale_armor(int armor, float factor) {
-	const int scaled = 100 - static_cast<int>(static_cast<float>(100 - armor) * factor);
-	return std::max(PROCAREA_MIN_MOB_ARMOR, scaled);
+[[nodiscard]] static int procarea_combat_band(int template_band, bool solo_mode) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	if(!solo_mode) {
+		return band;
+	}
+	return std::max(0, band - kProcSoloCombatBandLag);
 }
 
-static void procarea_apply_power_delta(char_data* mob, float delta) {
+[[nodiscard]] static float procarea_combat_power(float eq_index, int template_band, bool solo_mode) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const int combat_band = procarea_combat_band(band, solo_mode);
+	if(combat_band == band) {
+		return eq_index;
+	}
+	const float shifted =
+		eq_index - (kProcPowerBandThresholds[band] - kProcPowerBandThresholds[combat_band]);
+	return std::max(PROCAREA_POWER_SCALE_MIN, shifted);
+}
+
+/* Scala la distanza da "nudo" (AC 100): factor > 1 da' sempre piu' armatura,
+ * anche quando l'AC di partenza e' positiva.
+ * Tetto AC: -100 in fascia 1, -200 in fascia 20. */
+[[nodiscard]] static int procarea_armor_floor(int template_band) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	return -100 - (100 * band) / std::max(1, PROCAREA_TEMPLATE_BANDS - 1);
+}
+
+/* Tetto damroll: 40 in fascia 1, 100 in fascia 20. Sotto la fascia 10
+ * la scala resta sotto 40, quindi il danno basso non cambia. */
+[[nodiscard]] static int procarea_damroll_cap(int template_band) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	return 40 + (60 * band) / std::max(1, PROCAREA_TEMPLATE_BANDS - 1);
+}
+
+[[nodiscard]] static int procarea_scale_armor(int armor, float factor, int template_band) {
+	const int scaled = 100 - static_cast<int>(static_cast<float>(100 - armor) * factor);
+	return std::max(procarea_armor_floor(template_band), scaled);
+}
+
+static void procarea_apply_power_delta(char_data* mob, float delta, int template_band) {
 	if(mob == nullptr || delta <= 0.0f) {
 		return;
 	}
@@ -1715,8 +1786,8 @@ static void procarea_apply_power_delta(char_data* mob, float delta) {
 	mob->points.max_hit = std::max(1, static_cast<int>(mob->points.max_hit * delta));
 	mob->points.hit = std::max(1, static_cast<int>(mob->points.hit * delta));
 	mob->points.damroll = static_cast<sbyte>(std::clamp(
-		static_cast<int>(mob->points.damroll * delta), -30, 40));
-	mob->points.armor = procarea_scale_armor(mob->points.armor, delta);
+		static_cast<int>(mob->points.damroll * delta), -30, procarea_damroll_cap(template_band)));
+	mob->points.armor = procarea_scale_armor(mob->points.armor, delta, template_band);
 
 	const float dice_delta = std::sqrt(delta);
 	if(mob->specials.damnodice > 0) {
@@ -1747,7 +1818,8 @@ static void procarea_rescale_instance_mobs(const ProcAreaInstance& inst, float d
 		}
 		for(char_data* mob = rp->people; mob != nullptr; mob = mob->next_in_room) {
 			if(procarea_is_runtime_mob(mob) && !is_hireling_mob(mob)) {
-				procarea_apply_power_delta(mob, delta);
+				procarea_apply_power_delta(
+					mob, delta, procarea_combat_band(inst.effective_band, inst.solo_mode));
 			}
 		}
 	}
@@ -1913,11 +1985,13 @@ static void procarea_scale_mob(char_data* mob, float eq_index, int template_band
 		return;
 	}
 
-	const float factor = procarea_eq_factor(eq_index);
-	float ratio = procarea_lerp_float(factor, 0.65f, 2.5f);
+	const int combat_band = procarea_combat_band(template_band, solo_mode);
+	const float combat_power = procarea_combat_power(eq_index, template_band, solo_mode);
+	const float base_ratio = procarea_combat_ratio(combat_power);
+	float ratio = base_ratio;
 	if(kind == ProcMobKind::Boss) {
 		ratio *= 1.12f;
-		ratio = std::min(ratio, 3.0f);
+		ratio = std::min(ratio, std::max(3.0f, base_ratio * 1.12f));
 	} else if(kind == ProcMobKind::Trap) {
 		ratio *= 0.92f;
 	}
@@ -1943,8 +2017,9 @@ static void procarea_scale_mob(char_data* mob, float eq_index, int template_band
 	mob->points.hit = mob->points.max_hit;
 
 	mob->points.damroll = static_cast<sbyte>(std::clamp(
-		static_cast<int>(mob->points.damroll * combat_ratio), -30, 40));
-	mob->points.armor = procarea_scale_armor(mob->points.armor, armor_ratio);
+		static_cast<int>(mob->points.damroll * combat_ratio), -30,
+		procarea_damroll_cap(combat_band)));
+	mob->points.armor = procarea_scale_armor(mob->points.armor, armor_ratio, combat_band);
 
 	const float dice_ratio = std::sqrt(combat_ratio);
 	if(mob->specials.damnodice > 0) {
@@ -3737,44 +3812,72 @@ static constexpr std::array<unsigned, 10> kProcMagicalResistBits{{
 }
 
 /**
- * Distribuisce budget in modo casuale e non proporzionale su count tipi,
- * ognuno in [lo, hi], con somma esatta uguale al budget (limitato al
- * range realizzabile). Termina sempre: prima passata casuale limitata,
- * poi correzione deterministica.
+ * Distribuisce il budget in modo uniforme su count tipi, ognuno in [lo, hi].
+ * peak_count tipi scelti a caso salgono di peak_bonus; la differenza esce
+ * dagli altri tipi, cosi' la somma resta il budget.
  */
 static void procarea_distribute_resist_budget(int budget, int count, int lo, int hi,
-											  int* out) {
+											  int peak_count, int peak_bonus, int* out) {
 	if(out == nullptr || count <= 0) {
 		return;
 	}
 	const int target = std::clamp(budget, count * lo, count * hi);
+	const int base = target / count;
+	int rem = target - base * count;
 	for(int i = 0; i < count; ++i) {
-		out[i] = number(lo, hi);
+		out[i] = base;
 	}
-	int sum = 0;
+	std::array<int, 10> order{};
 	for(int i = 0; i < count; ++i) {
-		sum += out[i];
+		order[static_cast<std::size_t>(i)] = i;
 	}
-	constexpr int kMaxRandomSteps = 20000;
-	for(int step = 0; step < kMaxRandomSteps && sum != target; ++step) {
-		const int i = number(0, count - 1);
-		if(sum < target && out[i] < hi) {
+	for(int i = count - 1; i > 0; --i) {
+		const int j = number(0, i);
+		std::swap(order[static_cast<std::size_t>(i)], order[static_cast<std::size_t>(j)]);
+	}
+	for(int n = 0; rem != 0 && n < count; ++n) {
+		const int i = order[static_cast<std::size_t>(n)];
+		if(rem > 0 && out[i] < hi) {
 			++out[i];
-			++sum;
+			--rem;
 		}
-		else if(sum > target && out[i] > lo) {
+		else if(rem < 0 && out[i] > lo) {
 			--out[i];
-			--sum;
+			++rem;
 		}
 	}
-	for(int i = 0; i < count && sum != target; ++i) {
-		while(sum < target && out[i] < hi) {
-			++out[i];
-			++sum;
+
+	const int peaks = std::clamp(peak_count, 0, count);
+	if(peaks <= 0 || peaks >= count || peak_bonus <= 0) {
+		return;
+	}
+	int gained = 0;
+	for(int p = 0; p < peaks; ++p) {
+		const int peak = order[static_cast<std::size_t>(p)];
+		const int add = std::min(peak_bonus, hi - out[peak]);
+		if(add <= 0) {
+			continue;
 		}
-		while(sum > target && out[i] > lo) {
-			--out[i];
-			--sum;
+		out[peak] += add;
+		gained += add;
+	}
+	const int donors = count - peaks;
+	int donor_step = 0;
+	int guard = 0;
+	while(gained > 0 && donors > 0 && guard < gained + count * 4) {
+		const int donor = order[static_cast<std::size_t>(peaks + (donor_step % donors))];
+		++donor_step;
+		++guard;
+		if(out[donor] > lo) {
+			--out[donor];
+			--gained;
+		}
+	}
+	for(int p = 0; p < peaks && gained > 0; ++p) {
+		const int peak = order[static_cast<std::size_t>(p)];
+		while(gained > 0 && out[peak] > base) {
+			--out[peak];
+			--gained;
 		}
 	}
 }
@@ -3888,8 +3991,9 @@ static void procarea_rebalance_resist_group(char_data* mob, const std::array<uns
 }
 
 /**
- * Nuovo sistema resistenze Dimensione: budget di fascia (fisici / magici)
- * diviso a caso tra i tipi di danno. CHARM e SLEEP sempre +100, HOLD per fascia.
+ * Resistenze Dimensione: budget di fascia diviso in modo uniforme.
+ * Una fisica e tre magiche restano leggermente sopra le altre.
+ * CHARM e SLEEP sempre +100, HOLD per fascia.
  * Le soglie arma (NONMAG, +1..+4) restano quelle dell'archetipo.
  * Da chiamare dopo SetRacialStuff, che sincronizza le resistenze di razza.
  */
@@ -3912,10 +4016,11 @@ static void procarea_apply_resist_budget(char_data* mob, int template_band, Proc
 
 	std::array<int, 3> phys{};
 	std::array<int, 10> magic{};
+	constexpr int kResistPeakBonus = 12;
 	procarea_distribute_resist_budget(phys_budget, static_cast<int>(phys.size()), kResistFloor,
-									  phys_cap, phys.data());
+									  phys_cap, 1, kResistPeakBonus, phys.data());
 	procarea_distribute_resist_budget(magic_budget, static_cast<int>(magic.size()), kResistFloor,
-									  magic_cap, magic.data());
+									  magic_cap, 3, kResistPeakBonus, magic.data());
 
 	for(std::size_t i = 0; i < kProcPhysicalResistBits.size(); ++i) {
 		const int index = procarea_resist_index(kProcPhysicalResistBits[i]);
@@ -3999,7 +4104,12 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 		mob->equipment[i] = nullptr;
 	}
 
-	procarea_apply_band_combat(mob, template_band, archetype_index);
+	const int combat_band = procarea_combat_band(template_band, solo_mode);
+	procarea_apply_band_combat(mob, combat_band, archetype_index);
+	if(combat_band != std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1)) {
+		const int run_band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+		mob->points.gold = kProcBandCombat[run_band][archetype].gold;
+	}
 	mob->mult_att = procarea_band_mult_att(template_band, kind);
 	procarea_apply_hold_defense(mob, kind);
 	/* Prima di equip classe / scaling / SetRacialStuff: tutti chiamano
@@ -4021,7 +4131,7 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 	procarea_scale_mob(mob, eq_index, template_band, group_max_level, kind, class_ctx, solo_mode,
 					   party_power_mult, inst);
 	if(kind == ProcMobKind::Boss) {
-		procarea_apply_boss_class_buffs(mob, template_band, boss_roll);
+		procarea_apply_boss_class_buffs(mob, template_band, boss_roll, combat_band);
 	}
 	procarea_sync_mob_weapon_dice(mob);
 
