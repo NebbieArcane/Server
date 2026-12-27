@@ -61,6 +61,7 @@ struct ProcCrystalBalance {
 	float gold_mult = 1.0f; /* tutto l'oro: cumuli e mob */
 	int band_down_pct = 0;  /* % premio una fascia sotto (tiro per oggetto) */
 	int band_up_pct = 0;    /* % premio una fascia sopra (tiro per oggetto) */
+	int dispel_pct = 0;     // bonus % al primo tiro dispel sui custodi
 };
 
 /** Premi numerici (fatigue %, frammenti, cristalli, conversione). */
@@ -76,12 +77,12 @@ struct ProcRewardsConfig {
 	int fragments_per_rune = 1000;
 
 	ProcCrystalBalance crystal[PROCAREA_CRYSTAL_COUNT] = {
-		/* mob, frag, drop corr/tes, xp, gold, band down %, band up % */
-		{ 0.75f, 0.50f, 9, 21, 1.00f, 0.80f, 80, 0 },
-		{ 0.88f, 0.75f, 12, 28, 1.50f, 0.90f, 40, 0 },
-		{ 1.00f, 1.00f, 15, 35, 2.50f, 1.00f, 0, 0 },
-		{ 1.20f, 1.38f, 18, 41, 4.00f, 1.15f, 0, 10 },
-		{ 1.30f, 1.50f, 19, 44, 7.00f, 1.30f, 0, 20 },
+		// mob, frag, drop corr/tes, xp, gold, band down %, band up %, dispel %
+		{ 0.75f, 0.50f, 9, 21, 1.00f, 0.80f, 80, 0, 10 },
+		{ 0.88f, 0.75f, 12, 28, 1.50f, 0.90f, 40, 0, 5 },
+		{ 1.00f, 1.00f, 15, 35, 2.50f, 1.00f, 0, 0, 2 },
+		{ 1.20f, 1.38f, 18, 41, 4.00f, 1.15f, 0, 10, 0 },
+		{ 1.30f, 1.50f, 19, 44, 7.00f, 1.30f, 0, 20, 0 },
 	};
 };
 
@@ -91,7 +92,10 @@ struct ProcRewardsConfig {
  * Livello normale = (group_max_level - 1) + fascia[band]; trap/boss + bonus.
  */
 struct ProcLevelConfig {
-	int fascia[PROCAREA_TEMPLATE_BANDS] = {1, 1, 1, 1, 2, 2, 2, 3, 3, 4};
+	int fascia[PROCAREA_TEMPLATE_BANDS] = {
+		1, 1, 1, 1, 1, 1, 1, 1, 2, 2,
+		2, 2, 2, 2, 3, 3, 3, 3, 4, 4,
+	};
 	int boss_bonus = 3;
 	int trap_bonus_lo = 1;
 	int trap_bonus_hi = 2;
@@ -137,19 +141,24 @@ struct ProcSoloKitConfig {
 	float toughness_max = 1.00f; /* mai sopra cl/mk */
 };
 
-/** Scorta tank solitaria (assolda): policy + costi. Persistenza prefisso h_. */
+/** Tutte le classi PG ammesse ad assoldare (default aperto). */
+constexpr unsigned long PROCAREA_HIRELING_ALL_PC_CLASSES =
+	CLASS_MAGIC_USER | CLASS_CLERIC | CLASS_WARRIOR | CLASS_THIEF | CLASS_DRUID |
+	CLASS_MONK | CLASS_BARBARIAN | CLASS_SORCERER | CLASS_PALADIN | CLASS_RANGER |
+	CLASS_PSI;
+
+/** Scorta solitaria (assolda tank/curatore): policy + costi. Persistenza prefisso h_. */
 struct ProcHirelingConfig {
 	bool enabled = true;
-	bool rebuy = false; /* dopo morte hireling */
-	bool allow_multi = false;
-	/** Classi ammesse (bit CLASS_*). Default: caster mono tipici. */
-	unsigned long class_mask = CLASS_MAGIC_USER | CLASS_SORCERER | CLASS_PSI |
-							   CLASS_DRUID | CLASS_CLERIC;
-	/** Frammenti = (livello * effective_band * frag_num) / frag_den */
+	bool rebuy = true; /* dopo morte hireling */
+	bool allow_multi = true;
+	/** Classi ammesse (bit CLASS_*). Default: tutte le classi PG. */
+	unsigned long class_mask = PROCAREA_HIRELING_ALL_PC_CLASSES;
+	/** 1o acquisto: frammenti = (livello * band * frag_num) / frag_den */
 	int frag_num = 1;
 	int frag_den = 10;
-	/** Oro = livello * gold_per_level (heavy). */
-	int gold_per_level = 1000;
+	/** 2o acquisto: oro = livello * band * gold_per_level. Poi x1.5 e x2. */
+	int gold_per_level = 500;
 };
 
 void procarea_balance_boot();

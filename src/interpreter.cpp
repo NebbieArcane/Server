@@ -992,7 +992,6 @@ void assign_command_pointers() {
 	AddCommand( "look",                 do_look,            CMD_LOOK,                   POSITION_RESTING,   TUTTI                   );  /*   15 */
 	AddCommand( "score",                do_score,           CMD_SCORE,                  POSITION_DEAD,      TUTTI                   );
 	AddCommand( "edits",                do_edits,           CMD_EDITS,                  POSITION_DEAD,      PRINCIPE                );
-	AddCommand( "listino",              do_listino,         CMD_LISTINO,                POSITION_DEAD,      TUTTI                   );
 	AddCommand( "configure",            do_configure,       CMD_CONFIGURE,              POSITION_DEAD,      QUESTMASTER             );
 	AddCommand( "dispelconf",           do_dispelconf,      CMD_DISPELCONF,             POSITION_DEAD,      QUESTMASTER             ); /* alias → configure dispel */
 	AddCommand( "say",                  do_new_say,         CMD_SAY,                    POSITION_RESTING,   TUTTI                   );
@@ -1040,6 +1039,7 @@ void assign_command_pointers() {
 	AddCommand( "sell",                 do_not_here,        CMD_SELL,                   POSITION_STANDING,  TUTTI                   );
 	AddCommand( "value",                do_value,           CMD_VALUE,                  POSITION_RESTING,   TUTTI                   );
 	AddCommand( "list",                 do_not_here,        CMD_LIST,                   POSITION_STANDING,  TUTTI                   );
+	AddCommand( "listino",              do_listino,         CMD_LISTINO,                POSITION_DEAD,      TUTTI                   );
 	AddCommand( "drop",                 do_drop,            CMD_DROP,                   POSITION_RESTING,   TUTTI                   );  /*   60 */
 	AddCommand( "goto",                 do_goto,            CMD_GOTO,                   POSITION_SLEEPING,  IMMORTALE               );
 	AddCommand( "weather",              do_weather,         CMD_WEATHER,                POSITION_RESTING,   TUTTI                   );

@@ -6581,7 +6581,8 @@ int SpellpowerDispelPctBonus(struct char_data* ch, struct char_data* victim) {
 
 namespace {
 /* 1o tiro (1d100, valido per tutti inclusi i monoclasse):
- * chance = clamp(max(1, save) * 5 + dispel_bonus - diff * level_diff_penalty, 0, 100)
+ * chance = clamp(max(1, save) * 5 + dispel_bonus + crystal_bonus
+ *                - diff * level_diff_penalty, 0, 100)
  * Ritorna 0 se la vittima ha auto_save. */
 int DispelFirstRollChance(struct char_data* ch, struct char_data* victim) {
 	bool auto_save = false;
@@ -6593,8 +6594,10 @@ int DispelFirstRollChance(struct char_data* ch, struct char_data* victim) {
 	const int diff = std::max(0, GetMaxLevel(victim) - GetMaxLevel(ch));
 	const int dispel_bonus =
 		IS_PC(ch) ? std::max(0, static_cast<int>(ch->overedit_dispel_bonus)) : 0;
+	const int crystal_bonus = procarea_dispel_chance_bonus(victim);
 	const int base = std::max(1, save) * 5;
-	return std::clamp(base + dispel_bonus - diff * cfg.level_diff_penalty, 0, 100);
+	return std::clamp(base + dispel_bonus + crystal_bonus - diff * cfg.level_diff_penalty, 0,
+					  100);
 }
 } // namespace
 

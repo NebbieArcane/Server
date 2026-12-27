@@ -9,7 +9,7 @@ struct ProcRewardNameEntry {
 	const char* description;
 };
 
-static constexpr ProcRewardNameEntry kProcRewardLightNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardLightNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"candela velo bruma sottile",
 		"una candela del velo brumoso",
@@ -62,7 +62,7 @@ static constexpr ProcRewardNameEntry kProcRewardLightNames[PROCAREA_TEMPLATE_BAN
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardFingerNames[PROCAREA_TEMPLATE_BANDS * 2] = {
+static constexpr ProcRewardNameEntry kProcRewardFingerNames[PROCAREA_REWARD_LEGACY_BANDS * 2] = {
 			{
 		"anello bruma sigillo infranto",
 		"l'anello del sigillo infranto",
@@ -165,7 +165,7 @@ static constexpr ProcRewardNameEntry kProcRewardFingerNames[PROCAREA_TEMPLATE_BA
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardNeckNames[PROCAREA_TEMPLATE_BANDS * 2] = {
+static constexpr ProcRewardNameEntry kProcRewardNeckNames[PROCAREA_REWARD_LEGACY_BANDS * 2] = {
 			{
 		"collare bruma filo nebbia",
 		"il collare a filo di nebbia",
@@ -268,7 +268,7 @@ static constexpr ProcRewardNameEntry kProcRewardNeckNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardBodyNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardBodyNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"corazza bruma velo cristallino",
 		"la corazza del velo cristallino",
@@ -321,7 +321,7 @@ static constexpr ProcRewardNameEntry kProcRewardBodyNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardHeadNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardHeadNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"elmo bruma corona nebbia",
 		"l'elmo a corona di nebbia",
@@ -374,7 +374,7 @@ static constexpr ProcRewardNameEntry kProcRewardHeadNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardLegsNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardLegsNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"gambali bruma passo leggero",
 		"i gambali dal passo leggero",
@@ -427,7 +427,7 @@ static constexpr ProcRewardNameEntry kProcRewardLegsNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardFeetNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardFeetNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"calzari bruma passo silente",
 		"i calzari dal passo silente",
@@ -480,7 +480,7 @@ static constexpr ProcRewardNameEntry kProcRewardFeetNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardHandsNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardHandsNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"guanti bruma presa leggera",
 		"i guanti dalla presa leggera",
@@ -533,7 +533,7 @@ static constexpr ProcRewardNameEntry kProcRewardHandsNames[PROCAREA_TEMPLATE_BAN
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardArmsNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardArmsNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"avambraccia bruma rivo gelido",
 		"gli avambraccia del rivo gelido",
@@ -586,7 +586,7 @@ static constexpr ProcRewardNameEntry kProcRewardArmsNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardAboutNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardAboutNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"mantello bruma velo errante",
 		"il mantello del velo errante",
@@ -639,7 +639,7 @@ static constexpr ProcRewardNameEntry kProcRewardAboutNames[PROCAREA_TEMPLATE_BAN
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardWaistNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardWaistNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"cintura bruma nodo nebbia",
 		"la cintura dal nodo di nebbia",
@@ -692,7 +692,7 @@ static constexpr ProcRewardNameEntry kProcRewardWaistNames[PROCAREA_TEMPLATE_BAN
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardWristNames[PROCAREA_TEMPLATE_BANDS * 2] = {
+static constexpr ProcRewardNameEntry kProcRewardWristNames[PROCAREA_REWARD_LEGACY_BANDS * 2] = {
 			{
 		"bracciale bruma cerchio sinistro",
 		"il bracciale sinistro del cerchio",
@@ -795,7 +795,7 @@ static constexpr ProcRewardNameEntry kProcRewardWristNames[PROCAREA_TEMPLATE_BAN
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardWeaponNames[PROCAREA_TEMPLATE_BANDS * 3] = {
+static constexpr ProcRewardNameEntry kProcRewardWeaponNames[PROCAREA_REWARD_LEGACY_BANDS * 3] = {
 			{
 		"lama velo bruma spezzato",
 		"la lama del velo spezzato",
@@ -948,7 +948,7 @@ static constexpr ProcRewardNameEntry kProcRewardWeaponNames[PROCAREA_TEMPLATE_BA
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardHoldNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardHoldNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"focus bruma sfera opaca",
 		"il focus a sfera opaca",
@@ -1001,7 +1001,7 @@ static constexpr ProcRewardNameEntry kProcRewardHoldNames[PROCAREA_TEMPLATE_BAND
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardEarNames[PROCAREA_TEMPLATE_BANDS * 2] = {
+static constexpr ProcRewardNameEntry kProcRewardEarNames[PROCAREA_REWARD_LEGACY_BANDS * 2] = {
 			{
 		"orecchino bruma campana sinistro",
 		"l'orecchino sinistro a campana",
@@ -1104,7 +1104,7 @@ static constexpr ProcRewardNameEntry kProcRewardEarNames[PROCAREA_TEMPLATE_BANDS
 	},
 };
 
-static constexpr ProcRewardNameEntry kProcRewardEyesNames[PROCAREA_TEMPLATE_BANDS] = {
+static constexpr ProcRewardNameEntry kProcRewardEyesNames[PROCAREA_REWARD_LEGACY_BANDS] = {
 			{
 		"lente bruma velo sottile",
 		"le lenti del velo sottile",
@@ -1159,39 +1159,49 @@ static constexpr ProcRewardNameEntry kProcRewardEyesNames[PROCAREA_TEMPLATE_BAND
 
 [[nodiscard]] static const ProcRewardNameEntry*
 procarea_reward_name_for(const ProcRewardGearSlotDef& def, int variant) {
+	const int per_band = std::max(1, def.variant_count / PROCAREA_TEMPLATE_BANDS);
+	const int safe_var = std::clamp(variant, 0, std::max(0, def.variant_count - 1));
+	const int band = safe_var / per_band;
+	const int sub = safe_var % per_band;
+	const unsigned int u_band = static_cast<unsigned int>(
+		std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1));
+	const int name_band = static_cast<int>(
+		(u_band * static_cast<unsigned int>(PROCAREA_REWARD_LEGACY_BANDS)) /
+		static_cast<unsigned int>(PROCAREA_TEMPLATE_BANDS));
+	const int idx = name_band * per_band + sub;
 	switch(def.slot) {
 	case ProcRewardGearSlot::Light:
-		return &kProcRewardLightNames[variant];
+		return &kProcRewardLightNames[idx];
 	case ProcRewardGearSlot::Finger:
-		return &kProcRewardFingerNames[variant];
+		return &kProcRewardFingerNames[idx];
 	case ProcRewardGearSlot::Neck:
-		return &kProcRewardNeckNames[variant];
+		return &kProcRewardNeckNames[idx];
 	case ProcRewardGearSlot::Body:
-		return &kProcRewardBodyNames[variant];
+		return &kProcRewardBodyNames[idx];
 	case ProcRewardGearSlot::Head:
-		return &kProcRewardHeadNames[variant];
+		return &kProcRewardHeadNames[idx];
 	case ProcRewardGearSlot::Legs:
-		return &kProcRewardLegsNames[variant];
+		return &kProcRewardLegsNames[idx];
 	case ProcRewardGearSlot::Feet:
-		return &kProcRewardFeetNames[variant];
+		return &kProcRewardFeetNames[idx];
 	case ProcRewardGearSlot::Hands:
-		return &kProcRewardHandsNames[variant];
+		return &kProcRewardHandsNames[idx];
 	case ProcRewardGearSlot::Arms:
-		return &kProcRewardArmsNames[variant];
+		return &kProcRewardArmsNames[idx];
 	case ProcRewardGearSlot::About:
-		return &kProcRewardAboutNames[variant];
+		return &kProcRewardAboutNames[idx];
 	case ProcRewardGearSlot::Waist:
-		return &kProcRewardWaistNames[variant];
+		return &kProcRewardWaistNames[idx];
 	case ProcRewardGearSlot::Wrist:
-		return &kProcRewardWristNames[variant];
+		return &kProcRewardWristNames[idx];
 	case ProcRewardGearSlot::Wield:
-		return &kProcRewardWeaponNames[variant];
+		return &kProcRewardWeaponNames[idx];
 	case ProcRewardGearSlot::Hold:
-		return &kProcRewardHoldNames[variant];
+		return &kProcRewardHoldNames[idx];
 	case ProcRewardGearSlot::Ear:
-		return &kProcRewardEarNames[variant];
+		return &kProcRewardEarNames[idx];
 	case ProcRewardGearSlot::Eyes:
-		return &kProcRewardEyesNames[variant];
+		return &kProcRewardEyesNames[idx];
 	default:
 		return nullptr;
 	}
