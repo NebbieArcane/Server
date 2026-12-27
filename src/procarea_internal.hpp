@@ -27,6 +27,12 @@ enum class ProcArchetype {
 
 enum class ProcMobKind { Normal, Boss, Trap, Hireling };
 enum class ProcMobClassContext { Corridor, Treasure, Trap };
+enum class ProcHirelingRole { None = 0, Tank, Curator };
+
+struct ProcHirelingCost {
+	int fragments = 0;
+	int gold = 0;
+};
 
 enum class ProcCrystalTier : int8_t {
 	Pending = -1,
@@ -140,10 +146,14 @@ struct ProcAreaInstance {
 	const char* solo_kit_label = "";
 	/** Solitaria: PF massimi del PG all'ingresso (pavimento combattimento). */
 	int entry_max_hit = 0;
-	/** Scorta tank (assolda): ptr runtime; nullptr se assente. */
+	/** Scorta (assolda): ptr runtime; nullptr se assente. */
 	char_data* hireling = nullptr;
 	/** True se l'hireling e' morto in combattimento (rebuy solo se config). */
 	bool hireling_dead = false;
+	/** Acquisti di scorta in questa run (parte da 0). Non si azzera a morte/licenziamento. */
+	int hireling_hires = 0;
+	/** Ruolo dell'ultima scorta assoldata in questa run. */
+	ProcHirelingRole hireling_role = ProcHirelingRole::None;
 	int party_size_at_scale = 0;
 	float party_power_mult = 1.0f;
 	/** Size usata per densita' (stanze/spawn + rinforzi join); sale solo, cap logico 5. */
@@ -218,7 +228,16 @@ bool try_open_treasure(char_data* ch, struct room_data* room, std::string_view t
 /** Extract hireling; mark_dead=true solo se caduto in combattimento (blocca rebuy). */
 void release_hireling(ProcAreaInstance& inst, bool mark_dead);
 /** Spawn scorta charm in room di owner. nullptr se fallisce. */
-char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner);
+char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner, ProcHirelingRole role);
+/** Banda 1-based usata nei costi assolda (fascia effettiva, minimo 1). */
+[[nodiscard]] int hireling_cost_band(const ProcAreaInstance& inst);
+/** Penalita' fascia oggetti tesoro: min(hireling_hires, 3). */
+[[nodiscard]] int hireling_reward_penalty(const ProcAreaInstance& inst);
+/** Costo del prossimo acquisto in base a hireling_hires. */
+[[nodiscard]] ProcHirelingCost hireling_next_cost(const ProcAreaInstance& inst, int level);
+/** Tick AI scorta. true se tank o curatore hanno consumato il pulse. */
+bool hireling_activity(char_data* ch);
+[[nodiscard]] const char* hireling_role_label(ProcHirelingRole role);
 
 void boot_reward_shields_impl();
 void boot_reward_gear_impl();

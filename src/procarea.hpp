@@ -75,7 +75,7 @@ constexpr float PROCAREA_PARTY_DENSITY_FLOOR = 0.50f;
 /** Vnum logico runtime oggetto procarea (65000+; puo' coincidere con mob/stanze). */
 constexpr int PROCAREA_TREASURE_HOARD_OBJ = PROCAREA_MOB_VNUM_BASE + 1;
 constexpr int PROCAREA_MOB_WEAPON_OBJ = PROCAREA_MOB_VNUM_BASE + 2;
-/** Vnum logico runtime scorta tank (assolda). */
+/** Vnum logico runtime scorta (assolda tank/curatore). */
 constexpr int PROCAREA_HIRELING_VNUM = PROCAREA_MOB_VNUM_BASE + 3;
 /** Cristalli sintonia ingresso dimensione (5 colori). */
 constexpr int PROCAREA_CRYSTAL_OBJ_BASE = PROCAREA_MOB_VNUM_BASE + 10;
@@ -214,6 +214,10 @@ void procarea_touch_instance_activity(long vnum);
  *  Se nega, manda il messaggio al PG. Fuori istanza ritorna sempre true. */
 bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos);
 void procarea_on_mob_death(struct char_data* victim);
+/** Tick AI scorta solitaria. true se ha consumato il pulse. */
+bool procarea_hireling_activity(char_data* ch);
+/** true se ch e' una scorta runtime della Dimensione Effimera. */
+[[nodiscard]] bool procarea_is_hireling_mob(const char_data* ch);
 /** Achievement: morte PG in stanza procarea generata. */
 void procarea_achievement_on_pc_death(struct char_data* victim);
 /** Achievement: kill procarea al death blow (killer PG; commandp = ProcMobKind). */

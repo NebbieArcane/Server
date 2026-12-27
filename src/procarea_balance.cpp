@@ -246,7 +246,7 @@ void sanitize_hireling(ProcHirelingConfig& h) {
 	h.frag_den = clamp_int(h.frag_den, 1, 100);
 	h.gold_per_level = clamp_int(h.gold_per_level, 0, 100000);
 	if(h.class_mask == 0UL) {
-		h.class_mask = CLASS_MAGIC_USER | CLASS_SORCERER | CLASS_PSI | CLASS_DRUID | CLASS_CLERIC;
+		h.class_mask = PROCAREA_HIRELING_ALL_PC_CLASSES;
 	}
 }
 
@@ -408,7 +408,11 @@ void export_solo_kit(KeyMap& m) {
 }
 
 [[nodiscard]] bool hireling_parse_class_mask(const std::string& s, unsigned long& out) {
-	if(s == "default" || s == "casters") {
+	if(s == "default" || s == "all" || s == "tutte") {
+		out = PROCAREA_HIRELING_ALL_PC_CLASSES;
+		return true;
+	}
+	if(s == "casters") {
 		out = CLASS_MAGIC_USER | CLASS_SORCERER | CLASS_PSI | CLASS_DRUID | CLASS_CLERIC;
 		return true;
 	}
@@ -1228,10 +1232,14 @@ void dump_hireling(char_data* ch) {
 	   << cfg_kv("rebuy", h.rebuy ? 1 : 0) << cfg_sep
 	   << cfg_kv("allow_multi", h.allow_multi ? 1 : 0) << "\n\r"
 	   << cfg_kv("classes", hireling_class_mask_to_string(h.class_mask)) << "\n\r"
-	   << "cost frag=(livello*banda*" << cfg_v(h.frag_num) << ")/" << cfg_v(h.frag_den)
-	   << cfg_sep << "oro=livello*" << cfg_v(h.gold_per_level)
-	   << " (se frag insufficienti spezza rune a "
-	   << cfg_v(procarea_fragments_per_rune()) << " frag/runa, resto ai frammenti)\n\r"
+	   << "1o acquisto: solo frammenti=(livello*banda*" << cfg_v(h.frag_num) << ")/"
+	   << cfg_v(h.frag_den) << " (0 oro)\n\r"
+	   << "2o: solo oro=livello*banda*" << cfg_v(h.gold_per_level) << "\n\r"
+	   << "3o: solo oro=(livello*banda*" << cfg_v(h.gold_per_level) << "*3)/2\n\r"
+	   << "4o+: solo oro=livello*banda*" << cfg_v(h.gold_per_level) << "*2\n\r"
+	   << "banda = fascia effettiva 1-based; se i frammenti non bastano spezza rune a "
+	   << cfg_v(procarea_fragments_per_rune()) << " frag/runa, resto ai frammenti\n\r"
+	   << "penalita' oggetti tesoro boss: -1 fascia per acquisto, cap -3; frammenti invariati\n\r"
 	   << "Uso: $c0014configure dimensione scorta set <chiave> <val>$c0007 | $c0014reset$c0007\n\r";
 	send_to_char(os.str().c_str(), ch);
 }
@@ -1240,10 +1248,11 @@ void hireling_help(char_data* ch) {
 	send_to_char(
 		"$c0014configure dimensione scorta$c0007 - mostra config assolda\n\r"
 		"$c0014configure dimensione scorta set <chiave> <val>$c0007\n\r"
-		"$c0014configure dimensione scorta reset$c0007 - default (on, no rebuy, no multi, caster)\n\r"
+		"$c0014configure dimensione scorta reset$c0007 - default (on, rebuy, multi, tutte le classi)\n\r"
 		"Chiavi: enabled, rebuy, allow_multi, classes, frag_num, frag_den, gold_per_level\n\r"
 		"Valori numerici: cifre, punti migliaia o k/m.\n\r"
-		"classes: mu,sorc,psi,druid,cleric (o wa,th,mk,ba,pa,ra) separati da virgola\n\r"
+		"classes: all|tutte|default, casters, oppure mu,sorc,psi,druid,cleric,wa,th,mk,ba,pa,ra\n\r"
+		"Costi: 1o solo frammenti; 2o oro=livello*banda*gold_per_level; 3o x1.5; 4o+ x2\n\r"
 		"Alias: hireling | assolda\n\r",
 		ch);
 }
@@ -1393,6 +1402,18 @@ void procarea_balance_save() {
 #endif
 }
 
+static void migrate_legacy_hireling_defaults() {
+	constexpr unsigned long kOldCasterMask =
+		CLASS_MAGIC_USER | CLASS_SORCERER | CLASS_PSI | CLASS_DRUID | CLASS_CLERIC;
+	if(!g_hireling.rebuy && !g_hireling.allow_multi && g_hireling.class_mask == kOldCasterMask &&
+	   g_hireling.gold_per_level == 1000 && g_hireling.frag_num == 1 &&
+	   g_hireling.frag_den == 10) {
+		procarea_balance_reset_hireling();
+		procarea_balance_save();
+		mudlog(LOG_CHECK, "procarea_balance: migrated hireling defaults to open solo access");
+	}
+}
+
 void procarea_balance_boot() {
 	procarea_balance_reset_density();
 	procarea_balance_reset_rewards();
@@ -1402,6 +1423,7 @@ void procarea_balance_boot() {
 #if USE_MYSQL
 	load_from_db();
 #endif
+	migrate_legacy_hireling_defaults();
 	mudlog(LOG_CHECK,
 		   "procarea_balance: ready (bias=%.2f rooms_max_hi=%d fascia9=%d kit_clmk=%.2f)",
 		   g_density.bias, g_density.rooms_max_hi, g_levels.fascia[PROCAREA_TEMPLATE_BANDS - 1],

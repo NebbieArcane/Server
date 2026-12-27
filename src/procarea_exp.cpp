@@ -301,7 +301,7 @@ void procarea_archetype_pool_range(procarea_internal::ProcMobKind kind,
 	mult *= procarea_caster_factor(mob);
 	mult *= procarea_aff_factor(mob);
 	mult *= procarea_immunity_factor(mob, kind);
-	mult *= std::clamp(mob->mult_att, 0.5f, 4.0f);
+	mult *= std::clamp(mob->mult_att, 0.5f, 7.0f);
 
 	return std::clamp(mult, kProcExpThreatMin, kProcExpThreatMax);
 }

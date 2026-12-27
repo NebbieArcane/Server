@@ -698,12 +698,14 @@ $c0013Vedi anche$c0007: DIMENSIONE KIT, DIMENSIONE DENSITA ESEMPI
 
 $c0014Livello minimo$c0007: 57 (Questmaster)
 
-Policy $c0014assolda$c0007 (scorta tank solitaria). Persistenza ODB
+Policy $c0014assolda$c0007 (scorta solitaria tank/curatore). Persistenza ODB
 $c0015procarea_balance$c0007 (prefisso h_).
 
-Default: enabled=1, rebuy=0, allow_multi=0,
-classi mu/sorc/psi/druid/cleric,
-costo frammenti=(livello*banda)/10 + oro=livello*1000 (entrambe).
+Default: enabled=1, rebuy=1, allow_multi=1,
+classi tutte (all),
+1o acquisto solo frammenti=(livello*banda)/10,
+2o solo oro=livello*banda*500, 3o x1.5, 4o+ x2.
+Ogni acquisto fino al 3o: -1 fascia oggetti tesoro boss (cap -3).
 
   $c0014dimensione scorta$c0007
     Mostra stato.

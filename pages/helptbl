@@ -615,12 +615,24 @@ tetto, calcolato sulla propria potenza d'ingresso.
     con una che avevi gia' non ti fa superare il tetto.
 
 $c0014Dentro / con istanza attiva$c0007:
-  dimensione info     - stato, nemici, tesori, portale
+  dimensione info     - stato, nemici, tesori, portale, scorta
   dimensione record   - i tuoi record personali
   topinstances        - classifiche (vedi TOPINSTANCES)
   enter fontana       - al tempio dalla piazza (anche con istanza attiva)
   pray darkstar aiuto - al tempio (da dentro) o rientro (da fuori)
   pray darkstar tempio - al tempio dalla piazza (solo senza istanza)
+  assolda             - in solitaria: mostra costi; assolda tank / curatore
+
+$c0014Scorta in solitaria$c0007
+Solo l'esploratore della run puo' assoldare, una scorta alla volta.
+$c0014assolda tank$c0007 ti protegge, fa rescue e colpisce i nemici.
+$c0014assolda curatore$c0007 sanctuary, heal, cure e rimozioni, senza fare da tank.
+Senza argomento, $c0014assolda$c0007 mostra il costo del prossimo acquisto
+e la penalita' sulla fascia degli oggetti del tesoro.
+Il primo acquisto costa solo frammenti; dal secondo solo oro, crescente.
+Ogni acquisto fino al terzo abbassa di una fascia gli oggetti del tesoro
+del boss (massimo -3). I frammenti di runa non calano. Se la scorta cade
+puoi riassoldarne un'altra; la penalita' resta fino a fine run.
 
 $c0014Uscita$c0007 (sala finale, portale aperto):
   enter portale   oppure   dimensione esci

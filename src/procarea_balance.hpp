@@ -140,19 +140,24 @@ struct ProcSoloKitConfig {
 	float toughness_max = 1.00f; /* mai sopra cl/mk */
 };
 
-/** Scorta tank solitaria (assolda): policy + costi. Persistenza prefisso h_. */
+/** Tutte le classi PG ammesse ad assoldare (default aperto). */
+constexpr unsigned long PROCAREA_HIRELING_ALL_PC_CLASSES =
+	CLASS_MAGIC_USER | CLASS_CLERIC | CLASS_WARRIOR | CLASS_THIEF | CLASS_DRUID |
+	CLASS_MONK | CLASS_BARBARIAN | CLASS_SORCERER | CLASS_PALADIN | CLASS_RANGER |
+	CLASS_PSI;
+
+/** Scorta solitaria (assolda tank/curatore): policy + costi. Persistenza prefisso h_. */
 struct ProcHirelingConfig {
 	bool enabled = true;
-	bool rebuy = false; /* dopo morte hireling */
-	bool allow_multi = false;
-	/** Classi ammesse (bit CLASS_*). Default: caster mono tipici. */
-	unsigned long class_mask = CLASS_MAGIC_USER | CLASS_SORCERER | CLASS_PSI |
-							   CLASS_DRUID | CLASS_CLERIC;
-	/** Frammenti = (livello * effective_band * frag_num) / frag_den */
+	bool rebuy = true; /* dopo morte hireling */
+	bool allow_multi = true;
+	/** Classi ammesse (bit CLASS_*). Default: tutte le classi PG. */
+	unsigned long class_mask = PROCAREA_HIRELING_ALL_PC_CLASSES;
+	/** 1o acquisto: frammenti = (livello * band * frag_num) / frag_den */
 	int frag_num = 1;
 	int frag_den = 10;
-	/** Oro = livello * gold_per_level (heavy). */
-	int gold_per_level = 1000;
+	/** 2o acquisto: oro = livello * band * gold_per_level. Poi x1.5 e x2. */
+	int gold_per_level = 500;
 };
 
 void procarea_balance_boot();
