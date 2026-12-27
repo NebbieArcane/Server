@@ -48,6 +48,7 @@
 #include "spec_procs3.hpp"
 #include "spell_parser.hpp"
 #include "class_interrupt.hpp"
+#include "procarea_exp.hpp"
 #if USE_MYSQL
 #include "toon_migration.hpp"
 #endif
@@ -1023,8 +1024,9 @@ void affect_total(struct char_data* ch) {
 	 * Questo viene fatto in affect_total(). Benem
 	 */
 
-	if(GET_AC(ch) < -100) {
-		GET_AC(ch) = -100;
+	const int ac_floor = procarea_is_procarea_victim(ch) ? -200 : -100;
+	if(GET_AC(ch) < ac_floor) {
+		GET_AC(ch) = ac_floor;
 	}
 	if(GET_AC(ch) > 100) {
 		GET_AC(ch) = 100;
