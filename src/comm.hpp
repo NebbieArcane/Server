@@ -10,6 +10,7 @@
 /***************************  System  include ************************************/
 #include <csignal>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 /***************************  Local    include ************************************/
 namespace Alarmud {
@@ -60,7 +61,7 @@ void close_socket(struct descriptor_data* d) ;
 void close_socket_fd(int desc) ;
 void close_sockets(int s) ;
 void coma(int s) ;
-void construct_prompt(char* outbuf, struct char_data* ch) ;
+void construct_prompt(std::string& outbuf, struct char_data* ch);
 void flush_queues(struct descriptor_data* d) ;
 void game_loop(int s) ;
 int get_from_q(struct txt_q* queue, char* dest) ;
