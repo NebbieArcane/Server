@@ -29,24 +29,32 @@ constexpr float kProcExpThreatMax = 2.25f;
 /** XP normali (corridoio/tesoro/add): valore a persona; in gruppo il pool e'
  *  rimoltiplicato da procarea_group_xp_pool_mult prima dello split. */
 constexpr int kProcareaNormalXp[kProcPcTiers][PROCAREA_TEMPLATE_BANDS] = {
-	/* newbie      */ {400, 900, 1600, 2600, 4000, 5800, 8000, 11000, 15000, 20000},
-	/* allievo     */ {700, 1400, 2400, 3800, 5600, 7800, 10500, 14000, 18500, 24000},
-	/* apprendista */ {1500, 2800, 4500, 6800, 9500, 13000, 17500, 23000, 30000, 39000},
-	/* iniziato    */ {5000, 8500, 13000, 19000, 27000, 37000, 50000, 66000, 86000, 110000},
-	/* esperto     */ {15000, 24000, 36000, 52000, 72000, 98000, 130000, 172000, 225000, 290000},
-	/* maestro     */ {28000, 42000, 60000, 82000, 110000, 145000, 188000, 242000, 308000, 390000},
-	/* barone      */ {40000, 58000, 80000, 108000, 142000, 184000, 235000, 297000, 372000, 462000},
-	/* principe    */ {50000, 72000, 98000, 130000, 168000, 215000, 272000, 340000, 422000, 520000},
+	/* newbie      */ {400, 650, 900, 1250, 1600, 2100, 2600, 3300, 4000, 4900,
+	                   5800, 6900, 8000, 9500, 11000, 13000, 15000, 17500, 20000, 23000},
+	/* allievo     */ {700, 1050, 1400, 1900, 2400, 3100, 3800, 4700, 5600, 6700,
+	                   7800, 9150, 10500, 12250, 14000, 16250, 18500, 21250, 24000, 27500},
+	/* apprendista */ {1500, 2150, 2800, 3650, 4500, 5650, 6800, 8150, 9500, 11250,
+	                   13000, 15250, 17500, 20250, 23000, 26500, 30000, 34500, 39000, 44500},
+	/* iniziato    */ {5000, 6750, 8500, 10750, 13000, 16000, 19000, 23000, 27000, 32000,
+	                   37000, 43500, 50000, 58000, 66000, 76000, 86000, 98000, 110000, 125000},
+	/* esperto     */ {15000, 19500, 24000, 30000, 36000, 44000, 52000, 62000, 72000, 85000,
+	                   98000, 114000, 130000, 151000, 172000, 198000, 225000, 257000, 290000, 330000},
+	/* maestro     */ {28000, 35000, 42000, 51000, 60000, 71000, 82000, 96000, 110000, 127500,
+	                   145000, 166500, 188000, 215000, 242000, 275000, 308000, 349000, 390000, 440000},
+	/* barone      */ {40000, 49000, 58000, 69000, 80000, 94000, 108000, 125000, 142000, 163000,
+	                   184000, 209500, 235000, 266000, 297000, 334500, 372000, 417000, 462000, 515000},
+	/* principe    */ {50000, 61000, 72000, 85000, 98000, 114000, 130000, 149000, 168000, 191500,
+	                   215000, 243500, 272000, 306000, 340000, 381000, 422000, 471000, 520000, 580000},
 };
 
-/** Tetto XP per kill in dimensione (boss fascia 10 + margine). */
+/** Tetto XP per kill in dimensione (boss fascia 20 + margine). */
 constexpr long kProcareaSoloExpCap = 200000L;
 /** Principe in solitaria: stessa formula multiclasse del mondo, base piu' alta. */
 constexpr long kProcareaPrinceSoloExpCap = 250000L;
 
 /** Potenza equip attesa all'ingresso per tier PG (allineata alle soglie banda). */
 static constexpr float kProcExpectedEntryPowerByTier[kProcPcTiers] = {
-	500.0f, 1000.0f, 1800.0f, 2800.0f, 4000.0f, 5200.0f, 6400.0f, 8800.0f,
+	500.0f, 1100.0f, 1800.0f, 2600.0f, 3500.0f, 4500.0f, 6700.0f, 8900.0f,
 };
 
 constexpr long kProcareaGroupCap1 = 250000L;
@@ -293,7 +301,7 @@ void procarea_archetype_pool_range(procarea_internal::ProcMobKind kind,
 	mult *= procarea_caster_factor(mob);
 	mult *= procarea_aff_factor(mob);
 	mult *= procarea_immunity_factor(mob, kind);
-	mult *= std::clamp(mob->mult_att, 0.5f, 4.0f);
+	mult *= std::clamp(mob->mult_att, 0.5f, 7.0f);
 
 	return std::clamp(mult, kProcExpThreatMin, kProcExpThreatMax);
 }

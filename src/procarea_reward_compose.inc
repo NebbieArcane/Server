@@ -644,8 +644,8 @@ static constexpr ProcComposeMaterialList kComposeMaterialGroups[] = {
 	compose_mats(kComposeMatHigh),
 	compose_mats(kComposeMatLegend),
 };
-static_assert(std::size(kComposeMaterialGroups) == 4, "4 material groups: 0-2, 3-5, 6-8, 9");
-static_assert(PROCAREA_TEMPLATE_BANDS == 10, "material band groups assume 10 bands");
+static_assert(std::size(kComposeMaterialGroups) == 4, "4 material groups: 0-4, 5-10, 11-16, 17-19");
+static_assert(PROCAREA_TEMPLATE_BANDS == 20, "material band groups assume 20 bands");
 
 /* Capienza dell'array di lavoro di compose_pick_material(). */
 inline constexpr std::size_t kComposeMaxMaterials = 48;
@@ -655,14 +655,14 @@ static_assert(std::size(kComposeMatLow) <= kComposeMaxMaterials &&
 				  std::size(kComposeMatLegend) <= kComposeMaxMaterials,
 			  "raise kComposeMaxMaterials");
 
-[[nodiscard]] static constexpr int procarea_compose_material_group(int band) noexcept {
-	if(band <= 2) {
+[[nodiscard]] static constexpr int procarea_compose_material_group(int band) {
+	if(band <= 4) {
 		return 0;
 	}
-	if(band <= 5) {
+	if(band <= 10) {
 		return 1;
 	}
-	if(band <= 8) {
+	if(band <= 16) {
 		return 2;
 	}
 	return 3;

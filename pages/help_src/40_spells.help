@@ -356,7 +356,9 @@ $c0013Vedi anche:$c0007 DETECT EVIL
 |  Altrimenti, per ogni singolo effetto si eseguono fino a due tiri:
 |  1) Tiro 1d100 basato sul tiro salvezza Incantesimi del bersaglio,
 |     piu' l'eventuale Bonus dispel (acquistabile via editpool) meno 2%
-|     per ogni livello di differenza (minimo 0%).
+|     per ogni livello di differenza (minimo 0%). Nella Dimensione
+|     Effimera, sui custodi, si aggiunge anche il bonus del cristallo:
+|     +10% verde, +5% blu, +2% rosso.
 |  2) Se il primo tiro fallisce, i caster puri ottengono un secondo tiro
 |     basato sullo Spellpower.
 |

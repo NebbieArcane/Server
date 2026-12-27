@@ -21,6 +21,7 @@
 #include "interpreter.hpp"
 #include "legacy_loader.hpp"
 #include "mail.hpp"
+#include "password.hpp"
 #include "reception.hpp"
 #include "toon_nuke_blacklist.hpp"
 #include "utility.hpp"
@@ -958,6 +959,22 @@ ACTION_FUNC(do_rename) {
 		send_to_char("Errore database durante il rename: transazione annullata, file non toccati.\n\r",
 					 ch);
 		return;
+	}
+
+	// toon e' in cache di sessione ODB: la UPDATE raw di toon.name non la
+	// aggiorna. Senza riallineamento la lista PG mostra il nome vecchio e il
+	// login con quel nome fallisce.
+	toon_cache_set_name(toon_id, new_official);
+	for(descriptor_data* d = descriptor_list; d; d = d->next) {
+		for(std::string& n : d->toons) {
+			if(names_equal_ci(n.c_str(), old_official.c_str())) {
+				n = new_official;
+			}
+		}
+		if(!d->AccountData.choosen.empty() &&
+		   names_equal_ci(d->AccountData.choosen.c_str(), old_official.c_str())) {
+			d->AccountData.choosen = new_official;
+		}
 	}
 
 	int files_ok = 0;
