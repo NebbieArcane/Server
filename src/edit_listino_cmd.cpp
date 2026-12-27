@@ -862,8 +862,8 @@ void simulate_pc(std::ostringstream& os, struct char_data* ch, const SimItem& it
 		origin = "da " + std::to_string(from_value) + " (ipotetico)";
 	} else if(force_over) {
 		normal_from = cap;
-		over_from = 0;
-		origin = "dal cap normale (over da 0)";
+		over_from = st.known ? std::max(0, st.over) : 0;
+		origin = st.known ? "dal tuo overedit attuale" : "dal cap normale (over da 0)";
 	} else if(st.known) {
 		normal_from = std::max(0, st.edit);
 		over_from = std::max(0, st.over);
@@ -877,7 +877,7 @@ void simulate_pc(std::ostringstream& os, struct char_data* ch, const SimItem& it
 
 	os << "\n\r$c0015" << e.code << "$c0007 (" << e.label << ") sul personaggio: +" << it.qty
 	   << ", " << origin << "\n\r";
-	if(st.known && !has_from && !force_over) {
+	if(st.known && !has_from) {
 		os << "  Ora: edit $c0011" << st.edit << "$c0007/" << cap;
 		if(over_cap > 0) {
 			os << ", over $c0011" << st.over << "$c0007/" << over_cap;
