@@ -5097,7 +5097,9 @@ static int QuestRandomRoomInZone(int zone_idx) {
         if(rp->sector_type == SECT_UNDERWATER) {
             continue;
         }
-        if(IS_SET(TELE_COUNT, rp->tele_mask)) {
+        /* niente stanze teleport, con o senza conteggio: il pulse sposterebbe
+         * preda/disperso/oggetto nella destinazione (a volte una deathtrap) */
+        if(rp->tele_targ > 0 || IS_SET(TELE_COUNT, rp->tele_mask)) {
             continue;
         }
         /* serve almeno un'uscita: evita stanze scollegate dal mondo */
