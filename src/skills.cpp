@@ -5978,11 +5978,13 @@ ACTION_FUNC(do_scry) {
 		GET_MANA(ch)-=20;
 		alter_mana(ch,0);
 		send_to_char("You close your eyes and envision your target.\n\r",ch);
+		Alarmud::QuestOnEnterSuspend(true);  /* peek transitorio (scry): niente effetti quest */
 		char_from_room(ch);
 		char_to_room(ch, location);
 		do_look(ch, "",15);
 		char_from_room(ch);
 		char_to_room(ch, old_location);
+		Alarmud::QuestOnEnterSuspend(false);
 		WAIT_STATE(ch, PULSE_VIOLENCE*2);
 	}
 }

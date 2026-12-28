@@ -3165,6 +3165,8 @@ std::optional<bool> level_hp_db_any_differs(struct char_data*) {
 #endif
 
 /* body of the booting system */
+void QuestReachabilityBuild();  /* spec_procs3.cpp */
+
 void boot_db() {
 	int i;
 
@@ -3386,6 +3388,8 @@ void boot_db() {
 	}
 
 	gReset_q.head = gReset_q.tail = 0;
+
+	QuestReachabilityBuild();  /* mappa delle stanze raggiungibili per le quest fisse */
 
 	mudlog(LOG_CHECK, "Boot db -- DONE.");
 }
