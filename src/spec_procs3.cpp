@@ -6947,6 +6947,8 @@ MOBSPECIAL_FUNC(MobCaccia) {
                     x = GetMaxLevel(t)/2;
 
                     premio[0] = (x*20010)-((x-af->duration)*20000);
+                    const int  premio0_base = premio[0];               /* base pre-correzioni, per il floor */
+                    const bool eccellente   = (af->duration >= x - 2); /* eccellente = tempo record */
                     if(IS_PKILLER(t)) {
                         premio[1] = (x*100000)-((x-af->duration)*100000);
                     }
@@ -7001,8 +7003,8 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         mudlog(LOG_CHECK, "Eq value of %s decreased of %d",GET_NAME(t), x);
                         send_to_char("$c0011Tenendo conto che la tua sfida era superiore alle tue capacita'... $c0007\n\r", t);
 
-                        premio[0] += x*100;
-                        premio[1] += x*500;
+                        premio[0] -= x*100;   /* x<0: bonus +|x| (sfida piu' dura delle tue capacita') */
+                        premio[1] -= x*500;
                     }
 
                     ch->specials.eq_val_idx = 0;
@@ -7020,6 +7022,16 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         premio[1] /= 2;
                         premio[2] /= 2;
                         send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+                    }
+
+                    /* le penalita' riducono ma non creano premi negativi */
+                    if(premio[0] < 0) { premio[0] = 0; }
+                    if(premio[1] < 0) { premio[1] = 0; }
+                    if(premio[2] < 0) { premio[2] = 0; }
+                    /* una prestazione eccellente/record non finisce mai a "non vinci
+                     * un piffero": le penalita' la riducono ma non la annullano. */
+                    if(eccellente && premio[0] < premio0_base / 4) {
+                        premio[0] = premio0_base / 4;
                     }
 
                     if(premio[0]+premio[1]+premio[2] <= 0) {
