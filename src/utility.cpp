@@ -211,6 +211,8 @@ static const struct quest_zone_type* QuestZoneByRoomZone(int zone_idx) {
     return nullptr;
 }
 
+bool QuestRoomReachable(long vnum);  /* spec_procs3.cpp */
+
 /* Stanza casuale in una zona bersaglio adatta al livello. rescue_only limita al
  * pool basse-medie (salvataggio); la caccia usa tutte le zone. -1 se nulla. */
 int RandomRoomByLevel(int level, bool rescue_only) {
@@ -250,7 +252,8 @@ int RandomRoomByLevel(int level, bool rescue_only) {
             struct room_data* rp = real_roomp(r);
             if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)
                && rp->sector_type != SECT_UNDERWATER
-               && rp->tele_targ <= 0) {  /* mai stanze teleport come bersaglio */
+               && rp->tele_targ <= 0   /* mai stanze teleport come bersaglio */
+               && QuestRoomReachable(r)) {  /* e solo dove si arriva a piedi */
                 return r;
             }
         }

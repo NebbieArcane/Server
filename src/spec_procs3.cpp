@@ -15,6 +15,7 @@
 #include <string>
 #include <unordered_set>
 #include <unordered_map>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -5068,6 +5069,95 @@ static std::string QuestMobName(unsigned int seed) {
     return out;
 }
 
+/* --- Raggiungibilita' a piedi dal Crocevia -------------------------------
+ * Calcolata una volta (all'avvio, o al primo uso) allagando il mondo a partire
+ * da Il Crocevia. Regole: non si attraversano le deathtrap; una porta chiusa a
+ * chiave e' un muro (con o senza chiave); porte normali, segrete e a meccanismo
+ * (open_cmd) si passano; le stanze teleport portano alla loro destinazione.
+ * Lo stato delle porte e' quello dei reset di zona (comandi D), non quello del
+ * momento: le zone si resettano solo al primo ingresso di un giocatore.
+ * Serve a non istanziare prede, dispersi e oggetti in stanze dove il questante
+ * non puo' arrivare, senza dover curare a mano liste di vnum. */
+static constexpr long QUEST_HUB_ROOM = 3087;
+static std::unordered_set<long> g_quest_reach;
+static bool g_quest_reach_built = false;
+static bool g_quest_reach_valid = false;
+
+void QuestReachabilityBuild() {
+    g_quest_reach.clear();
+    g_quest_reach_built = true;
+    g_quest_reach_valid = false;
+    if(real_roomp(QUEST_HUB_ROOM) == nullptr) {
+        mudlog(LOG_ERROR, "Quest: stanza %ld (Crocevia) assente, filtro raggiungibilita' disattivato.", QUEST_HUB_ROOM);
+        return;
+    }
+    /* stato porte dai reset: chiave = stanza*8 + direzione; 0 aperta, 1 chiusa, 2 a chiave */
+    std::unordered_map<long long, int> door_state;
+    for(int z = 0; z <= top_of_zone_table; z++) {
+        const reset_com* const cmds = zone_table[z].cmd;
+        if(cmds == nullptr) {
+            continue;
+        }
+        for(int i = 0; cmds[i].command != 'S'; i++) {
+            if(cmds[i].command == 'D') {
+                door_state[static_cast<long long>(cmds[i].arg1) * 8 + cmds[i].arg2] = cmds[i].arg3;
+            }
+        }
+    }
+    std::vector<long> todo;
+    todo.push_back(QUEST_HUB_ROOM);
+    g_quest_reach.insert(QUEST_HUB_ROOM);
+    const auto visit = [&todo](long to) {
+        const struct room_data* const dest = real_roomp(to);
+        if(dest == nullptr || IS_SET(dest->room_flags, DEATH)) {
+            return;
+        }
+        if(g_quest_reach.insert(to).second) {
+            todo.push_back(to);
+        }
+    };
+    while(!todo.empty()) {
+        const long cur = todo.back();
+        todo.pop_back();
+        const struct room_data* const rp = real_roomp(cur);
+        if(rp == nullptr || IS_SET(rp->room_flags, DEATH)) {
+            continue;
+        }
+        for(int d = 0; d < 6; d++) {
+            const struct room_direction_data* const ex = rp->dir_option[d];
+            if(ex == nullptr || ex->to_room <= 0) {
+                continue;
+            }
+            const auto it = door_state.find(static_cast<long long>(cur) * 8 + d);
+            const bool has_reset = (it != door_state.end());
+            const bool locked = has_reset ? (it->second == 2) : (IS_SET(ex->exit_info, EX_LOCKED) != 0);
+            const bool closed = has_reset ? (it->second >= 1) : (IS_SET(ex->exit_info, EX_CLOSED) != 0);
+            if(locked) {
+                continue;  /* porta a chiave: muro */
+            }
+            if(closed && ex->open_cmd != -1 && ex->open_cmd <= 0) {
+                continue;  /* comando di apertura non valido: non si apre */
+            }
+            visit(ex->to_room);
+        }
+        if(rp->tele_targ > 0 && rp->tele_targ != rp->number) {
+            visit(rp->tele_targ);
+        }
+    }
+    g_quest_reach_valid = true;
+    mudlog(LOG_CHECK, "Quest: %d stanze raggiungibili a piedi dal Crocevia.", static_cast<int>(g_quest_reach.size()));
+}
+
+bool QuestRoomReachable(long vnum) {
+    if(!g_quest_reach_built) {
+        QuestReachabilityBuild();
+    }
+    if(!g_quest_reach_valid) {
+        return true;  /* nessuna mappa: non filtro nulla */
+    }
+    return g_quest_reach.count(vnum) > 0;
+}
+
 /* Stanza casuale dentro una zona (vnum-range della zona), -1 se nessuna valida. */
 static int QuestRandomRoomInZone(int zone_idx) {
     if(zone_idx < 0 || zone_idx > top_of_zone_table) {
@@ -5100,6 +5190,10 @@ static int QuestRandomRoomInZone(int zone_idx) {
         /* niente stanze teleport, con o senza conteggio: il pulse sposterebbe
          * preda/disperso/oggetto nella destinazione (a volte una deathtrap) */
         if(rp->tele_targ > 0 || IS_SET(TELE_COUNT, rp->tele_mask)) {
+            continue;
+        }
+        /* il questante deve poterci arrivare a piedi dal Crocevia */
+        if(!QuestRoomReachable(vnum)) {
             continue;
         }
         /* serve almeno un'uscita: evita stanze scollegate dal mondo */
