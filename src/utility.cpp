@@ -591,6 +591,17 @@ static const int quest_reward_keep_minus1_zones[] = {
     142,  /* Sauria */
     149,  /* Abyss */
 };
+/* Tier 4 (-3 bande): le zone piu' vicine/facili. */
+static const int quest_reward_minus3_zones[] = {
+      2,  /* Strade Carovaniere */
+     12,  /* Contea */
+     18,  /* Circo */
+     32,  /* Moria 1-2 */
+     39,  /* Foresta Gwyldan */
+     49,  /* Colline Brea */
+     87,  /* Castle Python */
+    122,  /* Scala di Seta */
+};
 int QuestZoneRewardMalus(int zone_idx) {
     const int NF = static_cast<int>(sizeof(quest_reward_full_zones) / sizeof(quest_reward_full_zones[0]));
     for(int i = 0; i < NF; i++) {
@@ -604,8 +615,13 @@ int QuestZoneRewardMalus(int zone_idx) {
             return 1;  /* Tier 2: -1 fisso */
         }
     }
-    /* le altre: scala di 1 rispetto alle fasce precedenti */
-    return (QuestZoneBandMalus(zone_idx) > 0) ? 3 : 2;  /* Tier 4 (-3) : Tier 3 (-2) */
+    const int NM = static_cast<int>(sizeof(quest_reward_minus3_zones) / sizeof(quest_reward_minus3_zones[0]));
+    for(int i = 0; i < NM; i++) {
+        if(quest_reward_minus3_zones[i] == zone_idx) {
+            return 3;  /* Tier 4: -3 */
+        }
+    }
+    return 2;  /* Tier 3: -2 (tutte le altre) */
 }
 
 extern void store_mail(char* to, char* from, char* message_pointer);

@@ -6042,6 +6042,7 @@ static void QuestTryRecordChest(struct char_data* t) {
                     zmalus -= 1;                               /* non-caster: Tier 2 o 3 */
                 }
             }
+            if(zmalus < 0) { zmalus = 0; }  /* cap: il bonus non supera il pieno (Tier 1) */
             equip = procarea_mint_quest_reward(t, qtype, zmalus);
         }
     }
