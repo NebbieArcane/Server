@@ -6325,9 +6325,22 @@ bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos
 static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t);
 static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t);
 
+/* Soppressione temporanea degli effetti quest all'ingresso stanza: la usa do_at
+ * (immortale/scrying), che con char_to_room sposta il PG solo per sbirciare e poi
+ * lo riporta indietro. Senza, 'look <dir>' su una stanza di un'altra zona farebbe
+ * fallire la caccia. Contatore (do_at puo' annidarsi). */
+static int g_quest_on_enter_suspend = 0;
+void QuestOnEnterSuspend(bool on) {
+    if(on) { g_quest_on_enter_suspend++; }
+    else if(g_quest_on_enter_suspend > 0) { g_quest_on_enter_suspend--; }
+}
+
 void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(ch == nullptr || !IS_PC(ch)) {
         return;
+    }
+    if(g_quest_on_enter_suspend > 0) {
+        return;  /* spostamento transitorio (do_at / look <dir>): nessun effetto quest */
     }
     struct affected_type* af = QuestAffect(ch);
     if(af == nullptr || !QuestDescValid(af->modifier)) {

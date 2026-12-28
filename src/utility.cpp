@@ -78,7 +78,7 @@ const char* zonename_by_room(int room) {
     const char* zonename[]= {
         "Scratch zone for static game",     /*   0 Scratch zone for static game */
         "il Limbo",                         /*   1 Limbo */
-        "le Strade di Myst",                /*   2 Le strade di Myst */
+        "le Strade Carovaniere",            /*   2 Strade Carovaniere (ex Strade di Myst) */
         "la Scuola",                        /*   3 Scuola */
         "l'Isola dell'Oblio",               /*   4 Doom Island */
         "il Trono di Thanatos",             /*   5 Il trono di Thanatos */
@@ -414,7 +414,7 @@ struct quest_route_type {
 };
 
 static const struct quest_route_type quest_routes[] = {
-    {   2, "1e" },  /* Le strade di Myst */
+    {   2, "1e o 1w" },  /* Strade Carovaniere (ingresso lato est o ovest) */
     {  10, "21w s w s w n 2w s 3w s" },  /* Rifugi Oscuri (max 52) */
     {  12, "4w 1n 1w 1s" },  /* Contea (max 21) */
     {  15, "5n 3w 1u" },  /* Scacchiera (max 51) */
@@ -518,6 +518,7 @@ static const QuestBandMalus quest_band_malus[] = {
     {  19, 1 },  /* Jungle Chult */
     {  20, 1 },  /* Jungle Pyramid Top */
     {  24, 1 },  /* Emerald */
+    {  28, 1 },  /* Palazzo Principi */
     {  32, 2 },  /* Moria 1-2 */
     {  37, 1 },  /* Rocca Quainor */
     {  39, 2 },  /* Foresta Gwyldan */
@@ -543,6 +544,7 @@ static const QuestBandMalus quest_band_malus[] = {
     { 118, 1 },  /* Mordilnia */
     { 122, 2 },  /* Scala di Seta */
     { 135, 1 },  /* Arachnos */
+    { 146, 1 },  /* Accademia di magia */
     { 157, 1 },  /* Droll Gleinas */
 };
 
