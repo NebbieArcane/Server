@@ -18,8 +18,8 @@
 #include <string_view>
 /***************************  General include ************************************/
 #include "config.hpp"
-#include "spec_procs3.hpp"
 #include "typedefs.hpp"
+#include "spec_procs3.hpp"
 #include "flags.hpp"
 #include "autoenums.hpp"
 #include "structs.hpp"

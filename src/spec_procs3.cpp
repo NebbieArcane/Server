@@ -6046,17 +6046,9 @@ static void QuestTryRecordChest(struct char_data* t) {
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
         if(number(1, 100) <= (hint ? 25 : 50)) {
             int zmalus = QuestZoneRewardMalus(QuestDescZone(af->modifier));
-            /* Bonus di banda per classe (monoclasse): un caster puro (druido,
-             * mago, stregone, chierico, psi) guadagna +1 banda nelle quest caccia;
-             * un non-caster puro guadagna +1 banda se l'area e' Tier 2 o 3. */
-            if(HowManyClasses(t) == 1) {
-                const long kCasterBits = CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
-                                         CLASS_PSI | CLASS_SORCERER;
-                if(HasClass(t, kCasterBits)) {
-                    if(qtype == 0) { zmalus -= 1; }            /* caster: solo caccia */
-                } else if(zmalus == 1 || zmalus == 2) {
-                    zmalus -= 1;                               /* non-caster: Tier 2 o 3 */
-                }
+            /* Bonus monoclasse: +1 banda nelle quest caccia (qualsiasi classe singola). */
+            if(HowManyClasses(t) == 1 && qtype == 0) {
+                zmalus -= 1;
             }
             if(!QuestTransportUsed(t)) { zmalus -= 1; }  /* bonus: nessuna spell di trasporto usata */
             if(zmalus < 0) { zmalus = 0; }  /* cap: i bonus non superano il pieno (Tier 1) */
