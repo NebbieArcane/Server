@@ -149,7 +149,7 @@ static const struct quest_zone_type quest_zones[] = {
     {  27350,  27399,  20, false, "la Rupe Rossa", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 3n 2e 7s", 0, 2 },  /* Rupe Rossa (max 30) */
     {  27400,  27499,  20, false, "la Terra di Sotto", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 4n e d", 0, 2 },  /* Terra di Sotto (max 35) */
     {  13728,  13754,  20, false, "la Foresta Aguzza", "21w s w s w n 2w s 6w 3n e", 1, 2 },  /* Spooky Forest (max 40) */
-    {   6000,   6099,  20, false, "Lorien", "9w", 1, 2 },  /* Lorien (max 51) */
+    {   6000,   6099,  20, false, "Lorien", "9w", 1, 3 },  /* Lorien (max 51) */
     {   9800,   9899,  20, false, "la Citta' di Brea", "4w n w 11n w", 1, 2 },  /* Citta Brea (max 51) */
     {   5200,   5299,  20, false, "Vecchia Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 6s w s 2w 3s w", 0, 0 },  /* Old Thalos (max 54) */
     {  37100,  37399,  21, false, "Mordor", "7s e 14s w 7s 8w 8s 3e n 3u", 0, 0 },  /* Mordor (max 60) */
@@ -167,7 +167,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   3300,   3399,  26, false, "il Palazzo dei Principi", "12w 2s 2w s 2e s 3e 3s 6e 2n w s", 1, 2 },  /* Palazzo Principi (max 52) */
     {  13755,  13779,  27, false, "l'Ade", "21w s w s w n 2w s 6w 3n 2e n", 0, 2 },  /* Ade (max 42) */
     {   4600,   4699,  27, false, "la Piana della Battaglia", "11e s", 0, 1 },  /* Piana Battaglia (max 51) */
-    {   2800,   2899,  28, false, "le terre di Emerald", "4w n w 2n 5e", 1, 2 },  /* Emerald (max 51) */
+    {   2800,   2899,  28, false, "le terre di Emerald", "4w n w 2n 5e", 1, 1 },  /* Emerald (max 51) */
     {  21800,  21899,  28, false, "Sauria", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 4w s", 0, 1 },  /* Sauria (max 51) */
     {   6200,   6221,  29, false, "l'Oscura Boscaglia", "12w 2s 2w s e", 1, 2 },  /* Oscura Boscaglia (max 38) */
     {   7600,   7699,  30, false, "Nastrond", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Nastrond (max 39) */
@@ -178,7 +178,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   7700,   7799,  35, false, "Utgard", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Utgard (max 35) */
     {   5500,   5599,  35, false, "l'acquitrino", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s", 0, 0 },  /* acquitrino (max 40) */
     {   6100,   6199,  35, false, "il Regno dei Sogni", "21w s w s w n 2w s w", 0, 2 },  /* Hypnos (max 51) */
-    {  24800,  25099,  35, false, "l'Abisso", "21w s w s w n 2w s 6w 3n 2e n d n", 0, 1 },  /* Abyss (max 59) */
+    {  24800,  25099,  35, false, "l'Abisso", "21w s w s w n 2w s 6w 3n 2e n d n", 0, 0 },  /* Abyss (max 59) */
     {  24000,  24099,  36, true , "l'Accademia di Magia", "9e 1n", 1, 2 },  /* Accademia di magia (max 61) */
     {   5600,   5699,  39, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e n 4e n e 5s d", 0, 1 },  /* Villaggio pigmei (max 51) */
     {  16600,  16699,  45, false, "la Torre dell'Hoeur", "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s", 0, 0 },  /* Hoeur (max 60) */
