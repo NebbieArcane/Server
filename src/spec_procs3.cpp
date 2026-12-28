@@ -5074,7 +5074,9 @@ static std::string QuestMobName(unsigned int seed) {
  * da Il Crocevia. Regole: non si attraversano le deathtrap; si puo' usare al
  * massimo UNA chiave diversa (la stessa puo' aprire piu' porte), e solo se la
  * chiave esiste; porte normali, segrete e a meccanismo (open_cmd) si passano;
- * le stanze teleport portano alla loro destinazione.
+ * le stanze teleport portano alla loro destinazione. Le stanze SECT_TREE non
+ * si attraversano (serve l'incantesimo tree travel), quindi resta fuori anche
+ * tutto cio' che sta solo dietro di esse.
  * Lo stato delle porte e' quello dei reset di zona (comandi D), non quello del
  * momento: le zone si resettano solo al primo ingresso di un giocatore.
  * Serve a non istanziare prede, dispersi e oggetti in stanze dove il questante
@@ -5096,6 +5098,9 @@ static void QuestReachFlood(const std::unordered_map<long long, int>& door_state
         const struct room_data* const dest = real_roomp(to);
         if(dest == nullptr || IS_SET(dest->room_flags, DEATH)) {
             return;
+        }
+        if(dest->sector_type == SECT_TREE) {
+            return;  /* RawMove: negli alberi si entra e si esce solo con tree travel */
         }
         if(seen.insert(to).second) {
             todo.push_back(to);
