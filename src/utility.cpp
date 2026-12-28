@@ -104,7 +104,7 @@ const char* zonename_by_room(int room) {
 
 /* Tabella dati delle zone-quest (struct e commento sopra). */
 static const struct quest_zone_type quest_zones[] = {
-    {   7000,   7099,   1, false, "le Fogne", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d", 1, 2 },  /* Fogne (max 5) */
+    {   7000,   7099,   1, false, "le Fogne", "6n 3e 3s 3e d", 1, 2 },  /* Fogne (max 5) */
     {   3900,   4099,   1, false, "le Miniere di Moria", "8e 3n", 2, 3 },  /* Moria 1-2 (max 8) */
     {  21100,  21199,   1, false, "una Strada Antica", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s", 0, 2 },  /* Tor Ancient Road (max 60) */
     {     50,    190,   1, true , "le Strade Carovaniere", "1e", 2, 3 },  /* Le strade di Myst */
@@ -114,7 +114,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   5100,   5189,   4, false, "la Citta' dei Drow", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d", 0, 0 },  /* drow city (max 25) */
     {  22600,  22699,   4, false, "la Foresta Elfica", "12w n", 0, 2 },  /* Elven Forest (max 55) */
     {   1700,   1799,   4, false, "il Monastero dei Monaci", "9w 2n 2w n 2e n", 0, 2 },  /* Monastero (max 61) */
-    {   7200,   7399,   6, false, "il Labirinto nelle Fogne", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d n d", 1, 2 },  /* Labirinto fogne (max 14) */
+    {   7200,   7399,   6, false, "il Labirinto nelle Fogne", "6n 3e 3s 3e d w d n d", 1, 2 },  /* Labirinto fogne (max 14) */
     {   5800,   5899,   6, false, "le Colline di Brea", "4w n w", 2, 3 },  /* Colline Brea (max 20) */
     {   1100,   1199,   6, true , "la Contea", "4w 1n 1w 1s", 2, 3 },  /* Contea (max 21) */
     {   4900,   4999,   6, false, "la Foresta di Gwyldan", "5s w", 2, 3 },  /* Foresta Gwyldan (max 25) */
@@ -131,7 +131,7 @@ static const struct quest_zone_type quest_zones[] = {
     {  16100,  16199,  10, true , "il Villaggio degli Tzigani", "11e 1n 2e 3n 1e 1n 5e 1s 3e", 1, 2 },  /* Tzigano (max 50) */
     {  18000,  18299,  10, true , "Mordilnia", "7s 1e 9s", 1, 2 },  /* Mordilnia (max 51) */
     {  13300,  13699,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) */
-    {   7400,   7499,  12, false, "i Tunnels", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d 2w d", 1, 2 },  /* Tunnels (max 14) */
+    {   7400,   7499,  12, false, "i Tunnels", "6n 3e 3s 3e d w d 2w d", 1, 2 },  /* Tunnels (max 14) */
     {  16900,  16999,  12, true , "la Citta' dei Licantropi", "7s 1e 14s 1w 10s 1w 4s 1e 6s 1e 9s", 1, 2 },  /* Licantropia (max 25) */
     {   6800,   6899,  12, false, "Arctica", "4w 14n", 1, 2 },  /* Arctica (max 28) */
     {  20000,  20099,  14, false, "il Regno dei Ragni", "7s e s 5w s w s e s", 1, 2 },  /* Arachnos (max 50) */
@@ -172,13 +172,13 @@ static const struct quest_zone_type quest_zones[] = {
     {   6200,   6221,  29, false, "l'Oscura Boscaglia", "12w 2s 2w s e", 1, 2 },  /* Oscura Boscaglia (max 38) */
     {   7600,   7699,  30, false, "Nastrond", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Nastrond (max 39) */
     {  18500,  18599,  30, false, "il Fiume di Nebbia", "21w s w s w n 2w s 6w 3n 2e s", 0, 2 },  /* FogRiver (max 55) */
-    {   3400,   3499,  30, false, "il Territorio di Ator", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s", 0, 2 },  /* Ator (max 60) */
+    {   3400,   3499,  30, false, "il Territorio di Ator", "6n 3e 5s", 0, 2 },  /* Ator (max 60) */
     {  19800,  19899,  34, false, "Guaracanos", "21w s w s w n 2w s 6w s", 0, 0 },  /* Guaracanos Grotte (max 45) */
     {  27500,  27599,  34, true , "Droll Gleinas", "11e 1n 1e 2n 1w 3n", 1, 2 },  /* Droll Gleinas (max 50) */
     {   7700,   7799,  35, false, "Utgard", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Utgard (max 35) */
     {   5500,   5599,  35, false, "l'acquitrino", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s", 0, 0 },  /* acquitrino (max 40) */
     {   6100,   6199,  35, false, "il Regno dei Sogni", "21w s w s w n 2w s w", 0, 2 },  /* Hypnos (max 51) */
-    {  24800,  25099,  35, false, "l'Abisso", "21w s w s w n 2w s 6w 3n 2e n d n", 0, 0 },  /* Abyss (max 59) */
+    {  24800,  25099,  35, false, "l'Abisso", "6n 3e 3s 3e d w d n 3d n w 2n 2d 2n 2w", 0, 0 },  /* Abyss (max 59) */
     {  24000,  24099,  36, true , "l'Accademia di Magia", "9e 1n", 1, 2 },  /* Accademia di magia (max 61) */
     {   5600,   5699,  39, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e n 4e n e 5s d", 0, 1 },  /* Villaggio pigmei (max 51) */
     {  16600,  16699,  45, false, "la Torre dell'Hoeur", "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s", 0, 0 },  /* Hoeur (max 60) */
