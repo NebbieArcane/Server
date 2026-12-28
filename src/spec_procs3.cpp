@@ -48,6 +48,7 @@
 #include "procarea_rune_fragments.hpp"
 #include "procarea_balance.hpp"
 #include "procarea.hpp"
+#include "snew.hpp"
 #include "mail.hpp"
 #include "mindskills1.hpp"
 #include "mobact.hpp"
@@ -5328,6 +5329,7 @@ static const int QUEST_PARLEY_PCT     = 20;   /* prob. di offerta parley su pred
 static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
+static std::unordered_map<std::string, float> g_quest_entry_power; /* key -> potenza d'ingresso best-owned (ProcAreaPowerIndex) */
 
 static bool QuestParleyActive(struct char_data* ch) {
     if(ch == nullptr) { return false; }
@@ -5371,7 +5373,28 @@ static void QuestParleyMarkRolled(struct char_data* ch) {
 static void QuestParleyForgetAll(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
-    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); }
+    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); g_quest_entry_power.erase(k); }
+}
+
+/* ---- Potenza d'ingresso della caccia (parita' con le dimensioni effimere) ----
+ * Registrata alla scalatura della preda; usata dal gate per-slot per consentire
+ * qualsiasi cambio eq che non accresca il potenziale oltre quello d'ingresso. */
+bool procarea_weapon_wieldable(struct char_data* ch, struct obj_data* obj);  /* snew.cpp */
+static constexpr float QUEST_HUNT_WEAR_POWER_SLACK = 75.0f;  /* come kProcSoloEntryPowerSlack */
+
+static void QuestEntryPowerSet(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_entry_power[k] = ProcAreaPowerIndex(ch); }
+}
+static bool QuestEntryPowerGet(struct char_data* ch, float& out) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    if(k == nullptr) { return false; }
+    auto it = g_quest_entry_power.find(k);
+    if(it == g_quest_entry_power.end()) { return false; }
+    out = it->second;
+    return true;
 }
 
 /* Trigger del parley "squarciato" (solo caccia). Chiamato dall'EVENT_TICK di
@@ -5582,6 +5605,40 @@ static void QuestDustCarriedPapers(struct char_data* ch) {
  * avversario caster puro (monoclasse): -2 bande; cumulabili. */
 static const float QUEST_DIFFICULTY_BAND = 0.80f;  /* ogni banda in meno ~= -20% */
 
+/* Media dado-danno dell'arma impugnabile piu' forte posseduta (mano, inventario,
+ * contenitori), come la potenza d'ingresso delle effimere: la preda e' tarata sul
+ * massimo potenziale del PG, cosi' cambiare arma in gioco non banalizza la caccia. */
+static void QuestScanBestWeaponDice(struct char_data* ch, struct obj_data* list,
+                                    int depth, int& best) {
+    if(depth > 3) { return; }
+    for(struct obj_data* o = list; o != nullptr; o = o->next_content) {
+        if(GET_ITEM_TYPE(o) == ITEM_WEAPON && procarea_weapon_wieldable(ch, o)) {
+            const int avg = o->obj_flags.value[1] * (o->obj_flags.value[2] + 1) / 2;
+            if(avg > best) { best = avg; }
+        }
+        if(GET_ITEM_TYPE(o) == ITEM_CONTAINER && o->contains != nullptr) {
+            QuestScanBestWeaponDice(ch, o->contains, depth + 1, best);
+        }
+    }
+}
+static int QuestBestOwnedWeaponDiceAvg(struct char_data* ch) {
+    if(ch == nullptr) { return 0; }
+    int best = 0;
+    if(struct obj_data* w = WIELDING(ch)) {
+        if(GET_ITEM_TYPE(w) == ITEM_WEAPON) {
+            best = w->obj_flags.value[1] * (w->obj_flags.value[2] + 1) / 2;
+        }
+    }
+    QuestScanBestWeaponDice(ch, ch->carrying, 0, best);
+    for(int i = 0; i < MAX_WEAR; i++) {
+        struct obj_data* worn = ch->equipment[i];
+        if(worn != nullptr && worn->contains != nullptr) {
+            QuestScanBestWeaponDice(ch, worn->contains, 1, best);
+        }
+    }
+    return best;
+}
+
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
     const int lvl = GetMaxLevel(ch);
     const bool caster = OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
@@ -5623,11 +5680,7 @@ static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_t
     if(caster) {
         hp_mob = static_cast<int>(lvl * 22 * HPFACT);
     } else {
-        int weap_avg = 0;
-        if(WIELDING(ch)) {
-            const struct obj_data* w = WIELDING(ch);
-            weap_avg = w->obj_flags.value[1] * (w->obj_flags.value[2] + 1) / 2;
-        }
+        const int   weap_avg   = QuestBestOwnedWeaponDiceAvg(ch);  /* arma piu' forte posseduta (parita' effimera) */
         const int   pg_dmg_hit = std::max(1, weap_avg + GET_DAMROLL(ch));
         const int   attacks    = std::clamp(1 + lvl / 20, 1, 4);  /* stima attacchi/round */
         const float pg_dps     = PG_HIT * static_cast<float>(pg_dmg_hit) * static_cast<float>(attacks);
@@ -6187,6 +6240,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
         }
     } else {
         QuestScaleHuntTarget(ch, quest_tgt);
+        QuestEntryPowerSet(ch);  /* snapshot potenza d'ingresso (best-owned) per il gate eq */
         /* preda pinnata nella zona: non deve uscire dall'area */
         SET_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
         SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
@@ -6244,6 +6298,24 @@ bool QuestHuntGearLocked(struct char_data* ch) {
         return false;
     }
     return prp->zone == mrp->zone;
+}
+
+/* Gate di potenza al cambio eq durante la caccia (parita' effimera): consente
+ * qualsiasi variazione che non porti il potenziale del PG oltre quello d'ingresso
+ * (best-owned-weapon) + slack. Ri-impugnare la propria arma dopo un disarm o
+ * rimettere la borsa restano sotto il tetto; equipaggiare qualcosa di piu' forte
+ * dell'ingresso viene negato. Il remove non passa di qui (non alza mai la potenza).
+ * Chiamato da procarea_instance_wear_slot_allowed con lo slot gia' risolto. */
+bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos) {
+    if(ch == nullptr || obj == nullptr) { return false; }
+    if(!QuestHuntGearLocked(ch)) { return false; }  /* caccia attiva, preda spawnata, stessa zona */
+    float entry = 0.0f;
+    if(!QuestEntryPowerGet(ch, entry)) { return false; }
+    const float simulated = ProcAreaPowerIndexWithSlot(ch, pos, obj);
+    if(simulated <= entry + QUEST_HUNT_WEAR_POWER_SLACK) { return false; }
+    send_to_char("Non puoi accrescere il tuo potenziale oltre quello d'ingresso "
+                 "mentre dai la caccia alla tua preda!\n\r", ch);
+    return true;
 }
 
 /* Chiamata da char_to_room per ogni PC, cosi' da coprire TUTTI i modi di
