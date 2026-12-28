@@ -6029,7 +6029,7 @@ static void QuestTryRecordChest(struct char_data* t) {
     struct obj_data* equip = nullptr;
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
         if(number(1, 100) <= (hint ? 25 : 50)) {
-            equip = procarea_mint_quest_reward(t, qtype, QuestZoneBandMalus(QuestDescZone(af->modifier)));
+            equip = procarea_mint_quest_reward(t, qtype, QuestZoneRewardMalus(QuestDescZone(af->modifier)));
         }
     }
 

@@ -558,6 +558,35 @@ int QuestZoneBandMalus(int zone_idx) {
     return 0;
 }
 
+/* Tier di ricompensa equip (sacca) per zona bersaglio, 3 livelli:
+ *   Tier 1 (malus 0, valore pieno): zone remote/ardue selezionate sotto;
+ *   Tier 3 (malus 2): zone vicine/facili (quelle gia' in quest_band_malus);
+ *   Tier 2 (malus 1): tutte le altre (es. Hypnos).
+ * Solo la sacca usa questo; il premio parley resta su QuestZoneBandMalus. */
+static const int quest_reward_full_zones[] = {
+     40,  /* Great Eastern Desert */
+     43,  /* Old Thalos */
+     44,  /* Grande Piramide */
+     47,  /* Rovine Tolteche */
+     65,  /* Nastrond */
+     66,  /* Utgard */
+     73,  /* Canyon del Drago di Pietra */
+    101,  /* Terre Troll */
+    109,  /* Hoeur */
+    116,  /* Imrryr */
+    133,  /* Guaracanos Grotte */
+    173,  /* Mordor */
+};
+int QuestZoneRewardMalus(int zone_idx) {
+    const int NR = static_cast<int>(sizeof(quest_reward_full_zones) / sizeof(quest_reward_full_zones[0]));
+    for(int i = 0; i < NR; i++) {
+        if(quest_reward_full_zones[i] == zone_idx) {
+            return 0;  /* Tier 1: valore pieno */
+        }
+    }
+    return (QuestZoneBandMalus(zone_idx) > 0) ? 2 : 1;  /* Tier 3 : Tier 2 */
+}
+
 extern void store_mail(char* to, char* from, char* message_pointer);
 
 void mail_to_god(struct char_data* ch, const char* god, const char* message)
