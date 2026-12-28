@@ -5330,6 +5330,7 @@ static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la p
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
 static std::unordered_map<std::string, float> g_quest_entry_power; /* key -> potenza d'ingresso best-owned (ProcAreaPowerIndex) */
+static std::unordered_set<std::string> g_quest_transport_used; /* key -> ha usato una spell di trasporto nella quest */
 
 static bool QuestParleyActive(struct char_data* ch) {
     if(ch == nullptr) { return false; }
@@ -5373,7 +5374,7 @@ static void QuestParleyMarkRolled(struct char_data* ch) {
 static void QuestParleyForgetAll(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
-    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); g_quest_entry_power.erase(k); }
+    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); g_quest_entry_power.erase(k); g_quest_transport_used.erase(k); }
 }
 
 /* ---- Potenza d'ingresso della caccia (parita' con le dimensioni effimere) ----
@@ -5395,6 +5396,21 @@ static bool QuestEntryPowerGet(struct char_data* ch, float& out) {
     if(it == g_quest_entry_power.end()) { return false; }
     out = it->second;
     return true;
+}
+
+/* Trasporto: segnato quando il questante lancia una spell/potere di trasporto
+ * durante la quest; al premio da' +1 banda (entro il tier) chi non l'ha usato. */
+void QuestNoteTransportUsed(struct char_data* ch) {
+    if(ch == nullptr || !IS_PC(ch)) { return; }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) { return; }  /* nessuna quest attiva */
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_transport_used.insert(k); }
+}
+static bool QuestTransportUsed(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_transport_used.count(k) > 0;
 }
 
 /* Trigger del parley "squarciato" (solo caccia). Chiamato dall'EVENT_TICK di
@@ -6029,7 +6045,14 @@ static void QuestTryRecordChest(struct char_data* t) {
     struct obj_data* equip = nullptr;
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
         if(number(1, 100) <= (hint ? 25 : 50)) {
-            equip = procarea_mint_quest_reward(t, qtype, QuestZoneBandMalus(QuestDescZone(af->modifier)));
+            int zmalus = QuestZoneRewardMalus(QuestDescZone(af->modifier));
+            /* Bonus monoclasse: +1 banda nelle quest caccia (qualsiasi classe singola). */
+            if(HowManyClasses(t) == 1 && qtype == 0) {
+                zmalus -= 1;
+            }
+            if(!QuestTransportUsed(t)) { zmalus -= 1; }  /* bonus: nessuna spell di trasporto usata */
+            if(zmalus < 0) { zmalus = 0; }  /* cap: i bonus non superano il pieno (Tier 1) */
+            equip = procarea_mint_quest_reward(t, qtype, zmalus);
         }
     }
 
@@ -6325,9 +6348,22 @@ bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos
 static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t);
 static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t);
 
+/* Soppressione temporanea degli effetti quest all'ingresso stanza: la usa do_at
+ * (immortale/scrying), che con char_to_room sposta il PG solo per sbirciare e poi
+ * lo riporta indietro. Senza, 'look <dir>' su una stanza di un'altra zona farebbe
+ * fallire la caccia. Contatore (do_at puo' annidarsi). */
+static int g_quest_on_enter_suspend = 0;
+void QuestOnEnterSuspend(bool on) {
+    if(on) { g_quest_on_enter_suspend++; }
+    else if(g_quest_on_enter_suspend > 0) { g_quest_on_enter_suspend--; }
+}
+
 void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(ch == nullptr || !IS_PC(ch)) {
         return;
+    }
+    if(g_quest_on_enter_suspend > 0) {
+        return;  /* spostamento transitorio (do_at / look <dir>): nessun effetto quest */
     }
     struct affected_type* af = QuestAffect(ch);
     if(af == nullptr || !QuestDescValid(af->modifier)) {

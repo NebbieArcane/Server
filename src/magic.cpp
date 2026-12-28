@@ -16,6 +16,7 @@
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
+#include "spec_procs3.hpp"
 #include "flags.hpp"
 #include "autoenums.hpp"
 #include "structs.hpp"
@@ -961,6 +962,7 @@ void spell_armor(byte level, struct char_data* ch,
 
 void spell_astral_walk(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	struct char_data* tmp, *tmp2;
 	struct room_data* rp;
 
@@ -1018,6 +1020,7 @@ void spell_astral_walk(byte level, struct char_data* ch,
 
 void spell_teleport(byte level, struct char_data* ch,
 					struct char_data* victim, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	int to_room, iTry = 0;
 	struct room_data* room;
 
@@ -2353,6 +2356,7 @@ void spell_ventriloquate(byte level, struct char_data* ch,
 
 void spell_word_of_recall(byte level, struct char_data* ch,
 						  struct char_data* victim, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	int location;
 
 

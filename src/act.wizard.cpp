@@ -44,6 +44,7 @@
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
+#include "spec_procs3.hpp"
 #include "flags.hpp"
 #include "autoenums.hpp"
 #include "structs.hpp"
@@ -1681,6 +1682,7 @@ ACTION_FUNC(do_at) {
 	}
 
 	const int original_loc = ch->in_room;
+	Alarmud::QuestOnEnterSuspend(true);  /* spostamento transitorio: niente effetti quest */
 	char_from_room(ch);
 	char_to_room(ch, location);
 	command_interpreter(ch, command.c_str());
@@ -1698,6 +1700,7 @@ ACTION_FUNC(do_at) {
 		char_from_room(ch);
 		char_to_room(ch, original_loc);
 	}
+	Alarmud::QuestOnEnterSuspend(false);
 
 	mudlog(LOG_PLAYERS, "%s at %d: %s", GET_NAME(ch), location, command.c_str());
 }

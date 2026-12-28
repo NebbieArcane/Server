@@ -90,6 +90,8 @@ int RandomRoomByLevel(int level, bool rescue_only);
 const char* QuestAtlasRoute(int zone_idx);
 /** Malus di banda al premio equip per zona (vicinanza+difficolta'); 0 se piena. */
 int QuestZoneBandMalus(int zone_idx);
+/** Tier ricompensa sacca a 3 livelli: 0 pieno (zone ardue), 2 facili, 1 resto. */
+int QuestZoneRewardMalus(int zone_idx);
 int EgoBladeSave(struct char_data* ch);
 int EgoSave(struct char_data* ch);
 int EqWBits(struct char_data* ch, const unsigned int bits);

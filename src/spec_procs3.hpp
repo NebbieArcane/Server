@@ -15,6 +15,8 @@ bool QuestIsCompleted(struct char_data* ch);
 void QuestHuntTryParley(struct char_data* mob);
 void QuestRemovePlacedObject(struct char_data* ch, long modifier);
 void QuestHuntOnEnterRoom(struct char_data* ch);
+void QuestOnEnterSuspend(bool on);
+void QuestNoteTransportUsed(struct char_data* ch);
 bool QuestHuntWalkBlocked(struct char_data* ch, long new_room);
 bool QuestHuntGearLocked(struct char_data* ch);
 bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos);

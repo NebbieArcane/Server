@@ -78,7 +78,7 @@ const char* zonename_by_room(int room) {
     const char* zonename[]= {
         "Scratch zone for static game",     /*   0 Scratch zone for static game */
         "il Limbo",                         /*   1 Limbo */
-        "le Strade di Myst",                /*   2 Le strade di Myst */
+        "le Strade Carovaniere",            /*   2 Strade Carovaniere (ex Strade di Myst) */
         "la Scuola",                        /*   3 Scuola */
         "l'Isola dell'Oblio",               /*   4 Doom Island */
         "il Trono di Thanatos",             /*   5 Il trono di Thanatos */
@@ -327,7 +327,7 @@ static const struct quest_zone_type quest_zones[] = {
     { 37100, 37399, 21, false },  /* Mordor (max 60) */
     { 13714, 13727, 22, false },  /* Labors Hercules (max 40) */
     { 17300, 17399, 22, true  },  /* Imrryr (max 51) */
-    {  5900,  5999, 22, false },  /* Palude Bloslum (max 52) */
+    {  5900,  5999, 22, true  },  /* Palude Bloslum (max 52) */
     {  4200,  4499, 22, true  },  /* BofGorRak (max 60) */
     { 32800, 32899, 23, true  },  /* Foresta Incantata (max 50) */
     { 24700, 24799, 24, false },  /* Catacombe Myst (max 37) */
@@ -414,7 +414,7 @@ struct quest_route_type {
 };
 
 static const struct quest_route_type quest_routes[] = {
-    {   2, "1e" },  /* Le strade di Myst */
+    {   2, "1e o 1w" },  /* Strade Carovaniere (ingresso lato est o ovest) */
     {  10, "21w s w s w n 2w s 3w s" },  /* Rifugi Oscuri (max 52) */
     {  12, "4w 1n 1w 1s" },  /* Contea (max 21) */
     {  15, "5n 3w 1u" },  /* Scacchiera (max 51) */
@@ -518,6 +518,7 @@ static const QuestBandMalus quest_band_malus[] = {
     {  19, 1 },  /* Jungle Chult */
     {  20, 1 },  /* Jungle Pyramid Top */
     {  24, 1 },  /* Emerald */
+    {  28, 1 },  /* Palazzo Principi */
     {  32, 2 },  /* Moria 1-2 */
     {  37, 1 },  /* Rocca Quainor */
     {  39, 2 },  /* Foresta Gwyldan */
@@ -543,6 +544,7 @@ static const QuestBandMalus quest_band_malus[] = {
     { 118, 1 },  /* Mordilnia */
     { 122, 2 },  /* Scala di Seta */
     { 135, 1 },  /* Arachnos */
+    { 146, 1 },  /* Accademia di magia */
     { 157, 1 },  /* Droll Gleinas */
 };
 
@@ -554,6 +556,72 @@ int QuestZoneBandMalus(int zone_idx) {
         }
     }
     return 0;
+}
+
+/* Tier di ricompensa equip (sacca) per zona bersaglio, 3 livelli:
+ *   Tier 1 (malus 0, valore pieno): zone remote/ardue selezionate sotto;
+ *   Tier 3 (malus 2): zone vicine/facili (quelle gia' in quest_band_malus);
+ *   Tier 2 (malus 1): tutte le altre (es. Hypnos).
+ * Solo la sacca usa questo; il premio parley resta su QuestZoneBandMalus. */
+static const int quest_reward_full_zones[] = {
+     40,  /* Great Eastern Desert */
+     41,  /* Citta' dei Drow */
+     43,  /* Old Thalos */
+     44,  /* Grande Piramide */
+     47,  /* Rovine Tolteche */
+     50,  /* Palude Bloslum */
+     65,  /* Nastrond */
+     66,  /* Utgard */
+     73,  /* Canyon del Drago di Pietra */
+    101,  /* Terre Troll */
+    109,  /* Hoeur */
+    116,  /* Imrryr */
+    133,  /* Guaracanos Grotte */
+    173,  /* Mordor */
+};
+/* Fascia fissa -1 (Tier 2): zone scorporate dalla vecchia fascia -1; le altre
+ * zone non full e non qui scendono di un'ulteriore banda (ex -1 -> -2, ex -2 -> -3). */
+static const int quest_reward_keep_minus1_zones[] = {
+     10,  /* Rifugi Oscuri */
+     36,  /* Piana Battaglia */
+     46,  /* Villaggio Pigmeo */
+     48,  /* Deserto Dipinto */
+     64,  /* Scogliera */
+    139,  /* Troglodyte */
+    142,  /* Sauria */
+    149,  /* Abyss */
+};
+/* Tier 4 (-3 bande): le zone piu' vicine/facili. */
+static const int quest_reward_minus3_zones[] = {
+      2,  /* Strade Carovaniere */
+     12,  /* Contea */
+     18,  /* Circo */
+     32,  /* Moria 1-2 */
+     39,  /* Foresta Gwyldan */
+     49,  /* Colline Brea */
+     87,  /* Castle Python */
+    122,  /* Scala di Seta */
+};
+int QuestZoneRewardMalus(int zone_idx) {
+    const int NF = static_cast<int>(sizeof(quest_reward_full_zones) / sizeof(quest_reward_full_zones[0]));
+    for(int i = 0; i < NF; i++) {
+        if(quest_reward_full_zones[i] == zone_idx) {
+            return 0;  /* Tier 1: valore pieno */
+        }
+    }
+    const int NK = static_cast<int>(sizeof(quest_reward_keep_minus1_zones) / sizeof(quest_reward_keep_minus1_zones[0]));
+    for(int i = 0; i < NK; i++) {
+        if(quest_reward_keep_minus1_zones[i] == zone_idx) {
+            return 1;  /* Tier 2: -1 fisso */
+        }
+    }
+    const int NM = static_cast<int>(sizeof(quest_reward_minus3_zones) / sizeof(quest_reward_minus3_zones[0]));
+    for(int i = 0; i < NM; i++) {
+        if(quest_reward_minus3_zones[i] == zone_idx) {
+            return 3;  /* Tier 4: -3 */
+        }
+    }
+    return 2;  /* Tier 3: -2 (tutte le altre) */
 }
 
 extern void store_mail(char* to, char* from, char* message_pointer);
