@@ -6029,7 +6029,20 @@ static void QuestTryRecordChest(struct char_data* t) {
     struct obj_data* equip = nullptr;
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
         if(number(1, 100) <= (hint ? 25 : 50)) {
-            equip = procarea_mint_quest_reward(t, qtype, QuestZoneRewardMalus(QuestDescZone(af->modifier)));
+            int zmalus = QuestZoneRewardMalus(QuestDescZone(af->modifier));
+            /* Bonus di banda per classe (monoclasse): un caster puro (druido,
+             * mago, stregone, chierico, psi) guadagna +1 banda nelle quest caccia;
+             * un non-caster puro guadagna +1 banda se l'area e' Tier 2 o 3. */
+            if(HowManyClasses(t) == 1) {
+                const long kCasterBits = CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
+                                         CLASS_PSI | CLASS_SORCERER;
+                if(HasClass(t, kCasterBits)) {
+                    if(qtype == 0) { zmalus -= 1; }            /* caster: solo caccia */
+                } else if(zmalus == 1 || zmalus == 2) {
+                    zmalus -= 1;                               /* non-caster: Tier 2 o 3 */
+                }
+            }
+            equip = procarea_mint_quest_reward(t, qtype, zmalus);
         }
     }
 
