@@ -158,7 +158,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   5900,   5999,  22, true , "la Palude di Bloslum", "7s e 14s w 10s 4w 2s w 6s 2e s w 2s w", 0, 0 },  /* Palude Bloslum (max 52) */
     {   4200,   4499,  22, true , "la Capitale dei Nani", "11e n 2e 3n e 4n 4w n e n w n", 0, 2 },  /* BofGorRak (max 60) */
     {  32800,  32899,  23, true , "la Foresta Incantata", "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 3s", 0, 2 },  /* Foresta Incantata (max 50) */
-    {  24700,  24799,  24, false, "le Catacombe di Myst", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s e 2s e", 0, 2 },  /* Catacombe Myst (max 37) */
+    {  24700,  24799,  24, false, "le Catacombe di Myst", "6n 3e 5s e 2s e", 0, 2 },  /* Catacombe Myst (max 37) */
     {    900,    998,  24, false, "i Rifugi Oscuri", "21w s w s w n 2w s 3w s", 0, 1 },  /* Rifugi Oscuri (max 52) */
     {   5400,   5499,  25, false, "una Pista Battuta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s", 0, 2 },  /* pista battuta (max 35) */
     {   4700,   4799,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) */
