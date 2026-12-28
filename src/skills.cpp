@@ -18,6 +18,7 @@
 #include <string_view>
 /***************************  General include ************************************/
 #include "config.hpp"
+#include "spec_procs3.hpp"
 #include "typedefs.hpp"
 #include "flags.hpp"
 #include "autoenums.hpp"
@@ -4657,6 +4658,7 @@ ACTION_FUNC(do_doorway) {
 		char_from_room(ch);
 		char_to_room(ch, location);
 		act("A portal appears before you and $n steps through!",FALSE,ch,0,0,TO_ROOM);
+		Alarmud::QuestNoteTransportUsed(ch);
 		do_look(ch, "",15);
 		WAIT_STATE(ch, PULSE_VIOLENCE*3);
 
@@ -4786,6 +4788,7 @@ ACTION_FUNC(do_psi_portal) {
 		send_to_char("You close your eyes and open a portal and quickly step through.\n\r",ch);
 		act("$n closes their eyes and a shimmering portal appears!",FALSE,ch,0,0,TO_ROOM);
 		act("A portal appears before you!",FALSE,target,0,0,TO_ROOM);
+		Alarmud::QuestNoteTransportUsed(ch);
 		leader=ch->master;
 		if(!leader) {
 			leader=ch;

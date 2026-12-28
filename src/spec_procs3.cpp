@@ -5330,6 +5330,7 @@ static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la p
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
 static std::unordered_map<std::string, float> g_quest_entry_power; /* key -> potenza d'ingresso best-owned (ProcAreaPowerIndex) */
+static std::unordered_set<std::string> g_quest_transport_used; /* key -> ha usato una spell di trasporto nella quest */
 
 static bool QuestParleyActive(struct char_data* ch) {
     if(ch == nullptr) { return false; }
@@ -5373,7 +5374,7 @@ static void QuestParleyMarkRolled(struct char_data* ch) {
 static void QuestParleyForgetAll(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
-    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); g_quest_entry_power.erase(k); }
+    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); g_quest_entry_power.erase(k); g_quest_transport_used.erase(k); }
 }
 
 /* ---- Potenza d'ingresso della caccia (parita' con le dimensioni effimere) ----
@@ -5395,6 +5396,21 @@ static bool QuestEntryPowerGet(struct char_data* ch, float& out) {
     if(it == g_quest_entry_power.end()) { return false; }
     out = it->second;
     return true;
+}
+
+/* Trasporto: segnato quando il questante lancia una spell/potere di trasporto
+ * durante la quest; al premio da' +1 banda (entro il tier) chi non l'ha usato. */
+void QuestNoteTransportUsed(struct char_data* ch) {
+    if(ch == nullptr || !IS_PC(ch)) { return; }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) { return; }  /* nessuna quest attiva */
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_transport_used.insert(k); }
+}
+static bool QuestTransportUsed(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_transport_used.count(k) > 0;
 }
 
 /* Trigger del parley "squarciato" (solo caccia). Chiamato dall'EVENT_TICK di
@@ -6042,7 +6058,8 @@ static void QuestTryRecordChest(struct char_data* t) {
                     zmalus -= 1;                               /* non-caster: Tier 2 o 3 */
                 }
             }
-            if(zmalus < 0) { zmalus = 0; }  /* cap: il bonus non supera il pieno (Tier 1) */
+            if(!QuestTransportUsed(t)) { zmalus -= 1; }  /* bonus: nessuna spell di trasporto usata */
+            if(zmalus < 0) { zmalus = 0; }  /* cap: i bonus non superano il pieno (Tier 1) */
             equip = procarea_mint_quest_reward(t, qtype, zmalus);
         }
     }

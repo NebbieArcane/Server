@@ -15,6 +15,7 @@
 #include <string>
 /***************************  General include ************************************/
 #include "config.hpp"
+#include "spec_procs3.hpp"
 #include "typedefs.hpp"
 #include "flags.hpp"
 #include "autoenums.hpp"
@@ -53,6 +54,7 @@ namespace Alarmud {
 
 void spell_tree_travel(byte level, struct char_data* ch,
 					   struct char_data* victim, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	struct affected_type af;
 
 	if(!affected_by_spell(ch, SPELL_TREE_TRAVEL)) {
@@ -75,6 +77,7 @@ void spell_tree_travel(byte level, struct char_data* ch,
 
 void spell_transport_via_plant(byte level, struct char_data* ch,
 							   struct char_data* victim, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 
 	/*struct room_data *rp;
 	  struct obj_data *o;
@@ -2743,6 +2746,7 @@ void spell_firestorm(byte level, struct char_data* ch,
 
 void spell_teleport_wo_error(byte level, struct char_data* ch,
 							 struct char_data* victim, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	int location;
 	struct room_data* rp;
 
@@ -2815,6 +2819,7 @@ void spell_teleport_wo_error(byte level, struct char_data* ch,
 
 void spell_portal(byte level, struct char_data* ch,
 				  struct char_data* tmp_ch, struct obj_data* obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	/* create a magic portal */
 	struct obj_data* tmp_obj;
 	struct extra_descr_data* ed;

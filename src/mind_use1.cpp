@@ -10,6 +10,7 @@
 #include <cstring>
 /***************************  General include ************************************/
 #include "config.hpp"
+#include "spec_procs3.hpp"
 #include "typedefs.hpp"
 #include "flags.hpp"
 #include "autoenums.hpp"
@@ -54,6 +55,7 @@ void mind_use_burn(byte level, struct char_data* ch, const char* arg, int type,
 
 void mind_use_teleport(byte level, struct char_data* ch, const char* arg, int type,
 					   struct char_data* victim, struct obj_data* tar_obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	switch(type) {
 	case SPELL_TYPE_WAND:
 	case SPELL_TYPE_SPELL:
@@ -69,6 +71,7 @@ void mind_use_teleport(byte level, struct char_data* ch, const char* arg, int ty
 
 void mind_use_probability_travel(byte level, struct char_data* ch, const char* arg, int type,
 								 struct char_data* victim, struct obj_data* tar_obj) {
+	Alarmud::QuestNoteTransportUsed(ch);
 	switch(type) {
 	case SPELL_TYPE_WAND:
 	case SPELL_TYPE_SPELL:
