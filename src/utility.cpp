@@ -211,11 +211,12 @@ static const struct quest_zone_type* QuestZoneByRoomZone(int zone_idx) {
     return nullptr;
 }
 
-bool QuestRoomReachable(long vnum);  /* spec_procs3.cpp */
+bool QuestRoomReachable(long vnum, bool tree_ok);  /* spec_procs3.cpp */
 
 /* Stanza casuale in una zona bersaglio adatta al livello. rescue_only limita al
- * pool basse-medie (salvataggio); la caccia usa tutte le zone. -1 se nulla. */
-int RandomRoomByLevel(int level, bool rescue_only) {
+ * pool basse-medie (salvataggio); la caccia usa tutte le zone. tree_ok: il
+ * questante ha tree travel, valgono anche le stanze tra gli alberi. -1 se nulla. */
+int RandomRoomByLevel(int level, bool rescue_only, bool tree_ok) {
     const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
 
     /* zone eleggibili: entro il livello e, per il salvataggio, basse-medie */
@@ -253,7 +254,7 @@ int RandomRoomByLevel(int level, bool rescue_only) {
             if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)
                && rp->sector_type != SECT_UNDERWATER
                && rp->tele_targ <= 0   /* mai stanze teleport come bersaglio */
-               && QuestRoomReachable(r)) {  /* e solo dove si arriva a piedi */
+               && QuestRoomReachable(r, tree_ok)) {  /* e solo dove si arriva a piedi */
                 return r;
             }
         }

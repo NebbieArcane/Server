@@ -85,7 +85,7 @@ inline bool char_save_quota_blocks(struct char_data* ch, struct obj_data* obj) {
 int DetermineExp(struct char_data* mob, int exp_flags);
 int dice(int number, int size);
 const char* zonename_by_room(int room);
-int RandomRoomByLevel(int level, bool rescue_only);
+int RandomRoomByLevel(int level, bool rescue_only, bool tree_ok);
 /** Direzioni atlante da Il Crocevia all'ingresso zona (indice runtime), o nullptr. */
 const char* QuestAtlasRoute(int zone_idx);
 /** Malus di banda al premio equip per zona (vicinanza+difficolta'); 0 se piena. */

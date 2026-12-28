@@ -5076,30 +5076,32 @@ static std::string QuestMobName(unsigned int seed) {
  * chiave esiste; porte normali, segrete e a meccanismo (open_cmd) si passano;
  * le stanze teleport portano alla loro destinazione. Le stanze SECT_TREE non
  * si attraversano (serve l'incantesimo tree travel), quindi resta fuori anche
- * tutto cio' che sta solo dietro di esse.
+ * tutto cio' che sta solo dietro di esse. Una seconda mappa, che gli alberi li
+ * attraversa, vale per chi ha tree travel di classe (QuestCanTreeTravel).
  * Lo stato delle porte e' quello dei reset di zona (comandi D), non quello del
  * momento: le zone si resettano solo al primo ingresso di un giocatore.
  * Serve a non istanziare prede, dispersi e oggetti in stanze dove il questante
  * non puo' arrivare, senza dover curare a mano liste di vnum. */
 static constexpr long QUEST_HUB_ROOM = 3087;
-static std::unordered_set<long> g_quest_reach;
+static std::unordered_set<long> g_quest_reach;       /* a piedi, senza tree travel */
+static std::unordered_set<long> g_quest_reach_tree;  /* come sopra, ma attraversando gli alberi */
 static bool g_quest_reach_built = false;
 static bool g_quest_reach_valid = false;
 
 /* Una passata: allaga dal Crocevia e riempie 'seen'. key_ok e' il vnum dell'unica
  * chiave ammessa (-1: nessuna). 'frontier', se non nullo, raccoglie le chiavi
  * (esistenti) delle porte a chiave incontrate e lasciate chiuse. */
-static void QuestReachFlood(const std::unordered_map<long long, int>& door_state, long key_ok,
+static void QuestReachFlood(const std::unordered_map<long long, int>& door_state, long key_ok, bool tree_ok,
                             std::unordered_set<long>& seen, std::unordered_set<long>* frontier) {
     std::vector<long> todo;
     todo.push_back(QUEST_HUB_ROOM);
     seen.insert(QUEST_HUB_ROOM);
-    const auto visit = [&todo, &seen](long to) {
+    const auto visit = [&todo, &seen, tree_ok](long to) {
         const struct room_data* const dest = real_roomp(to);
         if(dest == nullptr || IS_SET(dest->room_flags, DEATH)) {
             return;
         }
-        if(dest->sector_type == SECT_TREE) {
+        if(!tree_ok && dest->sector_type == SECT_TREE) {
             return;  /* RawMove: negli alberi si entra e si esce solo con tree travel */
         }
         if(seen.insert(to).second) {
@@ -5147,6 +5149,7 @@ static void QuestReachFlood(const std::unordered_map<long long, int>& door_state
 
 void QuestReachabilityBuild() {
     g_quest_reach.clear();
+    g_quest_reach_tree.clear();
     g_quest_reach_built = true;
     g_quest_reach_valid = false;
     if(real_roomp(QUEST_HUB_ROOM) == nullptr) {
@@ -5167,32 +5170,48 @@ void QuestReachabilityBuild() {
         }
     }
     /* 1) senza chiavi; 2) per ogni chiave vista sul bordo, una passata con quella sola
-     * chiave: l'unione e' cio' che si raggiunge con al massimo UNA chiave diversa. */
-    std::unordered_set<long> frontier;
-    QuestReachFlood(door_state, -1, g_quest_reach, &frontier);
-    const int no_key = static_cast<int>(g_quest_reach.size());
-    for(const long key : frontier) {
-        std::unordered_set<long> with_key;
-        QuestReachFlood(door_state, key, with_key, nullptr);
-        g_quest_reach.insert(with_key.begin(), with_key.end());
+     * chiave: l'unione e' cio' che si raggiunge con al massimo UNA chiave diversa.
+     * Il tutto due volte: senza e con tree travel. */
+    int no_key = 0;
+    for(int pass = 0; pass < 2; pass++) {
+        const bool tree_ok = (pass == 1);
+        std::unordered_set<long>& out = tree_ok ? g_quest_reach_tree : g_quest_reach;
+        std::unordered_set<long> frontier;
+        QuestReachFlood(door_state, -1, tree_ok, out, &frontier);
+        if(!tree_ok) {
+            no_key = static_cast<int>(out.size());
+        }
+        for(const long key : frontier) {
+            std::unordered_set<long> with_key;
+            QuestReachFlood(door_state, key, tree_ok, with_key, nullptr);
+            out.insert(with_key.begin(), with_key.end());
+        }
     }
     g_quest_reach_valid = true;
-    mudlog(LOG_CHECK, "Quest: stanze raggiungibili dal Crocevia: %d senza chiavi, %d con al massimo una chiave.",
-           no_key, static_cast<int>(g_quest_reach.size()));
+    mudlog(LOG_CHECK, "Quest: stanze raggiungibili dal Crocevia: %d senza chiavi, %d con al massimo una chiave, %d con tree travel.",
+           no_key, static_cast<int>(g_quest_reach.size()), static_cast<int>(g_quest_reach_tree.size()));
 }
 
-bool QuestRoomReachable(long vnum) {
+/* tree_ok: il questante sa lanciare tree travel (vedi QuestCanTreeTravel). */
+bool QuestRoomReachable(long vnum, bool tree_ok) {
     if(!g_quest_reach_built) {
         QuestReachabilityBuild();
     }
     if(!g_quest_reach_valid) {
         return true;  /* nessuna mappa: non filtro nulla */
     }
-    return g_quest_reach.count(vnum) > 0;
+    return (tree_ok ? g_quest_reach_tree : g_quest_reach).count(vnum) > 0;
+}
+
+/* Il personaggio ha tree travel di suo: druido tra le classi, al livello
+ * dell'incantesimo (8, vedi spell_list.cpp). Solo PG. */
+bool QuestCanTreeTravel(struct char_data* ch) {
+    return ch != nullptr && IS_PC(ch) && HasClass(ch, CLASS_DRUID)
+        && GET_LEVEL(ch, DRUID_LEVEL_IND) >= 8;
 }
 
 /* Stanza casuale dentro una zona (vnum-range della zona), -1 se nessuna valida. */
-static int QuestRandomRoomInZone(int zone_idx) {
+static int QuestRandomRoomInZone(int zone_idx, bool tree_ok) {
     if(zone_idx < 0 || zone_idx > top_of_zone_table) {
         return -1;
     }
@@ -5226,7 +5245,7 @@ static int QuestRandomRoomInZone(int zone_idx) {
             continue;
         }
         /* il questante deve poterci arrivare a piedi dal Crocevia */
-        if(!QuestRoomReachable(vnum)) {
+        if(!QuestRoomReachable(vnum, tree_ok)) {
             continue;
         }
         /* serve almeno un'uscita: evita stanze scollegate dal mondo */
@@ -5380,7 +5399,7 @@ static bool QuestBadAreaName(const char* nm) {
  * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = zona. */
 static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_only) {
     for(int tries = 0; tries < 80; tries++) {
-        const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only);
+        const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only, !rescue_only && QuestCanTreeTravel(ch));
         struct room_data* rp = real_roomp(r);
         if(rp == nullptr) {
             continue;
@@ -6340,7 +6359,8 @@ static void QuestSpawnTarget(struct char_data* ch) {
         return;
     }
 
-    int dest = QuestRandomRoomInZone(zone_idx);
+    /* salvataggio: mai tra gli alberi, il disperso non potrebbe seguire */
+    int dest = QuestRandomRoomInZone(zone_idx, !rescue && QuestCanTreeTravel(ch));
     if(dest < 0) {
         dest = ch->in_room;  /* fallback: stanza del questante */
     }
@@ -6840,7 +6860,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         return(TRUE);
                     }
 
-                    const int droom = QuestRandomRoomInZone(zone_idx);
+                    const int droom = QuestRandomRoomInZone(zone_idx, QuestCanTreeTravel(ch));
                     if(droom < 0) {
                         extract_obj(item);
                         snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
@@ -7339,7 +7359,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                              * fallirebbe senza che il cacciatore si muova). */
                             const int oldroom = mob->in_room;
                             struct room_data* mr = real_roomp(oldroom);
-                            int fdest = mr ? QuestRandomRoomInZone(mr->zone) : -1;
+                            int fdest = mr ? QuestRandomRoomInZone(mr->zone, QuestCanTreeTravel(mob->specials.quest_ref)) : -1;
                             if(fdest < 0) {
                                 fdest = oldroom;
                             }
