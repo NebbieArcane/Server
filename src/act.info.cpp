@@ -78,7 +78,7 @@
 #include "mud_color.hpp"
 
 /* REQUIEM: STATUS_QUEST a missione completata e' solo cooldown (spec_procs3). */
-bool QuestIsCompleted(struct char_data* ch);
+namespace Alarmud { bool QuestIsCompleted(struct char_data* ch); }
 
 namespace Alarmud {
 
