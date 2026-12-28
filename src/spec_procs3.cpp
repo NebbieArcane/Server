@@ -5071,9 +5071,10 @@ static std::string QuestMobName(unsigned int seed) {
 
 /* --- Raggiungibilita' a piedi dal Crocevia -------------------------------
  * Calcolata una volta (all'avvio, o al primo uso) allagando il mondo a partire
- * da Il Crocevia. Regole: non si attraversano le deathtrap; una porta chiusa a
- * chiave e' un muro (con o senza chiave); porte normali, segrete e a meccanismo
- * (open_cmd) si passano; le stanze teleport portano alla loro destinazione.
+ * da Il Crocevia. Regole: non si attraversano le deathtrap; si puo' usare al
+ * massimo UNA chiave diversa (la stessa puo' aprire piu' porte), e solo se la
+ * chiave esiste; porte normali, segrete e a meccanismo (open_cmd) si passano;
+ * le stanze teleport portano alla loro destinazione.
  * Lo stato delle porte e' quello dei reset di zona (comandi D), non quello del
  * momento: le zone si resettano solo al primo ingresso di un giocatore.
  * Serve a non istanziare prede, dispersi e oggetti in stanze dove il questante
@@ -5083,36 +5084,20 @@ static std::unordered_set<long> g_quest_reach;
 static bool g_quest_reach_built = false;
 static bool g_quest_reach_valid = false;
 
-void QuestReachabilityBuild() {
-    g_quest_reach.clear();
-    g_quest_reach_built = true;
-    g_quest_reach_valid = false;
-    if(real_roomp(QUEST_HUB_ROOM) == nullptr) {
-        mudlog(LOG_ERROR, "Quest: stanza %ld (Crocevia) assente, filtro raggiungibilita' disattivato.", QUEST_HUB_ROOM);
-        return;
-    }
-    /* stato porte dai reset: chiave = stanza*8 + direzione; 0 aperta, 1 chiusa, 2 a chiave */
-    std::unordered_map<long long, int> door_state;
-    for(int z = 0; z <= top_of_zone_table; z++) {
-        const reset_com* const cmds = zone_table[z].cmd;
-        if(cmds == nullptr) {
-            continue;
-        }
-        for(int i = 0; cmds[i].command != 'S'; i++) {
-            if(cmds[i].command == 'D') {
-                door_state[static_cast<long long>(cmds[i].arg1) * 8 + cmds[i].arg2] = cmds[i].arg3;
-            }
-        }
-    }
+/* Una passata: allaga dal Crocevia e riempie 'seen'. key_ok e' il vnum dell'unica
+ * chiave ammessa (-1: nessuna). 'frontier', se non nullo, raccoglie le chiavi
+ * (esistenti) delle porte a chiave incontrate e lasciate chiuse. */
+static void QuestReachFlood(const std::unordered_map<long long, int>& door_state, long key_ok,
+                            std::unordered_set<long>& seen, std::unordered_set<long>* frontier) {
     std::vector<long> todo;
     todo.push_back(QUEST_HUB_ROOM);
-    g_quest_reach.insert(QUEST_HUB_ROOM);
-    const auto visit = [&todo](long to) {
+    seen.insert(QUEST_HUB_ROOM);
+    const auto visit = [&todo, &seen](long to) {
         const struct room_data* const dest = real_roomp(to);
         if(dest == nullptr || IS_SET(dest->room_flags, DEATH)) {
             return;
         }
-        if(g_quest_reach.insert(to).second) {
+        if(seen.insert(to).second) {
             todo.push_back(to);
         }
     };
@@ -5133,7 +5118,16 @@ void QuestReachabilityBuild() {
             const bool locked = has_reset ? (it->second == 2) : (IS_SET(ex->exit_info, EX_LOCKED) != 0);
             const bool closed = has_reset ? (it->second >= 1) : (IS_SET(ex->exit_info, EX_CLOSED) != 0);
             if(locked) {
-                continue;  /* porta a chiave: muro */
+                const long key = ex->key;
+                if(key <= 0 || real_object(static_cast<int>(key)) < 0) {
+                    continue;  /* chiave inesistente: muro */
+                }
+                if(key != key_ok) {
+                    if(frontier != nullptr) {
+                        frontier->insert(key);
+                    }
+                    continue;  /* servirebbe un'altra chiave */
+                }
             }
             if(closed && ex->open_cmd != -1 && ex->open_cmd <= 0) {
                 continue;  /* comando di apertura non valido: non si apre */
@@ -5144,8 +5138,42 @@ void QuestReachabilityBuild() {
             visit(rp->tele_targ);
         }
     }
+}
+
+void QuestReachabilityBuild() {
+    g_quest_reach.clear();
+    g_quest_reach_built = true;
+    g_quest_reach_valid = false;
+    if(real_roomp(QUEST_HUB_ROOM) == nullptr) {
+        mudlog(LOG_ERROR, "Quest: stanza %ld (Crocevia) assente, filtro raggiungibilita' disattivato.", QUEST_HUB_ROOM);
+        return;
+    }
+    /* stato porte dai reset: chiave mappa = stanza*8 + direzione; 0 aperta, 1 chiusa, 2 a chiave */
+    std::unordered_map<long long, int> door_state;
+    for(int z = 0; z <= top_of_zone_table; z++) {
+        const reset_com* const cmds = zone_table[z].cmd;
+        if(cmds == nullptr) {
+            continue;
+        }
+        for(int i = 0; cmds[i].command != 'S'; i++) {
+            if(cmds[i].command == 'D') {
+                door_state[static_cast<long long>(cmds[i].arg1) * 8 + cmds[i].arg2] = cmds[i].arg3;
+            }
+        }
+    }
+    /* 1) senza chiavi; 2) per ogni chiave vista sul bordo, una passata con quella sola
+     * chiave: l'unione e' cio' che si raggiunge con al massimo UNA chiave diversa. */
+    std::unordered_set<long> frontier;
+    QuestReachFlood(door_state, -1, g_quest_reach, &frontier);
+    const int no_key = static_cast<int>(g_quest_reach.size());
+    for(const long key : frontier) {
+        std::unordered_set<long> with_key;
+        QuestReachFlood(door_state, key, with_key, nullptr);
+        g_quest_reach.insert(with_key.begin(), with_key.end());
+    }
     g_quest_reach_valid = true;
-    mudlog(LOG_CHECK, "Quest: %d stanze raggiungibili a piedi dal Crocevia.", static_cast<int>(g_quest_reach.size()));
+    mudlog(LOG_CHECK, "Quest: stanze raggiungibili dal Crocevia: %d senza chiavi, %d con al massimo una chiave.",
+           no_key, static_cast<int>(g_quest_reach.size()));
 }
 
 bool QuestRoomReachable(long vnum) {
