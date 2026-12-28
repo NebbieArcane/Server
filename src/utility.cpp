@@ -327,7 +327,7 @@ static const struct quest_zone_type quest_zones[] = {
     { 37100, 37399, 21, false },  /* Mordor (max 60) */
     { 13714, 13727, 22, false },  /* Labors Hercules (max 40) */
     { 17300, 17399, 22, true  },  /* Imrryr (max 51) */
-    {  5900,  5999, 22, false },  /* Palude Bloslum (max 52) */
+    {  5900,  5999, 22, true  },  /* Palude Bloslum (max 52) */
     {  4200,  4499, 22, true  },  /* BofGorRak (max 60) */
     { 32800, 32899, 23, true  },  /* Foresta Incantata (max 50) */
     { 24700, 24799, 24, false },  /* Catacombe Myst (max 37) */
@@ -568,6 +568,7 @@ static const int quest_reward_full_zones[] = {
      43,  /* Old Thalos */
      44,  /* Grande Piramide */
      47,  /* Rovine Tolteche */
+     50,  /* Palude Bloslum */
      65,  /* Nastrond */
      66,  /* Utgard */
      73,  /* Canyon del Drago di Pietra */
