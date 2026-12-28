@@ -70,291 +70,146 @@
 
 namespace Alarmud {
 
+/* REQUIEM 2026: zone-quest, chiave stabile = range vnum. Tabella dati
+ * quest_zones[] piu' sotto; la struct sta qui perche' zonename_by_room la usa. */
+struct quest_zone_type {
+    int         da_vnum;
+    int         a_vnum;
+    short       minlvl;
+    bool        rescue_ok;
+    const char* gdr_name;
+    const char* route;
+    short       band_malus;
+    short       reward_tier;
+};
+static const struct quest_zone_type* QuestZoneByVnum(int vnum);
+static const struct quest_zone_type* QuestZoneByRoomZone(int zone_idx);
+
 const char* zonename_by_room(int room) {
-
-    struct zone_data* zd;
-    int zone;
-
-    const char* zonename[]= {
-        "Scratch zone for static game",     /*   0 Scratch zone for static game */
-        "il Limbo",                         /*   1 Limbo */
-        "le Strade Carovaniere",            /*   2 Strade Carovaniere (ex Strade di Myst) */
-        "la Scuola",                        /*   3 Scuola */
-        "l'Isola dell'Oblio",               /*   4 Doom Island */
-        "il Trono di Thanatos",             /*   5 Il trono di Thanatos */
-        "l'Area di Cueball",                /*   6 Cueball's Area */
-        "il Luogo dell'Agguato",            /*   7 The ambush */
-        "ai Piedi dell'Albero Colossale",   /*   8 The colossal tree */
-        "free",                             /*   9 Free 600 */
-        "i Rifugi Oscuri",                  /*  10 I Rifugi Oscuri [Maenon] */
-        "Asgaard",                          /*  11 Asgaard */
-        "la Contea",                        /*  12 Contea by Rakir */
-        "la Loggia Bianca",                 /*  13 La Loggia Bianca */
-        "polymorph & change form",          /*  14 Polymorph & Change Form */
-        "la Scacchiera",                    /*  15 Scacchiera [Jethro] */
-        "la Torre della Magia",             /*  16 The High Tower of Sorcerery */
-        "il Monastero dei Monaci",          /*  17 The monastry */
-        "il Circo",                         /*  18 Circo */
-        "la Giungla del Culto",             /*  19 Jungle's of Chult (by Celestian) */
-        "la Piramide del Serpente",         /*  20 Jungle Top Pyramid (by Celestian) */
-        "le sale dei Preti Tatuati",        /*  21 Lower Pyramid (by Celestian) */
-        "free",                             /*  22 Free 2100 */
-        "il Piano Astrale",                 /*  23 Astral Zone (by Celestian) */
-        "le terre di Emerald",              /*  24 Le Terre di Emeral */
-        "la Capitale delle Nebbie",         /*  25 Myst */
-        "free",                             /*  26 Free 3100 */
-        "il Fiume di Midgaard",             /*  27 River of Midgaard Empty */
-        "il Palazzo dei Principi",          /*  28 Palazzo dei Principi */
-        "il Territorio di Ator",            /*  29 Ator's Area */
-        "un Incrocio ad Oriente",           /*  30 Eastern road crossing (small) */
-        "la Dimora ed Arena di Felix",      /*  31 Felix's Arena and Houses */
-        "le Miniere di Moria",              /*  32 Moria level 1-2 */
-        "le Miniere di Moria",              /*  33 Moria level 3-4 */
-        "la Capitale dei Nani",             /*  34 BofGorRak */
-        "Kamash Darrul",                    /*  35 Kamash Darrul */
-        "la Piana della Battaglia",         /*  36 La piana della Battaglia */
-        "la Rocca di Quainor",              /*  37 Rocca di Quainor */
-        "il Borgo di Imrryr",               /*  38 Borgo di Imrryr */
-        "la Foresta di Gwyldan",            /*  39 Foresta di Gwyldan */
-        "il Grande Deserto dell'Est",       /*  40 The Great Eastern Desert */
-        "la Citta' dei Drow",               /*  41 drow city */
-        "il Monolito",                      /*  42 Alien Fiend Quarters */
-        "Vecchia Thalos",                   /*  43 Old Thalos */
-        "la Grande Piramide",               /*  44 La grande piramide */
-        "una Pista Battuta",                /*  45 pista battuta */
-        "il Villaggio Pigmeo",              /*  46 acquitrino (aree/acq: villaggio pigmeo) */
-        "le Rovine Tolteche",               /*  47 Villaggio dei pigmei (aree/ama-3: Labirinto Tolteco) */
-        "il Deserto Dipinto",               /*  48 Il deserto dipinto */
-        "le Colline di Brea",               /*  49 Le Colline di Brea */
-        "la Palude di Bloslum",             /*  50 Palude di Bloslum */
-        "Lorien",                           /*  51 Lorien */
-        "il Regno dei Sogni",               /*  52 Hypnos */
-        "l'Oscura Boscaglia",               /*  53 L'Oscura Boscaglia */
-        "il Regno degli Elfi",              /*  54 Rhyana (by Alun) */
-        "la Fortezza Sotterranea di Kar",   /*  55 La Fortezza Sotterranea di KarrHurgon */
-        "Prydain",                          /*  56 Prydain */
-        "l'Avamposto dei Dannati",          /*  57 L'Avamposto dei Dannati */
-        "Artica",                           /*  58 Arctica */
-        "il Regno dei Morti",               /*  59 Realm of the Dead (one room) */
-        "le Fogne",                         /*  60 Fogne */
-        "la Profondita' delle Fogne",       /*  61 Fogne 2, la vendetta */
-        "il Labirinto nelle Fogne",         /*  62 Labirinto nelle fogne */
-        "i Tunnels",                        /*  63 I tunnels */
-        "la Scogliera",                     /*  64 la scogliera */
-        "il Regno dei Norreni",             /*  65 Nastrond */
-        "Utgard",                           /*  66 Utgard */
-        "dove tutto ha Inizio",             /*  67 Accademia */
-        "la Tenuta dei Redferne",           /*  68 Redferne's Residence */
-        "la Banca",                         /*  69 Banca */
-        "l'Ingresso di Bosco Cet",          /*  70 Bosco Cet parte 1 [Croneh] */
-        "Bosco Cet",                        /*  71 Bosco Cet parte 2 [Croneh] */
-        "il Cuore di Bosco Cet",            /*  72 Bosco Cet parte 3 [Croneh] */
-        "il Canyon del Drago di Pietra",    /*  73 Il canyon del drago di pietra. */
-        "l'Oscura Birreria",                /*  74 L'Oscura birreria */
-        "la Torre Fantasma",                /*  75 La Torre Fantasma */
-        "la Citta' Perduta di Nilmys",      /*  76 La citta' perduta di Nilmys */
-        "la Quest di Nilmys",               /*  77 Nilmys Quest [Tethys] */
-        "La fossa di Nilmys",               /*  78 Nilmys Quest End[NON spostare] */
-        "la Casa dei Giganti delle Colline",/*  79 Hill Giant Smial */
-        "il Crepaccio di Ghiaccio",         /*  80 Frost giant Rift */
-        "il Regno del Gelo",                /*  81 Frost giant rift level 2 */
-        "la Foresta dei Ragni",             /*  82 La Foresta dei Ragni [Crowen] */
-        "QuestFisse",                       /*  83 QuestFisse */
-        "la Citta' di Brea",                /*  84 Citta'_di_Brea [Tethys] */
-        "free",                             /*  85 free 9900 */
-        "il Labirinto del Tempio",          /*  86 Il labirinto del tempio */
-        "il Maniero di Lord Python",        /*  87 Castle Python */
-        "zona case",                        /*  88 Zona Case */
-        "Nuova Thalos",                     /*  89 New Thalos */
-        "l'Antica Grecia",                  /*  90 Graecia */
-        "le Fatiche di Ercole",             /*  91 Labors of Hercules */
-        "la Foresta Aguzza",                /*  92 Spooky forest */
-        "l'Ade",                            /*  93 Ade */
-        "il Monte Olimpo",                  /*  94 Monte Olimpo */
-        "le Avventure Elleniche",           /*  95 Graecian Quest */
-        "il Monte Olimpo",                  /*  96 Monte Olimpo */
-        "la Foresta di Rhowyn",             /*  97 Forest of Rhowyn */
-        "free",                             /*  98 Free 14000 */
-        "le Terre Meridionali",             /*  99 Southern Lands */
-        "gli Avamposti",                    /* 100 Avamposti */
-        "le Terre dei Troll",               /* 101 Terre dei Troll */
-        "free",                             /* 102 free 15600 */
-        "il Palazzo degli Skexie",          /* 103 Skexie palace */
-        "le Montagne Orientali",            /* 104 Eastern Mountains */
-        "il Villaggio degli Tzigani",       /* 105 villaggio tzigano */
-        "una Cava Subacquea",               /* 106 Undercaves 1 */
-        "Draconia",                         /* 107 Draconia */
-        "free",                             /* 108 Free 16400-16599 */
-        "la Torre dell'Hoeur",              /* 109 The hoeur */
-        "Il Sentiero nella Valle",          /* 110 Valley Trail 2 (small, empty) */
-        "Asgard2",                          /* 111 Asgard2 */
-        "la Citta' dei Licantropi",         /* 112 Licantropia */
-        "la Montagna Piuma Bianca",         /* 113 White Plume Mountain */
-        "free",                             /* 114 Free 17100 */
-        "le Caverne della Fenice",          /* 115 Le caverne della fenice */
-        "Imrryr",                           /* 116 Imrryr */
-        "free",                             /* 117 Free 17400-17999 */
-        "Mordilnia",                        /* 118 Mordilnia */
-        "Highlander",                       /* 119 Highlander */
-        "il Castello di Warlock",           /* 120 Invisible Kingdom [Lorelai] */
-        "il Fiume di Nebbia",               /* 121 FogRiver by Rakir */
-        "la Scala di Seta",                 /* 122 Scala di Seta */
-        "free",                             /* 123 Free_18700 */
-        "free",                             /* 124 Free_18800 */
-        "free",                             /* 125 Free_18900 */
-        "la Sala della Tortura Aliena",     /* 126 Alien's Torture Keep */
-        "il Castello dei Mistamere",        /* 127 Castle Mistamere */
-        "free",                             /* 128 Free 19350 */
-        "free",                             /* 129 free_19400 */
-        "miner",                            /* 130 Miner     [Lorelai] */
-        "la Zona Vulcanica",                /* 131 Zona Vulcanica [Crowen] */
-        "Xarah",                            /* 132 Xarah [Crowen] */
-        "Guaracanos",                       /* 133 Guaracanos - Grotte dei Giganti [Acidus] */
-        "la Foresta dei Delrean",           /* 134 Guaracanos - foresta delrean [Acidus] */
-        "il Regno dei Ragni",               /* 135 Arachnos */
-        "free",                             /* 136 Free 20100 */
-        "la Strada di Ershteep",            /* 137 La strada di Ershteep e la citta' di Orshingal. */
-        "una Strada Antica",                /* 138 Tor Ancient Road */
-        "le Cave dei Trogloditi",           /* 139 Troglodyte Caves */
-        "l'Avamposto abbandonato di Rhyodin",/* 140 Abandoned Rhyodin Outpost */
-        "free",                             /* 141 Free 21300-21799 */
-        "Sauria",                           /* 142 Sauria */
-        "free",                             /* 143 Free 21900 */
-        "la Foresta Elfica",                /* 144 The Elven Forest */
-        "free",                             /* 145 Free 22700 */
-        "l'Accademia di Magia",             /* 146 L'Accademia di magia */
-        "free",                             /* 147 Free 24100-24699 */
-        "le Catacombe di Myst",             /* 148 Le Catacombe di Myst [Crowen] */
-        "l'Abisso",                         /* 149 The Abyss */
-        "il Territorio di Sinistrad",       /* 150 Sinistrad's Area */
-        "free",                             /* 151 Free 25600 */
-        "Darkenwood",                       /* 152 Tyr's Zone */
-        "free",                             /* 153 Free_27299 */
-        "la Grotta del Solitario",          /* 154 La Grotta del Solitario */
-        "la Rupe Rossa",                    /* 155 La Rupe Rossa */
-        "la Terra di Sotto",                /* 156 La Terra di Sotto [Jethro] */
-        "Droll Gleinas",                    /* 157 Droll Gleinas */
-        "il Maniero dei Draghi",            /* 158 Il Maniero dei Draghi [Knorr] */
-        "l' Arena del Drago",               /* 159 L' Arena del Drago [Knorr] */
-        "free",                             /* 160 Free 27800-29999 */
-        "Ravenloft",                        /* 161 Ravenloft (by Celestian) */
-        "free",                             /* 162 Free 31800 */
-        "Atlantide",                        /* 163 Atlantide */
-        "le Torri dell'Apocalisse",         /* 164 Apocalisse */
-        "free",                             /* 165 Zona libera 32200 - 32499 */
-        "il Municipio della Capitale",      /* 166 Il Municipio */
-        "free",                             /* 167 Free 32600-32799 */
-        "la Foresta Incantata",             /* 168 foresta incantata */
-        "il Tempio degli Eroi",             /* 169 Tempio degli Eroi */
-        "i Castelli dei Principi",          /* 170 Castelli dei Principi */
-        "free",                             /* 171 free_35000 */
-        "Il Regno di Sauron",               /* 172 Staff */
-        "Mordor",                           /* 173 Mordor */
-        "last_area",                        /* 174 last_area */
-    };
-
-    for(zone = 0; zone <= top_of_zone_table; zone++) {
-        zd = zone_table + zone;
-        if(room >= zd->bottom && room <= zd->top && zonename[zone] != nullptr) {
-            return(zonename[zone]);
+    const struct quest_zone_type* z = QuestZoneByVnum(room);
+    if(z != nullptr && z->gdr_name != nullptr && z->gdr_name[0] != '\0') {
+        return z->gdr_name;
+    }
+    /* stanza fuori dalle zone-quest: nome di sistema dal zone_table vivo. */
+    for(int zone = 0; zone <= top_of_zone_table; zone++) {
+        const struct zone_data* zd = zone_table + zone;
+        if(room >= zd->bottom && room <= zd->top) {
+            return (zone_table[zone].name != nullptr)
+                   ? zone_table[zone].name
+                   : "un posto che non esiste [Errore]";
         }
     }
     return "un posto che non esiste [Errore]";
 }
 
-/* REQUIEM 2026: zone bersaglio delle quest fisse, curate dalle aree reali e
- * ordinate per difficolta' (minlvl = mediana del livello dei mob della zona).
- * rescue_ok: zona scelta esplicitamente come adatta al salvataggio (lista curata,
- * non piu' per mediana). Caccia e ricerca usano tutte le zone, il salvataggio solo
- * quelle con rescue_ok. Escluse: zone
- * senza mob, aree sicure/citta'/gilda/case e instance/evento. */
-struct quest_zone_type {
-    int   da_vnum;
-    int   a_vnum;
-    short minlvl;
-    bool  rescue_ok;
+/* Tabella dati delle zone-quest (struct e commento sopra). */
+static const struct quest_zone_type quest_zones[] = {
+    {   7000,   7099,   1, false, "le Fogne", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d", 1, 2 },  /* Fogne (max 5) */
+    {   3900,   4099,   1, false, "le Miniere di Moria", "8e 3n", 2, 3 },  /* Moria 1-2 (max 8) */
+    {  21100,  21199,   1, false, "una Strada Antica", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s", 0, 2 },  /* Tor Ancient Road (max 60) */
+    {     50,    190,   1, true , "le Strade Carovaniere", "1e", 2, 3 },  /* Le strade di Myst */
+    {   4100,   4199,   2, false, "le Miniere di Moria", "8e 8n 2w n 3w d", 0, 2 },  /* Moria 3-4 (max 60) */
+    {   9200,   9399,   3, false, "la Casa dei Giganti delle Colline", "8e 10n 2e 3n", 1, 2 },  /* Hill Giant Smial (max 30) */
+    {  21200,  21268,   4, false, "le Cave dei Trogloditi", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e 2s 2e 7s", 0, 1 },  /* Troglodyte (max 22) */
+    {   5100,   5189,   4, false, "la Citta' dei Drow", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d", 0, 0 },  /* drow city (max 25) */
+    {  22600,  22699,   4, false, "la Foresta Elfica", "12w n", 0, 2 },  /* Elven Forest (max 55) */
+    {   1700,   1799,   4, false, "il Monastero dei Monaci", "9w 2n 2w n 2e n", 0, 2 },  /* Monastero (max 61) */
+    {   7200,   7399,   6, false, "il Labirinto nelle Fogne", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d n d", 1, 2 },  /* Labirinto fogne (max 14) */
+    {   5800,   5899,   6, false, "le Colline di Brea", "4w n w", 2, 3 },  /* Colline Brea (max 20) */
+    {   1100,   1199,   6, true , "la Contea", "4w 1n 1w 1s", 2, 3 },  /* Contea (max 21) */
+    {   4900,   4999,   6, false, "la Foresta di Gwyldan", "5s w", 2, 3 },  /* Foresta Gwyldan (max 25) */
+    {  11000,  11099,   6, false, "il Maniero di Lord Python", "8e s 2e 2s", 2, 3 },  /* Castle Python (max 25) */
+    {   5000,   5099,   6, false, "il Grande Deserto dell'Est", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e", 0, 0 },  /* Great Eastern Desert (max 50) */
+    {   1400,   1499,   6, true , "la Scacchiera", "5n 3w 1u", 1, 2 },  /* Scacchiera (max 51) */
+    {   5300,   5399,   8, false, "la Grande Piramide", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 5s w u", 0, 0 },  /* Grande Piramide (max 33) */
+    {  15800,  15999,   8, false, "il Palazzo degli Skexie", "7s e 14s w 7s 8w 8n 2w 3d", 0, 2 },  /* Skexie palace (max 50) */
+    {   6222,   6499,   8, true , "il Regno degli Elfi", "4w 5n 2w 1n", 0, 2 },  /* Rhyana (max 52) */
+    {   1800,   1899,   9, true , "il Circo", "5n 1w 3n", 2, 3 },  /* Circo (max 19) */
+    {  17000,  17099,  10, false, "la Montagna Piuma Bianca", "21w s w s w n 2w s 6w 3n 3e 2n e n e 2n e", 1, 2 },  /* White Plume Mtn (max 30) */
+    {   1900,   1943,  10, false, "la Giungla del Culto", "9w 2n 2w n e n", 1, 2 },  /* Jungle Chult (max 40) */
+    {  16000,  16099,  10, false, "le Montagne Orientali", "9e", 1, 2 },  /* Eastern Mountains (max 50) */
+    {  16100,  16199,  10, true , "il Villaggio degli Tzigani", "11e 1n 2e 3n 1e 1n 5e 1s 3e", 1, 2 },  /* Tzigano (max 50) */
+    {  18000,  18299,  10, true , "Mordilnia", "7s 1e 9s", 1, 2 },  /* Mordilnia (max 51) */
+    {  13300,  13699,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) */
+    {   7400,   7499,  12, false, "i Tunnels", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d 2w d", 1, 2 },  /* Tunnels (max 14) */
+    {  16900,  16999,  12, true , "la Citta' dei Licantropi", "7s 1e 14s 1w 10s 1w 4s 1e 6s 1e 9s", 1, 2 },  /* Licantropia (max 25) */
+    {   6800,   6899,  12, false, "Arctica", "4w 14n", 1, 2 },  /* Arctica (max 28) */
+    {  20000,  20099,  14, false, "il Regno dei Ragni", "7s e s 5w s w s e s", 1, 2 },  /* Arachnos (max 50) */
+    {  18600,  18699,  15, false, "la Scala di Seta", "5n 3w 1u ...la mappa si interrompe", 2, 3 },  /* Scala di Seta (max 25) */
+    {   7500,   7599,  15, false, "la Scogliera", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s", 0, 1 },  /* Scogliera (max 40) */
+    {  13700,  13713,  15, true , "l'Antica Grecia", "21w 1s 1w 1s 1w 1n 2w 1s 6w", 0, 2 },  /* Graecia (max 50) */
+    {  15500,  15599,  15, false, "le Terre dei Troll", "4w 18n w n d", 0, 0 },  /* Terre Troll (max 50) */
+    {   9600,   9699,  15, false, "la Foresta dei Ragni", "7s e s w", 1, 2 },  /* Foresta Ragni (max 51) */
+    {   6600,   6699,  15, false, "Prydain", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 4n", 0, 2 },  /* Prydain (max 60) */
+    {   5700,   5799,  16, false, "il Deserto Dipinto", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 2e s", 0, 1 },  /* Deserto dipinto (max 51) */
+    {   1944,   1999,  18, false, "la Piramide del Serpente", "9w 2n 2w n e n 3e n w n", 1, 2 },  /* Jungle Pyramid Top (max 42) */
+    {   8100,   8199,  18, true , "l'Ingresso di Bosco Cet", "4w 1n 1w 4n", 1, 2 },  /* Bosco Cet 1 (max 50) */
+    {  13900,  13999,  20, false, "la Foresta di Rhowyn", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 5n", 0, 2 },  /* Forest Rhowyn (max 20) */
+    {   6700,   6799,  20, false, "l'Avamposto dei Dannati", "7s e 14s w n", 1, 2 },  /* Avamposto Dannati (max 28) */
+    {  27350,  27399,  20, false, "la Rupe Rossa", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 3n 2e 7s", 0, 2 },  /* Rupe Rossa (max 30) */
+    {  27400,  27499,  20, false, "la Terra di Sotto", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 4n e d", 0, 2 },  /* Terra di Sotto (max 35) */
+    {  13728,  13754,  20, false, "la Foresta Aguzza", "21w s w s w n 2w s 6w 3n e", 1, 2 },  /* Spooky Forest (max 40) */
+    {   6000,   6099,  20, false, "Lorien", "9w", 1, 2 },  /* Lorien (max 51) */
+    {   9800,   9899,  20, false, "la Citta' di Brea", "4w n w 11n w", 1, 2 },  /* Citta Brea (max 51) */
+    {   5200,   5299,  20, false, "Vecchia Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 6s w s 2w 3s w", 0, 0 },  /* Old Thalos (max 54) */
+    {  37100,  37399,  21, false, "Mordor", "7s e 14s w 7s 8w 8s 3e n 3u", 0, 0 },  /* Mordor (max 60) */
+    {  13714,  13727,  22, false, "le Fatiche di Ercole", "21w s w s w n 2w s 6w 5n 2w", 1, 2 },  /* Labors Hercules (max 40) */
+    {  17300,  17399,  22, true , "Imrryr", "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 2s 1e", 0, 0 },  /* Imrryr (max 51) */
+    {   5900,   5999,  22, true , "la Palude di Bloslum", "7s e 14s w 10s 4w 2s w 6s 2e s w 2s w", 0, 0 },  /* Palude Bloslum (max 52) */
+    {   4200,   4499,  22, true , "la Capitale dei Nani", "11e n 2e 3n e 4n 4w n e n w n", 0, 2 },  /* BofGorRak (max 60) */
+    {  32800,  32899,  23, true , "la Foresta Incantata", "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 3s", 0, 2 },  /* Foresta Incantata (max 50) */
+    {  24700,  24799,  24, false, "le Catacombe di Myst", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s e 2s e", 0, 2 },  /* Catacombe Myst (max 37) */
+    {    900,    998,  24, false, "i Rifugi Oscuri", "21w s w s w n 2w s 3w s", 0, 1 },  /* Rifugi Oscuri (max 52) */
+    {   5400,   5499,  25, false, "una Pista Battuta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s", 0, 2 },  /* pista battuta (max 35) */
+    {   4700,   4799,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) */
+    {   8400,   8499,  25, false, "il Canyon del Drago di Pietra", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe", 0, 0 },  /* Canyon drago pietra (max 55) */
+    {  21000,  21099,  25, false, "la Strada di Ershteep", "7s e 14s w 10s 4w 2s 4w n", 0, 2 },  /* Ershteep (max 55) */
+    {   3300,   3399,  26, false, "il Palazzo dei Principi", "12w 2s 2w s 2e s 3e 3s 6e 2n w s", 1, 2 },  /* Palazzo Principi (max 52) */
+    {  13755,  13779,  27, false, "l'Ade", "21w s w s w n 2w s 6w 3n 2e n", 0, 2 },  /* Ade (max 42) */
+    {   4600,   4699,  27, false, "la Piana della Battaglia", "11e s", 0, 1 },  /* Piana Battaglia (max 51) */
+    {   2800,   2899,  28, false, "le terre di Emerald", "4w n w 2n 5e", 1, 2 },  /* Emerald (max 51) */
+    {  21800,  21899,  28, false, "Sauria", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 4w s", 0, 1 },  /* Sauria (max 51) */
+    {   6200,   6221,  29, false, "l'Oscura Boscaglia", "12w 2s 2w s e", 1, 2 },  /* Oscura Boscaglia (max 38) */
+    {   7600,   7699,  30, false, "Nastrond", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Nastrond (max 39) */
+    {  18500,  18599,  30, false, "il Fiume di Nebbia", "21w s w s w n 2w s 6w 3n 2e s", 0, 2 },  /* FogRiver (max 55) */
+    {   3400,   3499,  30, false, "il Territorio di Ator", "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s", 0, 2 },  /* Ator (max 60) */
+    {  19800,  19899,  34, false, "Guaracanos", "21w s w s w n 2w s 6w s", 0, 0 },  /* Guaracanos Grotte (max 45) */
+    {  27500,  27599,  34, true , "Droll Gleinas", "11e 1n 1e 2n 1w 3n", 1, 2 },  /* Droll Gleinas (max 50) */
+    {   7700,   7799,  35, false, "Utgard", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Utgard (max 35) */
+    {   5500,   5599,  35, false, "l'acquitrino", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s", 0, 0 },  /* acquitrino (max 40) */
+    {   6100,   6199,  35, false, "il Regno dei Sogni", "21w s w s w n 2w s w", 0, 2 },  /* Hypnos (max 51) */
+    {  24800,  25099,  35, false, "l'Abisso", "21w s w s w n 2w s 6w 3n 2e n d n", 0, 1 },  /* Abyss (max 59) */
+    {  24000,  24099,  36, true , "l'Accademia di Magia", "9e 1n", 1, 2 },  /* Accademia di magia (max 61) */
+    {   5600,   5699,  39, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e n 4e n e 5s d", 0, 1 },  /* Villaggio pigmei (max 51) */
+    {  16600,  16699,  45, false, "la Torre dell'Hoeur", "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s", 0, 0 },  /* Hoeur (max 60) */
 };
 
-static const struct quest_zone_type quest_zones[] = {
-    {  7000,  7099,  1, false },  /* Fogne (max 5) */
-    {  3900,  4099,  1, false },  /* Moria 1-2 (max 8) */
-    { 21100, 21199,  1, false },  /* Tor Ancient Road (max 60) */
-    {    50,   190,  1, true  },  /* Le strade di Myst */
-    {  4100,  4199,  2, false },  /* Moria 3-4 (max 60) */
-    {  9200,  9399,  3, false },  /* Hill Giant Smial (max 30) */
-    { 21200, 21268,  4, false },  /* Troglodyte (max 22) */
-    {  5100,  5189,  4, false },  /* drow city (max 25) */
-    { 22600, 22699,  4, false },  /* Elven Forest (max 55) */
-    {  1700,  1799,  4, false },  /* Monastero (max 61) */
-    {  7200,  7399,  6, false },  /* Labirinto fogne (max 14) */
-    {  5800,  5899,  6, false },  /* Colline Brea (max 20) */
-    {  1100,  1199,  6, true  },  /* Contea (max 21) */
-    {  4900,  4999,  6, false },  /* Foresta Gwyldan (max 25) */
-    { 11000, 11099,  6, false },  /* Castle Python (max 25) */
-    {  5000,  5099,  6, false },  /* Great Eastern Desert (max 50) */
-    {  1400,  1499,  6, true  },  /* Scacchiera (max 51) */
-    {  5300,  5399,  8, false },  /* Grande Piramide (max 33) */
-    { 15800, 15999,  8, false },  /* Skexie palace (max 50) */
-    {  6222,  6499,  8, true  },  /* Rhyana (max 52) */
-    {  1800,  1899,  9, true  },  /* Circo (max 19) */
-    { 17000, 17099, 10, false },  /* White Plume Mtn (max 30) */
-    {  1900,  1943, 10, false },  /* Jungle Chult (max 40) */
-    { 16000, 16099, 10, false },  /* Eastern Mountains (max 50) */
-    { 16100, 16199, 10, true  },  /* Tzigano (max 50) */
-    { 18000, 18299, 10, true  },  /* Mordilnia (max 51) */
-    { 13300, 13699, 10, true  },  /* New Thalos (max 55) */
-    {  7400,  7499, 12, false },  /* Tunnels (max 14) */
-    { 16900, 16999, 12, true  },  /* Licantropia (max 25) */
-    {  6800,  6899, 12, false },  /* Arctica (max 28) */
-    { 20000, 20099, 14, false },  /* Arachnos (max 50) */
-    { 18600, 18699, 15, false },  /* Scala di Seta (max 25) */
-    {  7500,  7599, 15, false },  /* Scogliera (max 40) */
-    { 13700, 13713, 15, true  },  /* Graecia (max 50) */
-    { 15500, 15599, 15, false },  /* Terre Troll (max 50) */
-    {  9600,  9699, 15, false },  /* Foresta Ragni (max 51) */
-    {  6600,  6699, 15, false },  /* Prydain (max 60) */
-    {  5700,  5799, 16, false },  /* Deserto dipinto (max 51) */
-    {  1944,  1999, 18, false },  /* Jungle Pyramid Top (max 42) */
-    {  8100,  8199, 18, true  },  /* Bosco Cet 1 (max 50) */
-    { 13900, 13999, 20, false },  /* Forest Rhowyn (max 20) */
-    {  6700,  6799, 20, false },  /* Avamposto Dannati (max 28) */
-    { 27350, 27399, 20, false },  /* Rupe Rossa (max 30) */
-    { 27400, 27499, 20, false },  /* Terra di Sotto (max 35) */
-    { 13728, 13754, 20, false },  /* Spooky Forest (max 40) */
-    {  6000,  6099, 20, false },  /* Lorien (max 51) */
-    {  9800,  9899, 20, false },  /* Citta Brea (max 51) */
-    {  5200,  5299, 20, false },  /* Old Thalos (max 54) */
-    { 37100, 37399, 21, false },  /* Mordor (max 60) */
-    { 13714, 13727, 22, false },  /* Labors Hercules (max 40) */
-    { 17300, 17399, 22, true  },  /* Imrryr (max 51) */
-    {  5900,  5999, 22, true  },  /* Palude Bloslum (max 52) */
-    {  4200,  4499, 22, true  },  /* BofGorRak (max 60) */
-    { 32800, 32899, 23, true  },  /* Foresta Incantata (max 50) */
-    { 24700, 24799, 24, false },  /* Catacombe Myst (max 37) */
-    {   900,   998, 24, false },  /* Rifugi Oscuri (max 52) */
-    {  5400,  5499, 25, false },  /* pista battuta (max 35) */
-    {  4700,  4799, 25, true  },  /* Rocca Quainor (max 50) */
-    {  8400,  8499, 25, false },  /* Canyon drago pietra (max 55) */
-    { 21000, 21099, 25, false },  /* Ershteep (max 55) */
-    {  3300,  3399, 26, false },  /* Palazzo Principi (max 52) */
-    { 13755, 13779, 27, false },  /* Ade (max 42) */
-    {  4600,  4699, 27, false },  /* Piana Battaglia (max 51) */
-    {  2800,  2899, 28, false },  /* Emerald (max 51) */
-    { 21800, 21899, 28, false },  /* Sauria (max 51) */
-    {  6200,  6221, 29, false },  /* Oscura Boscaglia (max 38) */
-    {  7600,  7699, 30, false },  /* Nastrond (max 39) */
-    { 18500, 18599, 30, false },  /* FogRiver (max 55) */
-    {  3400,  3499, 30, false },  /* Ator (max 60) */
-    { 19800, 19899, 34, false },  /* Guaracanos Grotte (max 45) */
-    { 27500, 27599, 34, true  },  /* Droll Gleinas (max 50) */
-    {  7700,  7799, 35, false },  /* Utgard (max 35) */
-    {  5500,  5599, 35, false },  /* acquitrino (max 40) */
-    {  6100,  6199, 35, false },  /* Hypnos (max 51) */
-    { 24800, 25099, 35, false },  /* Abyss (max 59) */
-    { 24000, 24099, 36, true  },  /* Accademia di magia (max 61) */
-    {  5600,  5699, 39, false },  /* Villaggio pigmei (max 51) */
-    { 16600, 16699, 45, false },  /* Hoeur (max 60) */
-};
+static const struct quest_zone_type* QuestZoneByVnum(int vnum) {
+    const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
+    for(int i = 0; i < NZ; i++) {
+        if(vnum >= quest_zones[i].da_vnum && vnum <= quest_zones[i].a_vnum) {
+            return &quest_zones[i];
+        }
+    }
+    return nullptr;
+}
+/* room->zone (indice runtime, volatile) -> vnum di base dal zone_table VIVO
+ * -> entry stabile per range vnum. Cosi' l'ordine di caricamento del mondo
+ * non puo' piu' disallineare nome/rotta/band/tier. */
+static const struct quest_zone_type* QuestZoneByRoomZone(int zone_idx) {
+    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+        return nullptr;
+    }
+    const int lo = zone_table[zone_idx].bottom;
+    const int hi = zone_table[zone_idx].top;
+    const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
+    for(int i = 0; i < NZ; i++) {
+        if(quest_zones[i].da_vnum >= lo && quest_zones[i].da_vnum <= hi) {
+            return &quest_zones[i];
+        }
+    }
+    return nullptr;
+}
 
 /* Stanza casuale in una zona bersaglio adatta al livello. rescue_only limita al
  * pool basse-medie (salvataggio); la caccia usa tutte le zone. -1 se nulla. */
@@ -394,7 +249,8 @@ int RandomRoomByLevel(int level, bool rescue_only) {
             const int r = number(z.da_vnum, z.a_vnum);
             struct room_data* rp = real_roomp(r);
             if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)
-               && rp->sector_type != SECT_UNDERWATER) {
+               && rp->sector_type != SECT_UNDERWATER
+               && rp->tele_targ <= 0) {  /* mai stanze teleport come bersaglio */
                 return r;
             }
         }
@@ -402,226 +258,25 @@ int RandomRoomByLevel(int level, bool rescue_only) {
     return -1;
 }
 
-/* ---- Atlante delle nebbie: direzioni da Il Crocevia (room 3087) all'ingresso
- * di ogni zona. Chiave = indice zona runtime (aree.index), come QuestDescZone.
- * Rigenerabile con tools/gen_atlas_routes.py; le rotte curate stanno negli
- * OVERRIDES dello script. Rotta vuota o zona assente -> nessuna mappa (il
- * chiamante ripiega sul nome area). "...da qui non si riesce piu' a leggere"
- * marca un cammino che incrocia un'uscita secret. ---- */
-struct quest_route_type {
-    int         zone;
-    const char* route;
-};
-
-static const struct quest_route_type quest_routes[] = {
-    {   2, "1e o 1w" },  /* Strade Carovaniere (ingresso lato est o ovest) */
-    {  10, "21w s w s w n 2w s 3w s" },  /* Rifugi Oscuri (max 52) */
-    {  12, "4w 1n 1w 1s" },  /* Contea (max 21) */
-    {  15, "5n 3w 1u" },  /* Scacchiera (max 51) */
-    {  17, "9w 2n 2w n 2e n" },  /* Monastero (max 61) */
-    {  18, "5n 1w 3n" },  /* Circo (max 19) */
-    {  19, "9w 2n 2w n e n" },  /* Jungle Chult (max 40) */
-    {  20, "9w 2n 2w n e n 3e n w n" },  /* Jungle Pyramid Top (max 42) */
-    {  24, "4w n w 2n 5e" },  /* Emerald (max 51) */
-    {  28, "12w 2s 2w s 2e s 3e 3s 6e 2n w s" },  /* Palazzo Principi (max 52) */
-    {  29, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s" },  /* Ator (max 60) */
-    {  32, "8e 3n" },  /* Moria 1-2 (max 8) */
-    {  33, "8e 8n 2w n 3w d" },  /* Moria 3-4 (max 60) */
-    {  34, "11e n 2e 3n e 4n 4w n e n w n" },  /* BofGorRak (max 60) */
-    {  36, "11e s" },  /* Piana Battaglia (max 51) */
-    {  37, "16w 3s 4w s e" },  /* Rocca Quainor (max 50) */
-    {  39, "5s w" },  /* Foresta Gwyldan (max 25) */
-    {  40, "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e" },  /* Great Eastern Desert (max 50) */
-    {  41, "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d" },  /* drow city (max 25) */
-    {  43, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 6s w s 2w 3s w" },  /* Old Thalos (max 54) */
-    {  44, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 5s w u" },  /* Grande Piramide (max 33) */
-    {  45, "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s" },  /* pista battuta (max 35) */
-    {  46, "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s" },  /* acquitrino (max 40) */
-    {  47, "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e n 4e n e 5s d" },  /* Villaggio pigmei (max 51) */
-    {  48, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 2e s" },  /* Deserto dipinto (max 51) */
-    {  49, "4w n w" },  /* Colline Brea (max 20) */
-    {  50, "7s e 14s w 10s 4w 2s w 6s 2e s w 2s w" },  /* Palude Bloslum (max 52) */
-    {  51, "9w" },  /* Lorien (max 51) */
-    {  52, "21w s w s w n 2w s w" },  /* Hypnos (max 51) */
-    {  53, "12w 2s 2w s e" },  /* Oscura Boscaglia (max 38) */
-    {  54, "4w 5n 2w 1n" },  /* Rhyana (max 52) */
-    {  56, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 4n" },  /* Prydain (max 60) */
-    {  57, "7s e 14s w n" },  /* Avamposto Dannati (max 28) */
-    {  58, "4w 11n" },  /* Arctica (max 28) */
-    {  60, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d" },  /* Fogne (max 5) */
-    {  62, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d n d" },  /* Labirinto fogne (max 14) */
-    {  63, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 3s 3e d w d 2w d" },  /* Tunnels (max 14) */
-    {  64, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s" },  /* Scogliera (max 40) */
-    {  65, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe" },  /* Nastrond (max 39) */
-    {  66, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe" },  /* Utgard (max 35) */
-    {  70, "4w 1n 1w 4n" },  /* Bosco Cet 1 (max 50) */
-    {  73, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe" },  /* Canyon drago pietra (max 55) */
-    {  79, "8e 10n 2e 3n" },  /* Hill Giant Smial (max 30) */
-    {  82, "7s e s w" },  /* Foresta Ragni (max 51) */
-    {  84, "4w n w 11n w" },  /* Citta Brea (max 51) */
-    {  87, "8e s 2e 2s" },  /* Castle Python (max 25) */
-    {  89, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e" },  /* New Thalos (max 55) */
-    {  90, "21w 1s 1w 1s 1w 1n 2w 1s 6w" },  /* Graecia (max 50) */
-    {  91, "21w s w s w n 2w s 6w 5n 2w" },  /* Labors Hercules (max 40) */
-    {  92, "21w s w s w n 2w s 6w 3n e" },  /* Spooky Forest (max 40) */
-    {  93, "21w s w s w n 2w s 6w 3n 2e n" },  /* Ade (max 42) */
-    {  97, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 5n" },  /* Forest Rhowyn (max 20) */
-    { 101, "4w 18n w n d" },  /* Terre Troll (max 50) */
-    { 103, "7s e 14s w 7s 8w 8n 2w 3d" },  /* Skexie palace (max 50) */
-    { 104, "9e" },  /* Eastern Mountains (max 50) */
-    { 105, "11e 1n 2e 3n 1e 1n 5e 1s 3e" },  /* Tzigano (max 50) */
-    { 109, "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s" },  /* Hoeur (max 60) */
-    { 112, "7s 1e 14s 1w 10s 1w 4s 1e 6s 1e 9s" },  /* Licantropia (max 25) */
-    { 113, "21w s w s w n 2w s 6w 3n 3e 2n e n e 2n e" },  /* White Plume Mtn (max 30) */
-    { 116, "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 2s 1e" },  /* Imrryr (max 51) */
-    { 118, "7s 1e 9s" },  /* Mordilnia (max 51) */
-    { 121, "21w s w s w n 2w s 6w 3n 2e s" },  /* FogRiver (max 55) */
-    { 122, "5n 3w 1u ...la mappa si interrompe" },  /* Scala di Seta (max 25) */
-    { 133, "21w s w s w n 2w s 6w s" },  /* Guaracanos Grotte (max 45) */
-    { 135, "7s e s 5w s w s e s" },  /* Arachnos (max 50) */
-    { 137, "7s e 14s w 10s 4w 2s 4w n" },  /* Ershteep (max 55) */
-    { 138, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s" },  /* Tor Ancient Road (max 60) */
-    { 139, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e 2s 2e 7s" },  /* Troglodyte (max 22) */
-    { 142, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 4w s" },  /* Sauria (max 51) */
-    { 144, "12w n" },  /* Elven Forest (max 55) */
-    { 146, "9e 1n" },  /* Accademia di magia (max 61) */
-    { 148, "12w 2s 2w s 2e s 3e 3s 6e 2n 2w n 3e 5s e 2s e" },  /* Catacombe Myst (max 37) */
-    { 149, "21w s w s w n 2w s 6w 3n 2e n d n" },  /* Abyss (max 59) */
-    { 155, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 3n 2e 7s" },  /* Rupe Rossa (max 30) */
-    { 156, "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 3e 4n e d" },  /* Terra di Sotto (max 35) */
-    { 157, "11e 1n 1e 2n 1w 3n" },  /* Droll Gleinas (max 50) */
-    { 168, "7s 1e 14s 1w 10s 4w 2s 1w 6s 2e 1s 1w 3s" },  /* Foresta Incantata (max 50) */
-    { 173, "7s e 14s w 7s 8w 8s 3e n 3u" },  /* Mordor (max 60) */
-};
-
-/* Direzioni dell'atlante per l'indice zona dato, o nullptr se la zona non e'
- * in tabella o non e' raggiungibile a piedi. */
+/* ---- Atlante delle nebbie: rotta dal Crocevia (room 3087) alla zona
+ * bersaglio. Dato per-zona in quest_zones[].route ("" = nessuna mappa; il
+ * chiamante ripiega sul nome area). "...la mappa si interrompe" marca un
+ * cammino che incrocia un segreto o una traversata via barca (ricompensa x2). */
 const char* QuestAtlasRoute(int zone_idx) {
-    const int NR = static_cast<int>(sizeof(quest_routes) / sizeof(quest_routes[0]));
-    for(int i = 0; i < NR; i++) {
-        if(quest_routes[i].zone == zone_idx) {
-            return (quest_routes[i].route[0] != '\0') ? quest_routes[i].route : nullptr;
-        }
-    }
-    return nullptr;
+    const struct quest_zone_type* z = QuestZoneByRoomZone(zone_idx);
+    return (z != nullptr && z->route != nullptr && z->route[0] != '\0') ? z->route : nullptr;
 }
 
-/* Malus di banda al premio equip per zona bersaglio: zone vicine al Crocevia e di
- * bassa difficolta' danno un tier piu' basso (distanza + max-livello combinati,
- * baked offline). Zone non elencate: 0. */
-struct QuestBandMalus { int zone; int malus; };
-static const QuestBandMalus quest_band_malus[] = {
-    {   2, 2 },  /* Le strade di Myst */
-    {  12, 2 },  /* Contea */
-    {  15, 1 },  /* Scacchiera */
-    {  18, 2 },  /* Circo */
-    {  19, 1 },  /* Jungle Chult */
-    {  20, 1 },  /* Jungle Pyramid Top */
-    {  24, 1 },  /* Emerald */
-    {  28, 1 },  /* Palazzo Principi */
-    {  32, 2 },  /* Moria 1-2 */
-    {  37, 1 },  /* Rocca Quainor */
-    {  39, 2 },  /* Foresta Gwyldan */
-    {  49, 2 },  /* Colline Brea */
-    {  51, 1 },  /* Lorien */
-    {  53, 1 },  /* Oscura Boscaglia */
-    {  57, 1 },  /* Avamposto Dannati */
-    {  58, 1 },  /* Arctica */
-    {  60, 1 },  /* Fogne */
-    {  62, 1 },  /* Labirinto fogne */
-    {  63, 1 },  /* Tunnels */
-    {  70, 1 },  /* Bosco Cet 1 */
-    {  79, 1 },  /* Hill Giant Smial */
-    {  82, 1 },  /* Foresta Ragni */
-    {  84, 1 },  /* Citta Brea */
-    {  87, 2 },  /* Castle Python */
-    {  91, 1 },  /* Labors Hercules */
-    {  92, 1 },  /* Spooky Forest */
-    { 104, 1 },  /* Eastern Mountains */
-    { 105, 1 },  /* Tzigano */
-    { 112, 1 },  /* Licantropia */
-    { 113, 1 },  /* White Plume Mtn */
-    { 118, 1 },  /* Mordilnia */
-    { 122, 2 },  /* Scala di Seta */
-    { 135, 1 },  /* Arachnos */
-    { 146, 1 },  /* Accademia di magia */
-    { 157, 1 },  /* Droll Gleinas */
-};
-
+/* Malus di banda al premio parley (QuestZoneBandMalus) e tier della sacca
+ * (QuestZoneRewardMalus): ora campi per-zona in quest_zones[], risolti per
+ * vnum via QuestZoneByRoomZone. Tier: 0 pieno, 1 -1, 2 -2 (default), 3 -3. */
 int QuestZoneBandMalus(int zone_idx) {
-    const int NR = static_cast<int>(sizeof(quest_band_malus) / sizeof(quest_band_malus[0]));
-    for(int i = 0; i < NR; i++) {
-        if(quest_band_malus[i].zone == zone_idx) {
-            return quest_band_malus[i].malus;
-        }
-    }
-    return 0;
+    const struct quest_zone_type* z = QuestZoneByRoomZone(zone_idx);
+    return (z != nullptr) ? z->band_malus : 0;
 }
-
-/* Tier di ricompensa equip (sacca) per zona bersaglio, 3 livelli:
- *   Tier 1 (malus 0, valore pieno): zone remote/ardue selezionate sotto;
- *   Tier 3 (malus 2): zone vicine/facili (quelle gia' in quest_band_malus);
- *   Tier 2 (malus 1): tutte le altre (es. Hypnos).
- * Solo la sacca usa questo; il premio parley resta su QuestZoneBandMalus. */
-static const int quest_reward_full_zones[] = {
-     40,  /* Great Eastern Desert */
-     41,  /* Citta' dei Drow */
-     43,  /* Old Thalos */
-     44,  /* Grande Piramide */
-     47,  /* Rovine Tolteche */
-     50,  /* Palude Bloslum */
-     65,  /* Nastrond */
-     66,  /* Utgard */
-     73,  /* Canyon del Drago di Pietra */
-    101,  /* Terre Troll */
-    109,  /* Hoeur */
-    116,  /* Imrryr */
-    133,  /* Guaracanos Grotte */
-    173,  /* Mordor */
-};
-/* Fascia fissa -1 (Tier 2): zone scorporate dalla vecchia fascia -1; le altre
- * zone non full e non qui scendono di un'ulteriore banda (ex -1 -> -2, ex -2 -> -3). */
-static const int quest_reward_keep_minus1_zones[] = {
-     10,  /* Rifugi Oscuri */
-     36,  /* Piana Battaglia */
-     46,  /* Villaggio Pigmeo */
-     48,  /* Deserto Dipinto */
-     64,  /* Scogliera */
-    139,  /* Troglodyte */
-    142,  /* Sauria */
-    149,  /* Abyss */
-};
-/* Tier 4 (-3 bande): le zone piu' vicine/facili. */
-static const int quest_reward_minus3_zones[] = {
-      2,  /* Strade Carovaniere */
-     12,  /* Contea */
-     18,  /* Circo */
-     32,  /* Moria 1-2 */
-     39,  /* Foresta Gwyldan */
-     49,  /* Colline Brea */
-     87,  /* Castle Python */
-    122,  /* Scala di Seta */
-};
 int QuestZoneRewardMalus(int zone_idx) {
-    const int NF = static_cast<int>(sizeof(quest_reward_full_zones) / sizeof(quest_reward_full_zones[0]));
-    for(int i = 0; i < NF; i++) {
-        if(quest_reward_full_zones[i] == zone_idx) {
-            return 0;  /* Tier 1: valore pieno */
-        }
-    }
-    const int NK = static_cast<int>(sizeof(quest_reward_keep_minus1_zones) / sizeof(quest_reward_keep_minus1_zones[0]));
-    for(int i = 0; i < NK; i++) {
-        if(quest_reward_keep_minus1_zones[i] == zone_idx) {
-            return 1;  /* Tier 2: -1 fisso */
-        }
-    }
-    const int NM = static_cast<int>(sizeof(quest_reward_minus3_zones) / sizeof(quest_reward_minus3_zones[0]));
-    for(int i = 0; i < NM; i++) {
-        if(quest_reward_minus3_zones[i] == zone_idx) {
-            return 3;  /* Tier 4: -3 */
-        }
-    }
-    return 2;  /* Tier 3: -2 (tutte le altre) */
+    const struct quest_zone_type* z = QuestZoneByRoomZone(zone_idx);
+    return (z != nullptr) ? z->reward_tier : 2;  /* default: Tier 3 (-2) */
 }
 
 extern void store_mail(char* to, char* from, char* message_pointer);
