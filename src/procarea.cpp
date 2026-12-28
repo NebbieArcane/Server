@@ -19,6 +19,7 @@
 #include "comm.hpp"
 #include "editor_term.hpp"
 #include "interpreter.hpp"
+#include "spec_procs3.hpp"
 #include "procarea.hpp"
 #include "procarea_balance.hpp"
 #include "procarea_internal.hpp"
@@ -2268,8 +2269,14 @@ void procarea_touch_instance_activity(long vnum) {
 static constexpr float kProcInstanceWearPowerSlack = kProcSoloEntryPowerSlack;
 
 bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos) {
-	if(ch == nullptr || obj == nullptr || !IS_PC(ch) || ch->in_room < 0 ||
-	   !procarea_is_generated_room(ch->in_room)) {
+	if(ch == nullptr || obj == nullptr || !IS_PC(ch)) {
+		return true;
+	}
+	/* Gate caccia (quest fisse): stesso tetto di potenza, ma in zone normali. */
+	if(QuestHuntWearSlotDenied(ch, obj, pos)) {
+		return false;
+	}
+	if(ch->in_room < 0 || !procarea_is_generated_room(ch->in_room)) {
 		return true;
 	}
 	ProcAreaInstance* inst = procarea_internal::find_instance_by_vnum(ch->in_room);

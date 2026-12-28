@@ -1533,11 +1533,9 @@ ACTION_FUNC(do_remove) {
 		return;
 	}
 
-	/* REQUIEM 2026: equip bloccato durante la caccia (vedi do_wear/wear). */
-	if(QuestHuntGearLocked(ch)) {
-		send_to_char("Non puoi cambiare equipaggiamento mentre dai la caccia alla tua preda!\n\r", ch);
-		return;
-	}
+	/* REQUIEM 2026: rimuovere equip e' sempre consentito durante la caccia
+	 * (togliere non accresce mai il potenziale; es. togliere la borsa per una
+	 * pozione). Gli aumenti netti sono gestiti per-slot in wear(). */
 
 	std::array<char, MAX_INPUT_LENGTH> arg1{};
 	char* T = nullptr;
