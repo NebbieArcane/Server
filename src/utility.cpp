@@ -164,7 +164,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   4700,   4799,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) */
     {   8400,   8499,  25, false, "il Canyon del Drago di Pietra", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe", 0, 0 },  /* Canyon drago pietra (max 55) */
     {  21000,  21099,  25, false, "la Strada di Ershteep", "7s e 14s w 10s 4w 2s 4w n", 0, 2 },  /* Ershteep (max 55) */
-    {   3300,   3399,  26, false, "il Palazzo dei Principi", "12w 2s 2w s 2e s 3e 3s 6e 2n w s", 1, 2 },  /* Palazzo Principi (max 52) */
+    {   3300,   3399,  26, false, "il Palazzo dei Principi", "9n", 1, 2 },  /* Palazzo Principi (max 52) */
     {  13755,  13779,  27, false, "l'Ade", "21w s w s w n 2w s 6w 3n 2e n", 0, 2 },  /* Ade (max 42) */
     {   4600,   4699,  27, false, "la Piana della Battaglia", "11e s", 0, 1 },  /* Piana Battaglia (max 51) */
     {   2800,   2899,  28, false, "le terre di Emerald", "4w n w 2n 5e", 1, 1 },  /* Emerald (max 51) */
