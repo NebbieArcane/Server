@@ -565,6 +565,7 @@ int QuestZoneBandMalus(int zone_idx) {
  * Solo la sacca usa questo; il premio parley resta su QuestZoneBandMalus. */
 static const int quest_reward_full_zones[] = {
      40,  /* Great Eastern Desert */
+     41,  /* Citta' dei Drow */
      43,  /* Old Thalos */
      44,  /* Grande Piramide */
      47,  /* Rovine Tolteche */
@@ -578,14 +579,33 @@ static const int quest_reward_full_zones[] = {
     133,  /* Guaracanos Grotte */
     173,  /* Mordor */
 };
+/* Fascia fissa -1 (Tier 2): zone scorporate dalla vecchia fascia -1; le altre
+ * zone non full e non qui scendono di un'ulteriore banda (ex -1 -> -2, ex -2 -> -3). */
+static const int quest_reward_keep_minus1_zones[] = {
+     10,  /* Rifugi Oscuri */
+     36,  /* Piana Battaglia */
+     46,  /* Villaggio Pigmeo */
+     48,  /* Deserto Dipinto */
+     64,  /* Scogliera */
+    139,  /* Troglodyte */
+    142,  /* Sauria */
+    149,  /* Abyss */
+};
 int QuestZoneRewardMalus(int zone_idx) {
-    const int NR = static_cast<int>(sizeof(quest_reward_full_zones) / sizeof(quest_reward_full_zones[0]));
-    for(int i = 0; i < NR; i++) {
+    const int NF = static_cast<int>(sizeof(quest_reward_full_zones) / sizeof(quest_reward_full_zones[0]));
+    for(int i = 0; i < NF; i++) {
         if(quest_reward_full_zones[i] == zone_idx) {
             return 0;  /* Tier 1: valore pieno */
         }
     }
-    return (QuestZoneBandMalus(zone_idx) > 0) ? 2 : 1;  /* Tier 3 : Tier 2 */
+    const int NK = static_cast<int>(sizeof(quest_reward_keep_minus1_zones) / sizeof(quest_reward_keep_minus1_zones[0]));
+    for(int i = 0; i < NK; i++) {
+        if(quest_reward_keep_minus1_zones[i] == zone_idx) {
+            return 1;  /* Tier 2: -1 fisso */
+        }
+    }
+    /* le altre: scala di 1 rispetto alle fasce precedenti */
+    return (QuestZoneBandMalus(zone_idx) > 0) ? 3 : 2;  /* Tier 4 (-3) : Tier 3 (-2) */
 }
 
 extern void store_mail(char* to, char* from, char* message_pointer);
