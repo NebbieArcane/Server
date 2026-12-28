@@ -307,11 +307,18 @@ void SpellWearOffSoon(int s, struct char_data* ch) {
         return;
     }
 
-	if(spell_wear_off_soon_msg[s] && *spell_wear_off_soon_msg[s]) {
-		act(spell_wear_off_soon_msg[s], FALSE, ch, nullptr, nullptr, TO_CHAR);
+	const char* soon_msg = spell_wear_off_soon_msg[s];
+	/* REQUIEM: a missione gia' compiuta lo STATUS_QUEST e' solo un cooldown,
+	 * non una scadenza urgente: tono riflessivo invece dell'avviso allarmato. */
+	if(s == STATUS_QUEST && QuestIsCompleted(ch)) {
+		soon_msg = "$c0009Compiuta la missione, inizia gia' a mancarti l'adrenalina di essere all'opera...";
+	}
+	if(soon_msg && *soon_msg) {
+		act(soon_msg, FALSE, ch, nullptr, nullptr, TO_CHAR);
 	}
 
 	if(spell_wear_off_soon_room_msg[s] && *spell_wear_off_soon_room_msg[s] &&
+			!(s == STATUS_QUEST && QuestIsCompleted(ch)) &&
 			(IS_NPC(ch) || !IS_SET(ch->specials.act, PLR_STEALTH))) {
 		act(spell_wear_off_soon_room_msg[s], TRUE, ch, 0, 0, TO_ROOM);
 	}
