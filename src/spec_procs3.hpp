@@ -26,6 +26,7 @@ bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos
 bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj);
 std::string QuestHintLine(struct char_data* ch);
 int QuestTargetZoneIndex(struct char_data* ch);
+int QuestTargetAreaKey(struct char_data* ch);
 struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx);
 bool QuestHintAlreadyGiven(struct char_data* ch);
 void QuestHintMarkGiven(struct char_data* ch);

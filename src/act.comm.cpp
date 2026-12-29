@@ -1282,9 +1282,10 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	std::string hint;
 	bool        give_atlas = false;
 	int         atlas_zone = -1;
-	if(tzone >= 0 && QuestAtlasRoute(tzone) != nullptr) {
+	const int tarea = QuestTargetAreaKey(ch);  /* zona + sotto-area: nome e rotta giusti */
+	if(tarea >= 0 && QuestAtlasRoute(tarea) != nullptr) {
 		give_atlas = true;
-		atlas_zone = tzone;
+		atlas_zone = tarea;
 		hint = ask_quest_prefixed_line(ch,
 		    "E' lontano da qui. Tieni, una pagina dell'atlante delle nebbie: "
 		    "seguila dal Crocevia e lo troverai.");

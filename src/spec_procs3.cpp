@@ -5010,7 +5010,13 @@ static int QuestDescPack(int qtype, int zone_idx, int vnum_off) {
 }
 static bool QuestDescValid(long m)  { return m > 0; }
 static int  QuestDescType(long m)   { return static_cast<int>((m - 1) / QUEST_DESC_TYPE_MUL); }
-static int  QuestDescZone(long m)   { return static_cast<int>(((m - 1) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
+/* Il campo "zona" del descrittore e' una chiave d'area: zona_runtime +
+ * QUEST_AREA_MUL * sotto-area (utility.hpp). QuestDescArea la restituisce
+ * intera (nome, rotta, tier, stanza di spawn); QuestDescZone solo la zona di
+ * runtime (confronti con room->zone). I descrittori salvati prima delle
+ * sotto-aree hanno sotto-area 0 e restano validi. */
+static int  QuestDescArea(long m)   { return static_cast<int>(((m - 1) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
+static int  QuestDescZone(long m)   { return QuestDescArea(m) % QUEST_AREA_MUL; }
 static int  QuestDescOffset(long m) { return static_cast<int>((m - 1) % QUEST_DESC_ZONE_MUL); }
 
 /* Affect STATUS_QUEST sul personaggio (nullptr se assente). */
@@ -5210,16 +5216,16 @@ bool QuestCanTreeTravel(struct char_data* ch) {
         && GET_LEVEL(ch, DRUID_LEVEL_IND) >= 8;
 }
 
-/* Stanza casuale dentro una zona (vnum-range della zona), -1 se nessuna valida. */
-static int QuestRandomRoomInZone(int zone_idx, bool tree_ok) {
-    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+/* Stanza casuale dentro un'area quest (range della sotto-area), -1 se nessuna valida. */
+static int QuestRandomRoomInZone(int area_key, bool tree_ok) {
+    /* area_key: chiave d'area (zona + sotto-area). La stanza si pesca nel range
+     * della sotto-area, che sta sempre dentro la zona di runtime. */
+    int lo = 0;
+    int hi = -1;
+    if(!QuestAreaRange(area_key, &lo, &hi)) {
         return -1;
     }
-    const int lo = zone_table[zone_idx].bottom;
-    const int hi = zone_table[zone_idx].top;
-    if(hi < lo) {
-        return -1;
-    }
+    const int zone_idx = area_key % QUEST_AREA_MUL;
     for(int tries = 0; tries < 300; tries++) {
         const int vnum = number(lo, hi);
         struct room_data* rp = real_roomp(vnum);
@@ -5336,8 +5342,17 @@ static bool QuestBadAreaName(const char* nm);  /* fwd */
 
 /* Nome della zona dato il suo indice: cerca la prima stanza reale del range
  * e ne ricava il nome con zonename_by_room. nullptr se la zona non ha stanze. */
-static const char* QuestZoneNameByIndex(int zone_idx) {
-    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+static const char* QuestZoneNameByIndex(int area_key) {
+    if(area_key < 0) {
+        return nullptr;
+    }
+    /* area quest: nome gdr della sua riga (sotto-area compresa) */
+    const char* const an = QuestAreaName(area_key);
+    if(an != nullptr) {
+        return an;
+    }
+    const int zone_idx = area_key % QUEST_AREA_MUL;
+    if(zone_idx > top_of_zone_table) {
         return nullptr;
     }
     for(int v = zone_table[zone_idx].bottom; v <= zone_table[zone_idx].top; v++) {
@@ -5360,7 +5375,7 @@ std::string QuestHintLine(struct char_data* ch) {
         return {};
     }
     const int qtype = QuestDescType(af->modifier);
-    const int zone_idx = QuestDescZone(af->modifier);
+    const int zone_idx = QuestDescArea(af->modifier);
     const char* zname = QuestZoneNameByIndex(zone_idx);
     if(zname == nullptr || QuestBadAreaName(zname)) {
         zname = "terre lontane";
@@ -5396,7 +5411,8 @@ static bool QuestBadAreaName(const char* nm) {
 }
 
 /* Sceglie una stanza bersaglio in una zona con nome reale (non "free"/speciale).
- * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = zona. */
+ * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = chiave
+ * d'area (zona di runtime + sotto-area), da passare a QuestDescPack. */
 static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_only) {
     for(int tries = 0; tries < 80; tries++) {
         const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only, !rescue_only && QuestCanTreeTravel(ch));
@@ -5407,7 +5423,7 @@ static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_
         if(QuestBadAreaName(zonename_by_room(r))) {
             continue;
         }
-        *zone_out = rp->zone;
+        *zone_out = QuestAreaKeyByVnum(r);  /* chiave d'area: zona + sotto-area */
         return r;
     }
     return -1;
@@ -5680,6 +5696,16 @@ int QuestTargetZoneIndex(struct char_data* ch) {
         return -1;
     }
     return QuestDescZone(af->modifier);
+}
+
+/* Chiave d'area (zona + sotto-area) della quest attiva su ch, o -1: per nome
+ * e rotta dell'atlante. */
+int QuestTargetAreaKey(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return -1;
+    }
+    return QuestDescArea(af->modifier);
 }
 
 /* Crea e consegna una pagina dell'atlante con le direzioni (a piedi) dal Crocevia
@@ -6057,7 +6083,7 @@ static bool QuestMapTruncated(struct char_data* t) {
     if(af == nullptr || !QuestDescValid(af->modifier)) {
         return false;
     }
-    const char* route = QuestAtlasRoute(QuestDescZone(af->modifier));
+    const char* route = QuestAtlasRoute(QuestDescArea(af->modifier));
     return route != nullptr && strstr(route, "la mappa si interrompe") != nullptr;
 }
 
@@ -6193,7 +6219,7 @@ static void QuestTryRecordChest(struct char_data* t) {
     struct obj_data* equip = nullptr;
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
         if(number(1, 100) <= (hint ? 25 : 50)) {
-            int zmalus = QuestZoneRewardMalus(QuestDescZone(af->modifier));
+            int zmalus = QuestZoneRewardMalus(QuestDescArea(af->modifier));
             /* Bonus monoclasse: +1 banda nelle quest caccia (qualsiasi classe singola). */
             if(HowManyClasses(t) == 1 && qtype == 0) {
                 zmalus -= 1;
@@ -6340,7 +6366,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
 
     const int qtype    = QuestDescType(af->modifier);
     const bool rescue  = (qtype == 1);
-    const int zone_idx = QuestDescZone(af->modifier);
+    const int zone_idx = QuestDescArea(af->modifier);  /* chiave d'area: spawn nella sotto-area */
     const int vnum     = QUEST_ZONE + QuestDescOffset(af->modifier);
 
     if(real_mobile(vnum) < 0) {
@@ -7301,7 +7327,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 /* accetta: oggetto di 2 bande sopra la stima (fino a fucsia),
                  * restring 'di <nome mob>'; quest fallita, nessun altro premio. */
                 struct affected_type* qaf = QuestAffect(ch);
-                const int zone = (qaf && QuestDescValid(qaf->modifier)) ? QuestDescZone(qaf->modifier) : 0;
+                const int zone = (qaf && QuestDescValid(qaf->modifier)) ? QuestDescArea(qaf->modifier) : 0;
                 struct obj_data* reward = procarea_mint_quest_reward(ch, 0, QuestZoneBandMalus(zone) - 2, mob->player.name);
                 if(reward != nullptr) {
                     obj_to_char(reward, ch);
@@ -7390,7 +7416,17 @@ MOBSPECIAL_FUNC(MobCaccia) {
                              * fallirebbe senza che il cacciatore si muova). */
                             const int oldroom = mob->in_room;
                             struct room_data* mr = real_roomp(oldroom);
-                            int fdest = mr ? QuestRandomRoomInZone(mr->zone, QuestCanTreeTravel(mob->specials.quest_ref)) : -1;
+                            /* resta anche nella sotto-area dell'incarico, se la
+                             * preda e' ancora nella zona di quella */
+                            int fkey = mr ? static_cast<int>(mr->zone) : -1;
+                            {
+                                const struct affected_type* const fa = QuestAffect(mob->specials.quest_ref);
+                                if(mr && fa != nullptr && QuestDescValid(fa->modifier)
+                                        && QuestDescZone(fa->modifier) == mr->zone) {
+                                    fkey = QuestDescArea(fa->modifier);
+                                }
+                            }
+                            int fdest = mr ? QuestRandomRoomInZone(fkey, QuestCanTreeTravel(mob->specials.quest_ref)) : -1;
                             if(fdest < 0) {
                                 fdest = oldroom;
                             }
