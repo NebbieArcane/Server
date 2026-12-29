@@ -5108,8 +5108,8 @@ bool rewrite_rent_edit_to_base(const std::string& name, unsigned edit_vnum,
 	}
 	bool changed = false;
 	for(int i = 0; i < st.number && i < MAX_OBJ_SAVE; ++i) {
-		if(st.objects[i].item_number == edit_vnum) {
-			st.objects[i].item_number = static_cast<ush_int>(base_vnum);
+		if(st.objects[i].item_number == static_cast<int>(edit_vnum)) {
+			st.objects[i].item_number = static_cast<int>(base_vnum);
 			changed = true;
 		}
 	}

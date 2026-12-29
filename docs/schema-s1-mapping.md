@@ -191,7 +191,7 @@ Per ogni `obj_file_elem` → `character_inventory` (o `rent_objects`):
 
 | Campo | SQL (proposta) |
 |-------|----------------|
-| `item_number` | `SMALLINT UNSIGNED` |
+| `item_number` | `INT UNSIGNED` |
 | `value[4]` | 4× `INT` |
 | `extra_flags`, `extra_flags2` | `INT` |
 | `weight`, `timer` | `INT` |

@@ -116,7 +116,7 @@ struct stringa_valore
     string sb;
     int conteggio;
 };
-stringa_valore find_obj(struct char_data* ch, ush_int vnumber, int count);
+stringa_valore find_obj(struct char_data* ch, int vnumber, int count);
 enum class WizardCharLoadStatus { Ok, NotFound, Nuked, MysqlFailed };
 WizardCharLoadStatus wizard_load_char_store(const char* name, struct char_file_u& st);
 void save_ghost_forcerent(struct char_data* ch);

@@ -1659,7 +1659,7 @@ void save_rent_mysql_tx(DB* db, const std::string& toon_id, const struct obj_fil
 			{
 				unsigned vnum = o.item_number;
 				object_instance_normalize_stored(&vnum, &iid);
-				o.item_number = static_cast<ush_int>(vnum);
+				o.item_number = static_cast<int>(vnum);
 			}
 			if(o.depth > cur_depth) {
 				if(cur_depth < 64) {
@@ -1816,7 +1816,7 @@ bool obj_file_elem_snapshot_equal(const obj_file_elem& a, const obj_file_elem& b
 
 void elem_from_db_inventory_row(const MYSQL_ROW row, obj_file_elem& o) {
 	o = obj_file_elem {};
-	o.item_number = static_cast<ush_int>(sql_to_ll(row[2]));
+	o.item_number = static_cast<int>(sql_to_ll(row[2]));
 	o.value[0] = static_cast<int>(sql_to_ll(row[3]));
 	o.value[1] = static_cast<int>(sql_to_ll(row[4]));
 	o.value[2] = static_cast<int>(sql_to_ll(row[5]));
@@ -7382,7 +7382,7 @@ bool load_rent_mysql(const char* name, struct obj_file_u* rent,
 		}
 		obj_file_elem& o = rent->objects[idx];
 		o = obj_file_elem {};
-		o.item_number = static_cast<ush_int>(sql_to_ll(row[2]));
+		o.item_number = static_cast<int>(sql_to_ll(row[2]));
 		o.value[0] = static_cast<int>(sql_to_ll(row[3]));
 		o.value[1] = static_cast<int>(sql_to_ll(row[4]));
 		o.value[2] = static_cast<int>(sql_to_ll(row[5]));
