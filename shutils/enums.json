@@ -4752,7 +4752,8 @@
 				{"en": "protection from fire group", "it": "protezione dal fuoco di gruppo", "c": "/* 315 SPELL_PROT_FIRE_GROUP */"},
 				{"en": "protection from cold group", "it": "protezione dal freddo di gruppo", "c": "/* 316 SPELL_PROT_COLD_GROUP */"},
 				{"en": "protection from energy group", "it": "protezione dalla forza di gruppo", "c": "/* 317 SPELL_PROT_ENERGY_GROUP */"},
-				{"en": "protection from electricity group", "it": "protezione dai fulmini di gruppo", "c": "/* 318 SPELL_PROT_ELEC_GROUP */"}
+				{"en": "protection from electricity group", "it": "protezione dai fulmini di gruppo", "c": "/* 318 SPELL_PROT_ELEC_GROUP */"},
+				{"en": "air bubble", "it": "bolla d'aria", "c": "/* 319 SPELL_AIR_BUBBLE */"}
 			]
 		}
 	}

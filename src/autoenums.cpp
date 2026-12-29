@@ -3696,7 +3696,7 @@ const char* spells_ita[] = {
 	"protezione dal freddo di gruppo",
 	"protezione dalla forza di gruppo",
 	"protezione dai fulmini di gruppo",
-	"bolla d'aria", /* 319 SPELL_AIR_BUBBLE */
+	"bolla d'aria",
 	"\n"
 };
 namespace {
