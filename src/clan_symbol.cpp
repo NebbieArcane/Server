@@ -625,8 +625,8 @@ bool rewrite_rent_file(const std::string& name, unsigned edit_vnum,
 	}
 	bool changed = false;
 	for(int i = 0; i < st.number && i < MAX_OBJ_SAVE; ++i) {
-		if(st.objects[i].item_number == static_cast<ush_int>(edit_vnum)) {
-			st.objects[i].item_number = static_cast<ush_int>(base_vnum);
+		if(st.objects[i].item_number == static_cast<int>(edit_vnum)) {
+			st.objects[i].item_number = static_cast<int>(base_vnum);
 			if(st.objects[i].wearpos > 0) {
 				st.objects[i].wearpos = static_cast<ubyte>(kClanSymbolWearPos);
 			}
@@ -1424,11 +1424,11 @@ int clan_symbol_slots_used(DB* db, unsigned long long prince_toon_id);
 	if(o.item_number == 0) {
 		return false;
 	}
-	if(reg.vnum != 0 && o.item_number == static_cast<ush_int>(reg.vnum)) {
+	if(reg.vnum != 0 && o.item_number == static_cast<int>(reg.vnum)) {
 		return true;
 	}
 	if(reg.base_vnum != 0 &&
-	   o.item_number == static_cast<ush_int>(reg.base_vnum)) {
+	   o.item_number == static_cast<int>(reg.base_vnum)) {
 		return true;
 	}
 	/* Simboli migrati: value0 = prince_toon_id. */

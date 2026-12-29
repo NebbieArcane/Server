@@ -204,7 +204,7 @@ public:
   unsigned long long id;
   unsigned long long toon_id;
   unsigned short list_index;
-  unsigned short item_number;
+  unsigned int item_number;
   int value0;
   int value1;
   int value2;
@@ -253,7 +253,7 @@ public:
   unsigned long long id;
   unsigned long long toon_id;
   unsigned short list_index;
-  unsigned short item_number;
+  unsigned int item_number;
   int value0;
   int value1;
   int value2;
@@ -466,7 +466,7 @@ public:
 #endif
 struct vault_item_key {
   unsigned long long vault_id;
-  unsigned short item_number;
+  unsigned int item_number;
 };
 
 class vault_item {
@@ -481,7 +481,7 @@ public:
   unsigned long long id;
   unsigned long long vault_id;
   unsigned long long toon_id;
-  unsigned short item_number;
+  unsigned int item_number;
   int quantity;
   std::string action;
   long long amount;
@@ -859,7 +859,8 @@ public:
 #pragma db model version(1, 13, closed)
 #pragma db model version(1, 14, closed)
 #pragma db model version(1, 15, closed)
-#pragma db model version(1, 16, open)
+#pragma db model version(1, 16, closed)
+#pragma db model version(1, 17, open)
 
 #pragma db object(character_achievements) session(false)
 #pragma db member(character_achievements::key) id column("") /* colonne senza prefisso key_: raw SQL */

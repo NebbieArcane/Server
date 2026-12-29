@@ -9,6 +9,7 @@
 
 #include "autoenums.hpp"
 #include "db.hpp"
+#include "procarea.hpp"
 
 #include <cerrno>
 #include <cstdio>
@@ -101,6 +102,7 @@ bool legacy_read_rent_new(FILE* fl, obj_file_u& st) {
 		if(std::fread(&st.objects[i], sizeof(struct obj_file_elem), 1, fl) != 1) {
 			return false;
 		}
+		legacy_fix_rent_vnum(st.objects[i]);
 	}
 	return true;
 }
@@ -292,6 +294,18 @@ bool legacy_load_char_aux(const char* name, LegacyCharAux& out) {
 
 	std::fclose(fp);
 	return true;
+}
+
+void legacy_fix_rent_vnum(obj_file_elem& elem) {
+	const int vnum = elem.item_number;
+	if(vnum >= 0 && vnum <= 0xFFFF) {
+		return;
+	}
+	/* I premi procarea restano validi anche se il prototipo non e' caricato. */
+	if(procarea_is_reward_vnum(vnum) || real_object(vnum) >= 0) {
+		return;
+	}
+	elem.item_number = static_cast<int>(static_cast<unsigned>(vnum) & 0xFFFFU);
 }
 
 bool legacy_rent_inventory_looks_sane(const obj_file_u& st) {
