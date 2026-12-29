@@ -397,6 +397,51 @@ static constexpr int kSoloVortexLifetimeSec = 45;
 
 [[nodiscard]] static char_data* procarea_group_leader(char_data* ch);
 
+/** Equip indossato prima dell'ultimo poly, per nome del PG. Molte forme non
+ *  possono indossare nulla: senza, chi entra cosi' perderebbe il diritto
+ *  all'equip che porta con se'. */
+static std::unordered_map<std::string, std::shared_ptr<const ProcGearSnapshot>> g_pre_poly_gear {};
+
+using ProcGearSets = std::vector<std::shared_ptr<const ProcGearSnapshot>>;
+
+/** Equip con cui body si presenta: quello indossato e, da poly, anche quello
+ *  che aveva addosso prima di trasformarsi. */
+[[nodiscard]] static ProcGearSets procarea_gear_sets(char_data* body) {
+	ProcGearSets sets;
+	char_data* pc = procarea_real_pc(body);
+	if(pc == nullptr || GET_NAME(pc) == nullptr) {
+		return sets;
+	}
+	sets.push_back(ProcAreaSnapshotGear(body, pc));
+	if(pc != body) {
+		const auto it = g_pre_poly_gear.find(GET_NAME(pc));
+		if(it != g_pre_poly_gear.end()) {
+			sets.push_back(it->second);
+		}
+	}
+	return sets;
+}
+
+/** Potenza del PG reale con il migliore fra questi equip. */
+[[nodiscard]] static float procarea_gear_sets_power(char_data* pc, const ProcGearSets& sets) {
+	float best = 0.0f;
+	for(const std::shared_ptr<const ProcGearSnapshot>& set : sets) {
+		best = std::max(best, ProcAreaSnapshotPower(pc, *set));
+	}
+	return best;
+}
+
+/** Potenza che decide la difficolta'. Da poly vale almeno quella del PG reale
+ *  con il suo equip, altrimenti trasformarsi abbasserebbe la dimensione. */
+[[nodiscard]] static float procarea_difficulty_power(char_data* member) {
+	float power = ProcAreaPowerIndex(member);
+	char_data* pc = procarea_real_pc(member);
+	if(pc != nullptr && pc != member) {
+		power = std::max(power, procarea_gear_sets_power(pc, procarea_gear_sets(member)));
+	}
+	return power;
+}
+
 /** PG melee/basher: boss e trappole in solitaria possono avere ACT_MAGIC_USER.
  *  Cleric e' caster (non basher): in solo prende boss/trap/adds come gli altri non-basher. */
 [[nodiscard]] static bool procarea_solo_owner_is_basher(char_data* ch) {
@@ -466,7 +511,7 @@ static constexpr int kSoloVortexLifetimeSec = 45;
 	if(GetMaxLevel(ch) < PROCAREA_MIN_LEVEL) {
 		return false;
 	}
-	eq_index = ProcAreaPowerIndex(ch);
+	eq_index = procarea_difficulty_power(ch);
 	max_level = std::min(GetMaxLevel(ch), PROCAREA_PC_MAX_LEVEL);
 	return true;
 }
@@ -544,7 +589,7 @@ static void procarea_party_add_unique(std::vector<char_data*>& party, char_data*
 	float sum = 0.0f;
 	float peak = 0.0f;
 	for(char_data* member : group) {
-		const float power = ProcAreaPowerIndex(member);
+		const float power = procarea_difficulty_power(member);
 		sum += power;
 		peak = std::max(peak, power);
 	}
@@ -796,17 +841,17 @@ static void procarea_touch_instance(int instance_id) {
 	return std::string(name);
 }
 
-/** Registra la potenza d'ingresso del PG solo la prima volta: rientri o pezzi
+/** Registra l'equip d'ingresso del PG solo la prima volta: rientri o pezzi
  *  tolti dentro non cambiano la base del tetto wear. */
-static void procarea_record_entry_power(ProcAreaInstance& inst, char_data* member) {
+static void procarea_record_entry_gear(ProcAreaInstance& inst, char_data* member) {
 	if(member == nullptr || !IS_PC(member)) {
 		return;
 	}
 	const std::string key = procarea_entry_power_key(member);
-	if(key.empty() || inst.entry_power_by_pc.find(key) != inst.entry_power_by_pc.end()) {
+	if(key.empty() || inst.entry_gear_by_pc.find(key) != inst.entry_gear_by_pc.end()) {
 		return;
 	}
-	inst.entry_power_by_pc.emplace(key, ProcAreaPowerIndex(member));
+	inst.entry_gear_by_pc.emplace(key, procarea_gear_sets(member));
 }
 
 static void procarea_record_instance_members(ProcAreaInstance& inst,
@@ -822,7 +867,7 @@ static void procarea_record_instance_members(ProcAreaInstance& inst,
 		if(!procarea_instance_has_member(inst, name)) {
 			inst.member_names.emplace_back(name);
 		}
-		procarea_record_entry_power(inst, member);
+		procarea_record_entry_gear(inst, member);
 	}
 }
 
@@ -855,44 +900,51 @@ static void procarea_record_instance_members(ProcAreaInstance& inst,
 }
 
 
-/** Margine sulla potenza impressa all'apertura (buff minori, arrotondamenti). */
-static constexpr float kProcSoloEntryPowerSlack = 75.0f;
+/** Margine sull'equip d'ingresso, in punti potenza. */
+static constexpr float kProcEntryGearSlack = 75.0f;
 
-[[nodiscard]] static bool procarea_solo_entry_power_allowed(const ProcAreaInstance& inst,
-															float current_power) {
-	if(!inst.solo_mode) {
+/** Vero se l'equip indossato da body (con obj nello slot slot; slot < 0 = equip
+ *  attuale) vale al massimo quanto quello d'ingresso + margine. I due equip sono
+ *  misurati ora, sullo stesso PG reale: edit compresi, spell e forma esclusi.
+ *  Senza record d'ingresso passa. value e limit servono per il messaggio. */
+[[nodiscard]] static bool procarea_entry_gear_allows(const ProcAreaInstance& inst, char_data* body,
+													 int slot, struct obj_data* obj, float& value,
+													 float& limit) {
+	char_data* pc = procarea_real_pc(body);
+	if(pc == nullptr) {
 		return true;
 	}
-	return current_power <= inst.group_eq_index + kProcSoloEntryPowerSlack;
-}
-
-static void procarea_send_solo_entry_form_denied(char_data* ch, float current_power,
-												 float entry_power) {
-	if(ch == nullptr) {
-		return;
+	const auto it = inst.entry_gear_by_pc.find(procarea_entry_power_key(body));
+	if(it == inst.entry_gear_by_pc.end()) {
+		return true;
 	}
-	std::ostringstream os;
-	os << "Il vortice rifiuta il passaggio: all'apertura aveva impresso potenza "
-	   << static_cast<int>(entry_power) << ", ora ne misura " << static_cast<int>(current_power)
-	   << ".\n\r"
-	   << "Ripristina in piazza la stessa forma con cui hai aperto il sentiero solitario.\n\r";
-	send_to_char(os.str().c_str(), ch);
+	limit = procarea_gear_sets_power(pc, it->second) + kProcEntryGearSlack;
+	value = ProcAreaWornPower(pc, body, slot, obj);
+	return value <= limit;
 }
 
-[[nodiscard]] static bool procarea_guard_solo_instance_entry(char_data* ch, long dest) {
+/** Controllo al rientro nella dimensione, in solitaria e in gruppo. */
+[[nodiscard]] static bool procarea_guard_instance_entry(char_data* ch, long dest) {
 	if(ch == nullptr || !IS_PC(ch) || real_roomp(dest) == nullptr) {
 		return true;
 	}
 	const ProcAreaInstance* inst = procarea_internal::find_instance_by_vnum(dest);
-	if(inst == nullptr || !inst->solo_mode) {
+	if(inst == nullptr || procarea_internal::find_instance_by_vnum(ch->in_room) == inst) {
 		return true;
 	}
-	const float current_power = ProcAreaPowerIndex(ch);
-	if(procarea_solo_entry_power_allowed(*inst, current_power)) {
+	float value = 0.0f;
+	float limit = 0.0f;
+	if(procarea_entry_gear_allows(*inst, ch, -1, nullptr, value, limit)) {
 		return true;
 	}
-	procarea_send_solo_entry_form_denied(ch, current_power, inst->group_eq_index);
-	procarea_log_instance_action(ch, "solo entry form denied", inst, "power above imprint");
+	std::ostringstream os;
+	os << "La dimensione rifiuta il passaggio: quello che indossi supera l'equipaggiamento "
+		  "d'ingresso ("
+	   << static_cast<int>(std::lround(value)) << " / " << static_cast<int>(std::lround(limit))
+	   << ").\n\r"
+	   << "Cambiati e riprova.\n\r";
+	send_to_char(os.str().c_str(), ch);
+	procarea_log_instance_action(ch, "entry gear denied", inst, "gear above entry");
 	return false;
 }
 
@@ -902,7 +954,7 @@ static void procarea_send_solo_entry_form_denied(char_data* ch, float current_po
 		return false;
 	}
 
-	if(!procarea_guard_solo_instance_entry(ch, dest)) {
+	if(!procarea_guard_instance_entry(ch, dest)) {
 		return false;
 	}
 
@@ -939,7 +991,7 @@ static bool procarea_teleport_solo(char_data* ch, long dest) {
 	if(ch == nullptr || real_roomp(dest) == nullptr) {
 		return false;
 	}
-	if(!procarea_guard_solo_instance_entry(ch, dest)) {
+	if(!procarea_guard_instance_entry(ch, dest)) {
 		return false;
 	}
 	act("$n viene risucchiat$b da un vortice effimero sopra la fontana.", TRUE, ch, nullptr, nullptr,
@@ -1313,7 +1365,7 @@ static void procarea_enter_via_solo_vortex(struct char_data* ch) {
 			return;
 		}
 		procarea_record_instance_members(*existing, { ch });
-		if(!procarea_guard_solo_instance_entry(ch, existing->entrance_vnum)) {
+		if(!procarea_guard_instance_entry(ch, existing->entrance_vnum)) {
 			return;
 		}
 		procarea_log_instance_action(ch, "solo vortex re-entry", existing, nullptr);
@@ -1482,22 +1534,31 @@ static void procarea_enter_via_veil(struct char_data* ch) {
 			return;
 		}
 		procarea_record_instance_members(*existing, party);
-		procarea_log_instance_action(ch, "nebbia re-entry", existing, nullptr);
+		/* Chi indossa piu' di quanto aveva all'ingresso resta fuori; se restano
+		 * fuori tutti il velo non si consuma. */
+		std::vector<char_data*> admitted;
 		for(char_data* member : party) {
+			if(procarea_guard_instance_entry(member, existing->entrance_vnum)) {
+				admitted.push_back(member);
+			}
+		}
+		if(admitted.empty()) {
+			return;
+		}
+		procarea_log_instance_action(ch, "nebbia re-entry", existing, nullptr);
+		for(char_data* member : admitted) {
 			send_to_char(
 				"La nebbia si riapre sul sentiero gia' aperto dal tuo gruppo:\n\r"
 				"ti richiama dentro la Dimensione Effimera.\n\r",
 				member);
 		}
-		if(!party.empty()) {
-			act("$n ed il suo gruppo vengono risucchiati di nuovo nel vortice di nebbia.", TRUE,
-				party[0], nullptr, nullptr, TO_ROOM);
-		}
+		act("$n ed il suo gruppo vengono risucchiati di nuovo nel vortice di nebbia.", TRUE,
+			admitted[0], nullptr, nullptr, TO_ROOM);
 		procarea_dissolve_fountain_veil(true);
-		procarea_teleport_party(party, existing->entrance_vnum);
-		procarea_restore_pc_reentries(party);
+		procarea_teleport_party(admitted, existing->entrance_vnum);
+		procarea_restore_pc_reentries(admitted);
 		if(!existing->crystal_resolved) {
-			for(char_data* member : party) {
+			for(char_data* member : admitted) {
 				procarea_send_crystal_entrance_brief(member);
 			}
 		}
@@ -1877,7 +1938,7 @@ static bool procarea_darkstar_aid_impl(struct char_data* ch, const char* prayer)
 				if(member == nullptr) {
 					continue;
 				}
-				if(!procarea_guard_solo_instance_entry(member, return_inst->entrance_vnum)) {
+				if(!procarea_guard_instance_entry(member, return_inst->entrance_vnum)) {
 					return true;
 				}
 			}
@@ -2265,8 +2326,12 @@ void procarea_touch_instance_activity(long vnum) {
 	procarea_clear_timer_sync(*inst);
 }
 
-/** Margine sul tetto wear dentro l'istanza: potenza d'ingresso del PG + 75. */
-static constexpr float kProcInstanceWearPowerSlack = kProcSoloEntryPowerSlack;
+void procarea_note_pre_poly_gear(char_data* pc) {
+	if(pc == nullptr || IS_NPC(pc) || GET_NAME(pc) == nullptr) {
+		return;
+	}
+	g_pre_poly_gear[GET_NAME(pc)] = ProcAreaSnapshotGear(pc, pc);
+}
 
 bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos) {
 	if(ch == nullptr || obj == nullptr || !IS_PC(ch)) {
@@ -2284,27 +2349,19 @@ bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, in
 		return true;
 	}
 
-	const std::string key = procarea_entry_power_key(ch);
-	auto it = key.empty() ? inst->entry_power_by_pc.end() : inst->entry_power_by_pc.find(key);
-	if(it == inst->entry_power_by_pc.end()) {
-		/* PG senza record (es. immortale entrato con goto): fissa la base adesso. */
-		if(key.empty()) {
-			return true;
-		}
-		it = inst->entry_power_by_pc.emplace(key, ProcAreaPowerIndex(ch)).first;
-	}
-
-	const float limit = it->second + kProcInstanceWearPowerSlack;
-	const float simulated = ProcAreaPowerIndexWithSlot(ch, pos, obj);
-	if(simulated <= limit) {
+	/* PG senza record (es. immortale entrato con goto): fissa la base adesso. */
+	procarea_record_entry_gear(*inst, ch);
+	float value = 0.0f;
+	float limit = 0.0f;
+	if(procarea_entry_gear_allows(*inst, ch, pos, obj, value, limit)) {
 		return true;
 	}
 
 	const char* const desc = obj->short_description != nullptr ? obj->short_description : "questo oggetto";
 	std::ostringstream os;
 	os << "Nella Dimensione Effimera " << desc
-	   << " supera il limite di potenza impresso all'ingresso ("
-	   << static_cast<int>(std::lround(simulated)) << " / "
+	   << " porterebbe il tuo equipaggiamento oltre quello d'ingresso ("
+	   << static_cast<int>(std::lround(value)) << " / "
 	   << static_cast<int>(std::lround(limit)) << ").\n\r";
 	send_to_char(os.str().c_str(), ch);
 	return false;

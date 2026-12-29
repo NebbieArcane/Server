@@ -7,7 +7,10 @@
 */
 /***************************  System  include ************************************/
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <memory>
+#include <vector>
 #include <cstdlib>
 #include <cstdio>
 #include <unistd.h>
@@ -1101,16 +1104,24 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 	}
 }
 
-/**
- * Resistenza effettiva (-100..+100) per un bit, con la stessa somma a strati di
- * SyncImmunities (razza, classe, eq/affect, editpool, cap PG, buff/debuff),
- * ma sulla vista slot. Senza sostituzione usa GetEffectiveResistance.
- */
-[[nodiscard]] int procarea_slot_resistance(struct char_data* ch, unsigned bit,
-										   int override_slot, struct obj_data* override_obj) {
-	if(override_slot < 0 || override_slot >= MAX_WEAR) {
-		return GetEffectiveResistance(ch, bit);
+/** Equip visto dal calcolo di potenza: un puntatore per slot, nullptr = vuoto. */
+using ProcGear = std::array<const struct obj_data*, MAX_WEAR>;
+
+[[nodiscard]] ProcGear procarea_slot_gear(struct char_data* ch, int override_slot,
+										  struct obj_data* override_obj) {
+	ProcGear gear {};
+	for(int i = 0; i < MAX_WEAR; i++) {
+		gear[i] = procarea_slot_item(ch, i, override_slot, override_obj);
 	}
+	return gear;
+}
+
+/** Resistenza per un bit prima di buff/debuff temporanei: razza, classe,
+ *  eq/affect (gia' sommati in eq), editpool e cap PG. hi = cap superiore. */
+[[nodiscard]] int procarea_base_resistance(struct char_data* ch, unsigned bit,
+										   const ProcGear& gear,
+										   const struct affected_type* affects, int& hi) {
+	hi = 100;
 	std::size_t index = 0;
 	for(unsigned b = bit; b > 1u; b >>= 1) {
 		index++;
@@ -1126,8 +1137,7 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 	}
 
 	std::array<int, kMaxResistTypes> eq {};
-	for(int i = 0; i < MAX_WEAR; i++) {
-		const struct obj_data* item = procarea_slot_item(ch, i, override_slot, override_obj);
+	for(const struct obj_data* item : gear) {
 		if(item == nullptr) {
 			continue;
 		}
@@ -1135,7 +1145,7 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 			procarea_resist_add_apply(eq, item->affected[j].location, item->affected[j].modifier);
 		}
 	}
-	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
+	for(const affected_type* af = affects; af != nullptr; af = af->next) {
 		if(procarea_legacy_protection(*af)) {
 			continue;
 		}
@@ -1151,7 +1161,6 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 		? static_cast<int>(ch->base_resistance[index]) : 0;
 	const int sum = race_v + class_v + proto + eq[index] + edits;
 
-	int hi = 100;
 	if(IS_PC(ch)) {
 		hi = 50;
 		if(race_v == 100) {
@@ -1161,7 +1170,23 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 			hi = 100;
 		}
 	}
-	const int base = std::clamp(sum, -100, hi);
+	return std::clamp(sum, -100, hi);
+}
+
+/**
+ * Resistenza effettiva (-100..+100) per un bit, con la stessa somma a strati di
+ * SyncImmunities (razza, classe, eq/affect, editpool, cap PG, buff/debuff),
+ * ma sulla vista slot. Senza sostituzione usa GetEffectiveResistance.
+ */
+[[nodiscard]] int procarea_slot_resistance(struct char_data* ch, unsigned bit,
+										   int override_slot, struct obj_data* override_obj) {
+	if(override_slot < 0 || override_slot >= MAX_WEAR) {
+		return GetEffectiveResistance(ch, bit);
+	}
+
+	int hi = 100;
+	const int base = procarea_base_resistance(
+		ch, bit, procarea_slot_gear(ch, override_slot, override_obj), ch->affected, hi);
 
 	int best = base;
 	int debuff = 0;
@@ -1202,8 +1227,7 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 
 /** Attacchi base per round come reset_original_numattacks, haste (lancio MU/SO
  *  >= 40 o eq) se non immune a hold, e penalita' del monaco che impugna. */
-[[nodiscard]] double procarea_attacks_per_round(struct char_data* ch, int override_slot,
-											  struct obj_data* override_obj,
+[[nodiscard]] double procarea_attacks_per_round(struct char_data* ch, const ProcGear& gear,
 											  bool immune_hold) {
 	double attacks = 1.0;
 	if(HasClass(ch, CLASS_WARRIOR) || HasClass(ch, CLASS_MONK) ||
@@ -1235,11 +1259,11 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 		}
 	}
 
-	const struct obj_data* wield = procarea_slot_item(ch, WIELD, override_slot, override_obj);
-	const struct obj_data* hold = procarea_slot_item(ch, HOLD, override_slot, override_obj);
+	const struct obj_data* wield = gear[WIELD];
+	const struct obj_data* hold = gear[HOLD];
 
 	if(HasClass(ch, CLASS_MONK)) {
-		if(wield != nullptr || ch->equipment[LOADED_WEAPON] != nullptr) {
+		if(wield != nullptr || gear[LOADED_WEAPON] != nullptr) {
 			return 1.0;
 		}
 		if(procarea_item_is_weapon(hold)) {
@@ -1249,7 +1273,7 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 
 	bool haste = false;
 	for(int i = 0; i < MAX_WEAR && !haste; i++) {
-		const struct obj_data* item = procarea_slot_item(ch, i, override_slot, override_obj);
+		const struct obj_data* item = gear[i];
 		if(item == nullptr) {
 			continue;
 		}
@@ -1354,17 +1378,17 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 	return static_cast<double>(nd) * static_cast<double>(sd + 1) * 0.5;
 }
 
-/** AC come affect_total sulla vista slot: base 100, bonus monaco, armature
- *  (apply_ac), APPLY_AC di eq e affect, difesa da destrezza se non monaco. */
-[[nodiscard]] double procarea_slot_ac(struct char_data* ch, int override_slot,
-									  struct obj_data* override_obj) {
+/** AC come affect_total: base 100, bonus monaco, armature (apply_ac),
+ *  APPLY_AC di eq e affect, difesa da destrezza se non monaco. */
+[[nodiscard]] double procarea_gear_ac(struct char_data* ch, const ProcGear& gear,
+									  const struct affected_type* affects, int dexterity) {
 	double ac = 100.0;
 	const bool monk = HasClass(ch, CLASS_MONK);
 	if(monk) {
 		ac -= static_cast<double>(std::min(150, GET_LEVEL(ch, MONK_LEVEL_IND) * 5));
 	}
 	for(int i = 0; i < MAX_WEAR; i++) {
-		const struct obj_data* item = procarea_slot_item(ch, i, override_slot, override_obj);
+		const struct obj_data* item = gear[i];
 		if(item == nullptr) {
 			continue;
 		}
@@ -1396,13 +1420,13 @@ void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int locati
 			}
 		}
 	}
-	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
+	for(const affected_type* af = affects; af != nullptr; af = af->next) {
 		if(af->location == APPLY_AC) {
 			ac += static_cast<double>(af->modifier);
 		}
 	}
 	if(!monk) {
-		const int dex = std::clamp(static_cast<int>(GET_DEX(ch)), 0, 25);
+		const int dex = std::clamp(dexterity, 0, 25);
 		ac += static_cast<double>(dex_app[dex].defensive);
 	}
 	return ac;
@@ -1421,32 +1445,32 @@ constexpr double kProcPowerRefDamage = 576.0;
  *  monaco, sanctuary (CL >= 26) +18%, AC.
  *  Sustain da bonus mana, regen mana, regen HP e spellfail, peso max +12%.
  *  score = (60 * Tenuta / kProcPowerRefTenuta + 40 * Danno / kProcPowerRefDamage)
- *          * (1 + 0.12 * sustain) * 150. */
-float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
-								 struct obj_data* override_obj) {
-	if(ch == nullptr) {
-		return 0.0f;
-	}
+ *          * (1 + 0.12 * sustain) * 150.
+ *  in = valori del PG con l'equip da valutare; resist(bit) = resistenza. */
+struct ProcPowerInput {
+	ProcGear gear {};
+	int str_index = 0;
+	int damroll = 0;
+	int spellpower = 0;
+	double ac = 100.0;
+	int max_hit = 1;
+	int mana_bonus = 0;
+	int mana_regen = 0;
+	int hp_regen = 0;
+	int spellfail = 0;
+};
 
+template<typename Resist>
+[[nodiscard]] float procarea_power_score(struct char_data* ch, const ProcPowerInput& in,
+										 const Resist& resist) {
 	const bool monk = HasClass(ch, CLASS_MONK);
-	const struct obj_data* wield = procarea_slot_item(ch, WIELD, override_slot, override_obj);
-	const struct obj_data* hold = procarea_slot_item(ch, HOLD, override_slot, override_obj);
+	const struct obj_data* wield = in.gear[WIELD];
+	const struct obj_data* hold = in.gear[HOLD];
 
-	const int hold_res = procarea_slot_resistance(ch, IMM_HOLD, override_slot, override_obj);
-	const double attacks = procarea_attacks_per_round(ch, override_slot, override_obj, hold_res >= 100);
+	const double attacks = procarea_attacks_per_round(ch, in.gear, resist(IMM_HOLD) >= 100);
 
-	const int str_delta = procarea_eq_apply_delta(ch, APPLY_STR, override_slot, override_obj);
-	int str_index = STRENGTH_APPLY_INDEX(ch);
-	if(str_delta != 0) {
-		const int new_str = static_cast<int>(GET_STR(ch)) + str_delta;
-		if(GET_ADD(ch) == 0 || GET_STR(ch) != 18 || new_str != 18) {
-			str_index = std::clamp(new_str, 0, 25);
-		}
-	}
-	const double flat = static_cast<double>(str_app[str_index].todam) +
-		static_cast<double>(GET_DAMROLL(ch) +
-			procarea_eq_apply_delta(ch, APPLY_DAMROLL, override_slot, override_obj) +
-			procarea_eq_apply_delta(ch, APPLY_HITNDAM, override_slot, override_obj));
+	const double flat = static_cast<double>(str_app[in.str_index].todam) +
+		static_cast<double>(in.damroll);
 
 	double melee = 0.0;
 	if(monk && wield == nullptr) {
@@ -1458,13 +1482,7 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 		melee = attacks * dph + dual * (procarea_weapon_dice_avg(hold) + flat);
 	}
 
-	const int int_delta = procarea_eq_apply_delta(ch, APPLY_INT, override_slot, override_obj);
-	const int intel = static_cast<int>(GET_INT(ch));
-	const int sp_int_delta = std::max(0, intel + int_delta - SPELLPOWER_INT_BASELINE) -
-		std::max(0, intel - SPELLPOWER_INT_BASELINE);
-	const double sp = static_cast<double>(SpellpowerTotal(ch) + sp_int_delta +
-		procarea_eq_apply_delta(ch, APPLY_SPELLPOWER, override_slot, override_obj) +
-		procarea_eq_apply_delta(ch, APPLY_HITNSP, override_slot, override_obj));
+	const double sp = static_cast<double>(in.spellpower);
 	const int ncls = HowManyClasses(ch);
 	const double off = sp * (ncls == 1 ? 4.5 : (ncls == 2 ? 3.0 : 2.0));
 	double spell = 0.0;
@@ -1490,14 +1508,11 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 	const auto taken_one = [](int res) {
 		return std::max(0.0, 1.0 - static_cast<double>(res) / 100.0);
 	};
-	const double ptaken = (taken_one(procarea_slot_resistance(ch, IMM_BLUNT, override_slot, override_obj)) +
-		taken_one(procarea_slot_resistance(ch, IMM_SLASH, override_slot, override_obj)) +
-		taken_one(procarea_slot_resistance(ch, IMM_PIERCE, override_slot, override_obj))) / 3.0;
-	const double mtaken = (taken_one(procarea_slot_resistance(ch, IMM_FIRE, override_slot, override_obj)) +
-		taken_one(procarea_slot_resistance(ch, IMM_COLD, override_slot, override_obj)) +
-		taken_one(procarea_slot_resistance(ch, IMM_ELEC, override_slot, override_obj)) +
-		taken_one(procarea_slot_resistance(ch, IMM_ENERGY, override_slot, override_obj)) +
-		taken_one(procarea_slot_resistance(ch, IMM_ACID, override_slot, override_obj))) / 5.0;
+	const double ptaken = (taken_one(resist(IMM_BLUNT)) + taken_one(resist(IMM_SLASH)) +
+		taken_one(resist(IMM_PIERCE))) / 3.0;
+	const double mtaken = (taken_one(resist(IMM_FIRE)) + taken_one(resist(IMM_COLD)) +
+		taken_one(resist(IMM_ELEC)) + taken_one(resist(IMM_ENERGY)) +
+		taken_one(resist(IMM_ACID))) / 5.0;
 	const bool basher = HasClass(ch, CLASS_WARRIOR) || HasClass(ch, CLASS_BARBARIAN) ||
 		HasClass(ch, CLASS_PALADIN) || HasClass(ch, CLASS_RANGER) || monk;
 	const double share = basher ? 0.40 : 0.13;
@@ -1510,20 +1525,15 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 			std::min(1.0, dodge * static_cast<double>(GET_LEVEL(ch, MONK_LEVEL_IND)) / 20000.0);
 	}
 	const double sanc_mult = (HasClass(ch, CLASS_CLERIC) && GET_LEVEL(ch, CLERIC_LEVEL_IND) >= 26) ? 1.18 : 1.0;
-	const double ac10 = std::max(-10.0, procarea_slot_ac(ch, override_slot, override_obj) / 10.0);
+	const double ac10 = std::max(-10.0, in.ac / 10.0);
 	const double acf = 1.0 - ac10 * 0.015;
-	const double hp = static_cast<double>(std::max(1, GET_MAX_HIT(ch) +
-		procarea_eq_apply_delta(ch, APPLY_HIT, override_slot, override_obj)));
+	const double hp = static_cast<double>(std::max(1, in.max_hit));
 	const double tenuta = (hp / taken) / std::max(0.05, 1.0 - md) * sanc_mult * acf;
 
-	const double mana_bonus = static_cast<double>(ch->points.max_mana + ch->edit_pool.edit_mana +
-		procarea_eq_apply_delta(ch, APPLY_MANA, override_slot, override_obj));
-	const double mana_regen = static_cast<double>(ch->eq_regen.mana + ch->edit_pool.edit_mana_regen +
-		procarea_eq_apply_delta(ch, APPLY_MANA_REGEN, override_slot, override_obj));
-	const double hp_regen = static_cast<double>(ch->eq_regen.hit + ch->edit_pool.edit_hp_regen +
-		procarea_eq_apply_delta(ch, APPLY_HIT_REGEN, override_slot, override_obj));
-	const double spellfail = static_cast<double>(ch->specials.spellfail +
-		procarea_eq_apply_delta(ch, APPLY_SPELLFAIL, override_slot, override_obj));
+	const double mana_bonus = static_cast<double>(in.mana_bonus);
+	const double mana_regen = static_cast<double>(in.mana_regen);
+	const double hp_regen = static_cast<double>(in.hp_regen);
+	const double spellfail = static_cast<double>(in.spellfail);
 	const auto frac = [](double v, double d) {
 		return std::min(1.0, std::max(0.0, v) / d);
 	};
@@ -1534,6 +1544,176 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 	const double dp = 40.0 * dmg / kProcPowerRefDamage;
 	const long score = std::lround((tp + dp) * (1.0 + 0.12 * sus) * 150.0);
 	return static_cast<float>(std::max(0L, score));
+}
+
+/** Potenza dai valori attuali del PG (buff compresi), con lo slot sostituito. */
+float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
+								 struct obj_data* override_obj) {
+	if(ch == nullptr) {
+		return 0.0f;
+	}
+	const auto delta = [&](int location) {
+		return procarea_eq_apply_delta(ch, location, override_slot, override_obj);
+	};
+
+	ProcPowerInput in;
+	in.gear = procarea_slot_gear(ch, override_slot, override_obj);
+
+	const int str_delta = delta(APPLY_STR);
+	in.str_index = STRENGTH_APPLY_INDEX(ch);
+	if(str_delta != 0) {
+		const int new_str = static_cast<int>(GET_STR(ch)) + str_delta;
+		if(GET_ADD(ch) == 0 || GET_STR(ch) != 18 || new_str != 18) {
+			in.str_index = std::clamp(new_str, 0, 25);
+		}
+	}
+	in.damroll = GET_DAMROLL(ch) + delta(APPLY_DAMROLL) + delta(APPLY_HITNDAM);
+
+	const int int_delta = delta(APPLY_INT);
+	const int intel = static_cast<int>(GET_INT(ch));
+	const int sp_int_delta = std::max(0, intel + int_delta - SPELLPOWER_INT_BASELINE) -
+		std::max(0, intel - SPELLPOWER_INT_BASELINE);
+	in.spellpower = SpellpowerTotal(ch) + sp_int_delta + delta(APPLY_SPELLPOWER) +
+		delta(APPLY_HITNSP);
+
+	in.ac = procarea_gear_ac(ch, in.gear, ch->affected, static_cast<int>(GET_DEX(ch)));
+	in.max_hit = GET_MAX_HIT(ch) + delta(APPLY_HIT);
+	in.mana_bonus = ch->points.max_mana + ch->edit_pool.edit_mana + delta(APPLY_MANA);
+	in.mana_regen = ch->eq_regen.mana + ch->edit_pool.edit_mana_regen + delta(APPLY_MANA_REGEN);
+	in.hp_regen = ch->eq_regen.hit + ch->edit_pool.edit_hp_regen + delta(APPLY_HIT_REGEN);
+	in.spellfail = ch->specials.spellfail + delta(APPLY_SPELLFAIL);
+
+	return procarea_power_score(ch, in, [&](unsigned bit) {
+		return procarea_slot_resistance(ch, bit, override_slot, override_obj);
+	});
+}
+
+/** Somma di un apply sull'equip da valutare. */
+[[nodiscard]] int procarea_gear_apply(const ProcGear& gear, int location) {
+	int sum = 0;
+	for(const struct obj_data* item : gear) {
+		if(item == nullptr) {
+			continue;
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(item->affected[j].location == location) {
+				sum += item->affected[j].modifier;
+			}
+		}
+	}
+	return sum;
+}
+
+/** Quanto di un apply il PG riceve adesso da equip indossato e spell attive. */
+[[nodiscard]] int procarea_current_apply(struct char_data* pc, int location) {
+	int sum = procarea_gear_apply(procarea_slot_gear(pc, -1, nullptr), location);
+	for(const affected_type* af = pc->affected; af != nullptr; af = af->next) {
+		if(af->location == location) {
+			sum += af->modifier;
+		}
+	}
+	return sum;
+}
+
+/** Forza, intelligenza e destrezza naturali piu' l'equip, con le stesse regole
+ *  e gli stessi limiti di affect_modify / affect_total. */
+struct ProcGearStats {
+	int str_index;
+	int intel;
+	int dex;
+};
+
+[[nodiscard]] ProcGearStats procarea_gear_stats(struct char_data* pc, const ProcGear& gear) {
+	int str = static_cast<int>(GET_RSTR(pc));
+	int add = static_cast<int>(GET_RADD(pc));
+	int intel = static_cast<int>(GET_RINT(pc));
+	int dex = static_cast<int>(GET_RDEX(pc));
+	const int max_str = MaxStrForRace(pc);
+	const int max_int = MaxIntForRace(pc);
+	const int max_dex = MaxDexForRace(pc);
+
+	for(const struct obj_data* item : gear) {
+		if(item == nullptr) {
+			continue;
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			const int mod = item->affected[j].modifier;
+			switch(item->affected[j].location) {
+			case APPLY_STR:
+				str = std::max(0, str + mod);
+				if(str > 18 && str > max_str) {
+					add += (str - 18) * 10;
+				}
+				while(add > 100 && str < max_str) {
+					str++;
+					add -= 100;
+				}
+				add = std::min(add, 100);
+				str = std::min(str, max_str);
+				break;
+			case APPLY_INT:
+				intel = std::min(std::max(0, intel + mod), max_int);
+				break;
+			case APPLY_DEX:
+				dex = std::min(std::max(0, dex + mod), max_dex);
+				break;
+			default:
+				break;
+			}
+		}
+	}
+
+	const bool immortal = IS_IMMORTAL(pc);
+	intel = std::max(3, std::min(intel, immortal ? 25 : max_int));
+	dex = std::max(3, std::min(dex, immortal ? 25 : max_dex));
+	str = std::max(3, str);
+	if(GetMaxLevel(pc) >= MAESTRO_DEI_CREATORI) {
+		str = std::min(str, 25);
+	}
+	else if(str > 18) {
+		add = std::min(add + (str - 18) * 10, 100);
+		str = std::min(str, max_str);
+	}
+
+	int str_index = std::clamp(str, 0, 25);
+	if(str == 18 && add > 0) {
+		str_index = add <= 50 ? 26 : add <= 75 ? 27 : add <= 90 ? 28 : add <= 99 ? 29 : 30;
+	}
+	return { str_index, intel, dex };
+}
+
+/** Potenza del PG reale con i suoi edit e il solo equip indicato: senza spell e
+ *  senza l'equip che ha addosso adesso. */
+[[nodiscard]] float procarea_bare_power(struct char_data* pc, const ProcGear& gear) {
+	const ProcGearStats stats = procarea_gear_stats(pc, gear);
+	const auto item = [&](int location) {
+		return procarea_gear_apply(gear, location);
+	};
+	/* Valore attuale meno equip e spell, piu' l'equip da valutare. */
+	const auto rebased = [&](int current, int location) {
+		return current - procarea_current_apply(pc, location) + item(location);
+	};
+
+	ProcPowerInput in;
+	in.gear = gear;
+	in.str_index = stats.str_index;
+	in.damroll = rebased(GET_DAMROLL(pc), APPLY_DAMROLL) - procarea_current_apply(pc, APPLY_HITNDAM) +
+		item(APPLY_HITNDAM);
+	in.spellpower = static_cast<int>(GET_BASE_SPELLPOWER(pc)) +
+		std::max(0, stats.intel - SPELLPOWER_INT_BASELINE) + item(APPLY_SPELLPOWER) +
+		item(APPLY_HITNSP);
+	in.ac = procarea_gear_ac(pc, gear, nullptr, stats.dex);
+	in.max_hit = rebased(GET_MAX_HIT(pc), APPLY_HIT);
+	in.mana_bonus = rebased(pc->points.max_mana, APPLY_MANA) + pc->edit_pool.edit_mana;
+	/* eq_regen e spellfail vengono solo da eq e spell: si ricostruiscono. */
+	in.mana_regen = std::clamp(item(APPLY_MANA_REGEN), 0, 1000) + pc->edit_pool.edit_mana_regen;
+	in.hp_regen = std::clamp(item(APPLY_HIT_REGEN), 0, 1000) + pc->edit_pool.edit_hp_regen;
+	in.spellfail = 101 + item(APPLY_SPELLFAIL) - pc->edit_spellfail - pc->overedit_spellfail;
+
+	return procarea_power_score(pc, in, [&](unsigned bit) {
+		int hi = 100;
+		return procarea_base_resistance(pc, bit, gear, nullptr, hi);
+	});
 }
 
 /** Profondita' massima nella ricerca delle armi dentro borse/contenitori. */
@@ -1711,6 +1891,86 @@ float ProcAreaPowerIndex(struct char_data* ch) {
 		}
 	}
 	return best;
+}
+
+struct ProcGearSnapshot {
+	std::array<struct obj_data, MAX_WEAR> items {};
+	std::array<bool, MAX_WEAR> used {};
+	std::vector<struct obj_data> weapons;
+};
+
+/** Copia dei soli dati che la formula di potenza legge. */
+[[nodiscard]] struct obj_data procarea_copy_item(const struct obj_data& source) {
+	struct obj_data copy {};
+	copy.obj_flags = source.obj_flags;
+	std::copy(std::begin(source.affected), std::end(source.affected), std::begin(copy.affected));
+	return copy;
+}
+
+/** Come procarea_scan_best_weapon, ma copia le armi impugnabili. Da poly conta
+ *  anche cio' che puo' impugnare il PG reale una volta tornato in forma. */
+void procarea_copy_weapons(struct char_data* body, struct char_data* pc, struct obj_data* list,
+						   int depth, ProcGearSnapshot& snapshot) {
+	if(depth > kProcAreaWeaponSearchMaxDepth) {
+		return;
+	}
+	for(struct obj_data* obj = list; obj != nullptr; obj = obj->next_content) {
+		if(procarea_weapon_wieldable(body, obj) ||
+				(pc != body && procarea_weapon_wieldable(pc, obj))) {
+			snapshot.weapons.push_back(procarea_copy_item(*obj));
+		}
+		if(GET_ITEM_TYPE(obj) == ITEM_CONTAINER && obj->contains != nullptr) {
+			procarea_copy_weapons(body, pc, obj->contains, depth + 1, snapshot);
+		}
+	}
+}
+
+std::shared_ptr<const ProcGearSnapshot> ProcAreaSnapshotGear(struct char_data* body,
+															 struct char_data* pc) {
+	auto snapshot = std::make_shared<ProcGearSnapshot>();
+	if(body == nullptr || pc == nullptr) {
+		return snapshot;
+	}
+	for(int i = 0; i < MAX_WEAR; i++) {
+		struct obj_data* worn = body->equipment[i];
+		if(worn == nullptr) {
+			continue;
+		}
+		snapshot->items[i] = procarea_copy_item(*worn);
+		snapshot->used[i] = true;
+		if(worn->contains != nullptr) {
+			procarea_copy_weapons(body, pc, worn->contains, 1, *snapshot);
+		}
+	}
+	procarea_copy_weapons(body, pc, body->carrying, 0, *snapshot);
+	return snapshot;
+}
+
+float ProcAreaSnapshotPower(struct char_data* pc, const ProcGearSnapshot& snapshot) {
+	if(pc == nullptr) {
+		return 0.0f;
+	}
+	ProcGear gear {};
+	for(int i = 0; i < MAX_WEAR; i++) {
+		if(snapshot.used[i]) {
+			gear[i] = &snapshot.items[i];
+		}
+	}
+	float best = procarea_bare_power(pc, gear);
+	for(const struct obj_data& weapon : snapshot.weapons) {
+		ProcGear with_weapon = gear;
+		with_weapon[WIELD] = &weapon;
+		best = std::max(best, procarea_bare_power(pc, with_weapon));
+	}
+	return best;
+}
+
+float ProcAreaWornPower(struct char_data* pc, struct char_data* body, int override_slot,
+						struct obj_data* override_obj) {
+	if(pc == nullptr || body == nullptr) {
+		return 0.0f;
+	}
+	return procarea_bare_power(pc, procarea_slot_gear(body, override_slot, override_obj));
 }
 
 ACTION_FUNC(do_setalign) {
