@@ -5216,8 +5216,113 @@ bool QuestCanTreeTravel(struct char_data* ch) {
         && GET_LEVEL(ch, DRUID_LEVEL_IND) >= 8;
 }
 
-/* Stanza casuale dentro un'area quest (range della sotto-area), -1 se nessuna valida. */
-static int QuestRandomRoomInZone(int area_key, bool tree_ok) {
+/* Stanze della zona di runtime di 'from' raggiungibili senza uscirne (porte
+ * nello stato attuale: una chiusa a chiave passa solo se la chiave esiste).
+ * In caccia uscire dalla zona fa fallire l'incarico: il bersaglio deve stare in
+ * un pezzo di zona collegato a quello in cui il questante e' entrato. Alcune
+ * zone sono fatte di pezzi uniti solo passando da altre zone (es. le Strade
+ * Carovaniere attorno al Crocevia). */
+static void QuestLinkedInZone(long from, bool tree_ok, std::unordered_set<long>& out) {
+    const struct room_data* const start = real_roomp(from);
+    if(start == nullptr) {
+        return;
+    }
+    const long zone = start->zone;
+    std::vector<long> todo;
+    todo.push_back(from);
+    out.insert(from);
+    const auto visit = [&todo, &out, zone, tree_ok](long to) {
+        const struct room_data* const dest = real_roomp(to);
+        if(dest == nullptr || dest->zone != zone || IS_SET(dest->room_flags, DEATH)) {
+            return;
+        }
+        if(!tree_ok && dest->sector_type == SECT_TREE) {
+            return;
+        }
+        if(out.insert(to).second) {
+            todo.push_back(to);
+        }
+    };
+    while(!todo.empty()) {
+        const long cur = todo.back();
+        todo.pop_back();
+        const struct room_data* const rp = real_roomp(cur);
+        if(rp == nullptr) {
+            continue;
+        }
+        for(int d = 0; d < 6; d++) {
+            const struct room_direction_data* const ex = rp->dir_option[d];
+            if(ex == nullptr || ex->to_room <= 0) {
+                continue;
+            }
+            if(IS_SET(ex->exit_info, EX_LOCKED) && (ex->key <= 0 || real_object(static_cast<int>(ex->key)) < 0)) {
+                continue;
+            }
+            if(IS_SET(ex->exit_info, EX_CLOSED) && ex->open_cmd != -1 && ex->open_cmd <= 0) {
+                continue;
+            }
+            visit(ex->to_room);
+        }
+        if(rp->tele_targ > 0 && rp->tele_targ != rp->number) {
+            visit(rp->tele_targ);
+        }
+    }
+}
+
+/* true se vnum e' una stanza adatta a ospitare preda, disperso o oggetto. */
+static bool QuestSpawnRoomOk(int vnum, int zone_idx, bool tree_ok) {
+    struct room_data* rp = real_roomp(vnum);
+    if(rp == nullptr || rp->zone != zone_idx) {
+        return false;
+    }
+    /* stanza effettivamente usata: deve avere una descrizione pertinente
+     * (molte stanze nei range sono segnaposto inutilizzati, desc vuota) */
+    if(rp->description == nullptr || strlen(rp->description) < 10) {
+        return false;
+    }
+    /* no_mob/deathtrap/private/peaceful e stanze teleport */
+    if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
+        return false;
+    }
+    /* niente spawn in stanze subacquee */
+    if(rp->sector_type == SECT_UNDERWATER) {
+        return false;
+    }
+    /* niente stanze teleport, con o senza conteggio: il pulse sposterebbe
+     * preda/disperso/oggetto nella destinazione (a volte una deathtrap) */
+    if(rp->tele_targ > 0 || IS_SET(TELE_COUNT, rp->tele_mask)) {
+        return false;
+    }
+    /* il questante deve poterci arrivare a piedi dal Crocevia */
+    if(!QuestRoomReachable(vnum, tree_ok)) {
+        return false;
+    }
+    /* serve almeno un'uscita: evita stanze scollegate dal mondo */
+    bool has_exit = false;
+    for(int d = 0; d < 6; d++) {
+        if(rp->dir_option[d]) { has_exit = true; break; }
+    }
+    if(!has_exit) {
+        return false;
+    }
+    /* la stanza di caricamento non deve contenere altri mob (ne' aggressivi
+     * ne' boss ne' innocui): deve essere "pulita" per la preda/il disperso */
+    bool has_mob = false;
+    for(struct char_data* p = rp->people; p; p = p->next_in_room) {
+        if(IS_MOB(p)) {
+            has_mob = true;
+            break;
+        }
+    }
+    if(has_mob) {
+        return false;
+    }
+    return true;
+}
+
+/* Stanza casuale dentro un'area quest (range della sotto-area), -1 se nessuna
+ * valida. Con 'only' la scelta e' limitata a quell'insieme di stanze. */
+static int QuestRandomRoomInZone(int area_key, bool tree_ok, const std::unordered_set<long>* only = nullptr) {
     /* area_key: chiave d'area (zona + sotto-area). La stanza si pesca nel range
      * della sotto-area, che sta sempre dentro la zona di runtime. */
     int lo = 0;
@@ -5226,55 +5331,23 @@ static int QuestRandomRoomInZone(int area_key, bool tree_ok) {
         return -1;
     }
     const int zone_idx = area_key % QUEST_AREA_MUL;
-    for(int tries = 0; tries < 300; tries++) {
-        const int vnum = number(lo, hi);
-        struct room_data* rp = real_roomp(vnum);
-        if(rp == nullptr || rp->zone != zone_idx) {
-            continue;
-        }
-        /* stanza effettivamente usata: deve avere una descrizione pertinente
-         * (molte stanze nei range sono segnaposto inutilizzati, desc vuota) */
-        if(rp->description == nullptr || strlen(rp->description) < 10) {
-            continue;
-        }
-        /* no_mob/deathtrap/private/peaceful e stanze teleport */
-        if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
-            continue;
-        }
-        /* niente spawn in stanze subacquee */
-        if(rp->sector_type == SECT_UNDERWATER) {
-            continue;
-        }
-        /* niente stanze teleport, con o senza conteggio: il pulse sposterebbe
-         * preda/disperso/oggetto nella destinazione (a volte una deathtrap) */
-        if(rp->tele_targ > 0 || IS_SET(TELE_COUNT, rp->tele_mask)) {
-            continue;
-        }
-        /* il questante deve poterci arrivare a piedi dal Crocevia */
-        if(!QuestRoomReachable(vnum, tree_ok)) {
-            continue;
-        }
-        /* serve almeno un'uscita: evita stanze scollegate dal mondo */
-        bool has_exit = false;
-        for(int d = 0; d < 6; d++) {
-            if(rp->dir_option[d]) { has_exit = true; break; }
-        }
-        if(!has_exit) {
-            continue;
-        }
-        /* la stanza di caricamento non deve contenere altri mob (ne' aggressivi
-         * ne' boss ne' innocui): deve essere "pulita" per la preda/il disperso */
-        bool has_mob = false;
-        for(struct char_data* p = rp->people; p; p = p->next_in_room) {
-            if(IS_MOB(p)) {
-                has_mob = true;
-                break;
+    if(only != nullptr) {
+        std::vector<int> cand;
+        for(const long v : *only) {
+            if(v >= lo && v <= hi && QuestSpawnRoomOk(static_cast<int>(v), zone_idx, tree_ok)) {
+                cand.push_back(static_cast<int>(v));
             }
         }
-        if(has_mob) {
-            continue;
+        if(cand.empty()) {
+            return -1;
         }
-        return vnum;
+        return cand[number(0, static_cast<int>(cand.size()) - 1)];
+    }
+    for(int tries = 0; tries < 300; tries++) {
+        const int vnum = number(lo, hi);
+        if(QuestSpawnRoomOk(vnum, zone_idx, tree_ok)) {
+            return vnum;
+        }
     }
     return -1;
 }
@@ -6388,7 +6461,15 @@ static void QuestSpawnTarget(struct char_data* ch) {
     }
 
     /* salvataggio: mai tra gli alberi, il disperso non potrebbe seguire */
-    int dest = QuestRandomRoomInZone(zone_idx, !rescue && QuestCanTreeTravel(ch));
+    const bool tree_ok = !rescue && QuestCanTreeTravel(ch);
+    /* prima scelta: una stanza collegata, senza uscire dalla zona, a quella da
+     * cui il questante e' appena entrato */
+    std::unordered_set<long> linked;
+    QuestLinkedInZone(ch->in_room, tree_ok, linked);
+    int dest = QuestRandomRoomInZone(zone_idx, tree_ok, &linked);
+    if(dest < 0) {
+        dest = QuestRandomRoomInZone(zone_idx, tree_ok);  /* nessuna collegata: come prima */
+    }
     if(dest < 0) {
         dest = ch->in_room;  /* fallback: stanza del questante */
     }
@@ -7426,7 +7507,9 @@ MOBSPECIAL_FUNC(MobCaccia) {
                                     fkey = QuestDescArea(fa->modifier);
                                 }
                             }
-                            int fdest = mr ? QuestRandomRoomInZone(fkey, QuestCanTreeTravel(mob->specials.quest_ref)) : -1;
+                            std::unordered_set<long> flinked;  /* e in un pezzo di zona collegato */
+                            QuestLinkedInZone(oldroom, QuestCanTreeTravel(mob->specials.quest_ref), flinked);
+                            int fdest = mr ? QuestRandomRoomInZone(fkey, QuestCanTreeTravel(mob->specials.quest_ref), &flinked) : -1;
                             if(fdest < 0) {
                                 fdest = oldroom;
                             }

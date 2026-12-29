@@ -114,7 +114,7 @@ static const struct quest_zone_type quest_zones[] = {
     {   5100,   5189,   4, false, "la Citta' dei Drow", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d", 0, 0 },  /* drow city (max 25) */
     {  22600,  22699,   4, false, "la Foresta Elfica", "12w n", 0, 2 },  /* Elven Forest (max 55) */
     {   1700,   1799,   4, false, "il Monastero dei Monaci", "9w 2n 2w n 2e n", 0, 2 },  /* Monastero (max 61) */
-    {   7200,   7399,   6, false, "il Labirinto nelle Fogne", "6n 3e 3s 3e d w d n d", 1, 2 },  /* Labirinto fogne (max 14) */
+    {   7200,   7399,   6, false, "il Labirinto nelle Fogne", "6n 3e 3s 3e d w d n e s d", 1, 2 },  /* Labirinto fogne (max 14) */
     {   5800,   5899,   6, false, "le Colline di Brea", "4w n w", 2, 3 },  /* Colline Brea (max 20) */
     {   1100,   1199,   6, true , "la Contea", "4w n w s", 2, 3 },  /* Contea (max 21) */
     {   4900,   4999,   6, false, "la Foresta di Gwyldan", "5s w", 2, 3 },  /* Foresta Gwyldan (max 25) */
