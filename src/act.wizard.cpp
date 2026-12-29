@@ -14008,7 +14008,7 @@ ACTION_FUNC(do_checktypos)
 	}
 }
 
-stringa_valore find_obj(struct char_data* ch, ush_int vnumber, int count)
+stringa_valore find_obj(struct char_data* ch, int vnumber, int count)
 {
 	struct obj_file_u st;
 	struct old_obj_file_u old_st;
@@ -14130,6 +14130,7 @@ stringa_valore find_obj(struct char_data* ch, ush_int vnumber, int count)
 								for(i = 0; i < st.number; i++)
 								{
 									fread(&st.objects[i], sizeof(struct obj_file_elem), 1, pObjFile);
+									legacy_fix_rent_vnum(st.objects[i]);
 								}
 								// effettuo la ricerca dell'oggetto
 								for(i = 0; i < st.number; i++)
@@ -14488,7 +14489,7 @@ namespace {
 constexpr size_t kInfoMaxName = 20;       /* lunghezza massima del nome PG cercato */
 constexpr long long kInfoLogDefault = 20; /* movimenti mostrati di default */
 constexpr long long kInfoLogMax = 100;    /* massimo movimenti per richiesta */
-constexpr long long kInfoMaxVnum = 65535; /* vault_item.item_number e' SMALLINT UNSIGNED */
+constexpr long long kInfoMaxVnum = std::numeric_limits<int>::max(); /* vnum oggetto = int */
 constexpr long long kInfoQtyMax = 1000;   /* massimo oggetti per give/take */
 constexpr long long kInfoMaxDays = 3650;  /* massimo giorni per expire */
 
@@ -14733,7 +14734,7 @@ struct InfoEdit {
 	if(e.kind == InfoEditKind::Give || e.kind == InfoEditKind::Take) {
 		const std::optional<long long> v = parse_ll(tok[i]);
 		if(!v || *v < 1 || *v > kInfoMaxVnum) {
-			send_to_char("Vnum non valido: serve un numero da 1 a 65535.\n\r", ch);
+			send_to_char("Vnum non valido: serve un numero positivo.\n\r", ch);
 			return false;
 		}
 		e.vnum = static_cast<unsigned>(*v);

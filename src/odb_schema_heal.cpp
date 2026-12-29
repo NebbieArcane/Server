@@ -253,7 +253,7 @@ void heal_v2_create_s1_tables(DB* db) {
 		"  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,"
 		"  `toon_id` BIGINT UNSIGNED NOT NULL,"
 		"  `list_index` SMALLINT UNSIGNED NOT NULL,"
-		"  `item_number` SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+		"  `item_number` INT UNSIGNED NOT NULL DEFAULT 0,"
 		"  `value0` INT NOT NULL DEFAULT 0,"
 		"  `value1` INT NOT NULL DEFAULT 0,"
 		"  `value2` INT NOT NULL DEFAULT 0,"
@@ -641,7 +641,7 @@ void heal_v15_vault_plans(DB* db) {
 		db,
 		"CREATE TABLE IF NOT EXISTS `vault_item` ("
 		"  `vault_id` BIGINT UNSIGNED NOT NULL,"
-		"  `item_number` SMALLINT UNSIGNED NOT NULL,"
+		"  `item_number` INT UNSIGNED NOT NULL,"
 		"  `quantity` INT NOT NULL DEFAULT 0,"
 		"  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,"
 		"  PRIMARY KEY (`vault_id`, `item_number`),"
@@ -654,7 +654,7 @@ void heal_v15_vault_plans(DB* db) {
 		"  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,"
 		"  `vault_id` BIGINT UNSIGNED NOT NULL,"
 		"  `toon_id` BIGINT UNSIGNED NOT NULL,"
-		"  `item_number` SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+		"  `item_number` INT UNSIGNED NOT NULL DEFAULT 0,"
 		"  `quantity` INT NOT NULL DEFAULT 0,"
 		"  `action` VARCHAR(16) NOT NULL,"
 		"  `amount` BIGINT NOT NULL DEFAULT 0,"
@@ -763,7 +763,7 @@ void heal_v15_inventory_overflow(DB* db) {
 		"  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,"
 		"  `toon_id` BIGINT UNSIGNED NOT NULL,"
 		"  `list_index` SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
-		"  `item_number` SMALLINT UNSIGNED NOT NULL DEFAULT 0,"
+		"  `item_number` INT UNSIGNED NOT NULL DEFAULT 0,"
 		"  `value0` INT NOT NULL DEFAULT 0,"
 		"  `value1` INT NOT NULL DEFAULT 0,"
 		"  `value2` INT NOT NULL DEFAULT 0,"
@@ -1306,6 +1306,16 @@ void heal_v16(DB* db) {
 				  "SMALLINT NOT NULL DEFAULT 0");
 }
 
+/* v17: vnum oggetto a 32 bit (i premi procarea superano 65535 e venivano
+ * troncati). MODIFY idempotente a ogni boot. Le righe gia' troncate non si
+ * toccano qui: un vnum basso puo' essere un oggetto vero, vanno controllate. */
+void heal_v17(DB* db) {
+	exec_ignore_exists(db, "ALTER TABLE `character_inventory` MODIFY COLUMN `item_number` INT UNSIGNED NOT NULL DEFAULT 0");
+	exec_ignore_exists(db, "ALTER TABLE `character_inventory_overflow` MODIFY COLUMN `item_number` INT UNSIGNED NOT NULL DEFAULT 0");
+	exec_ignore_exists(db, "ALTER TABLE `vault_item` MODIFY COLUMN `item_number` INT UNSIGNED NOT NULL");
+	exec_ignore_exists(db, "ALTER TABLE `vault_log` MODIFY COLUMN `item_number` INT UNSIGNED NOT NULL DEFAULT 0");
+}
+
 using HealStepFn = void (*)(DB*);
 
 /**
@@ -1330,6 +1340,7 @@ constexpr HealStepFn kHealByVersion[] = {
 	heal_v14, /* 14 - character_item_loss */
 	heal_v15, /* 15 - vault*, paid_level, load_room INT, inventory overflow, edit_pool_event, toon_name_history, combat_view, spell_balance */
 	heal_v16, /* 16 - DROP character_resistance.value */
+	heal_v17, /* 17 - item_number INT UNSIGNED (inventario, overflow, vault) */
 };
 
 constexpr odb::schema_version kHealStepsMax =

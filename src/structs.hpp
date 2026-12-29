@@ -8,6 +8,7 @@
 /***************************  Local    include ************************************/
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -1131,9 +1132,9 @@ struct obj_cost {
 #define MAX_OBJ_SAVE 200 /* Used in OBJ_FILE_U *DO*NOT*CHANGE* */
 
 struct obj_file_elem {
-	/* Bug, rendeva impossibile rentare oggetti oltre il 32565 */
-	/*sh_int item_number;*/
-	ush_int item_number;
+	/* Vnum a 32 bit: i premi procarea superano 65535. Nel record occupa anche i
+	 * 2 byte che prima erano padding (vedi legacy_fix_rent_vnum). */
+	int item_number;
 
 	int value[4];
 	int extra_flags;
@@ -1148,6 +1149,10 @@ struct obj_file_elem {
 	struct obj_affected_type affected[MAX_OBJ_AFFECT];
     int extra_flags2;
 };
+
+/* Layout su file: se cambia, i rent e i backup esistenti non si leggono piu'. */
+static_assert(sizeof(obj_file_elem) == 596, "obj_file_elem: layout rent cambiato");
+static_assert(offsetof(obj_file_elem, value) == 4, "obj_file_elem: offset value cambiato");
 
 struct old_obj_file_elem {
     /* Bug, rendeva impossibile rentare oggetti oltre il 32565 */

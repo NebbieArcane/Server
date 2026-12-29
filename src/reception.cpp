@@ -1632,9 +1632,9 @@ void put_obj_in_store(struct obj_data* obj, struct obj_file_u* st, struct char_d
 #if USE_MYSQL
 	if(obj->db_instance_id != 0) {
 		const int base = object_instance_resolve_base_vnum(obj);
-		oe->item_number = static_cast<ush_int>(
+		oe->item_number =
 			base > 0 ? base
-					 : (obj->item_number >= 0 ? obj_index[obj->item_number].iVNum : 0));
+					 : (obj->item_number >= 0 ? obj_index[obj->item_number].iVNum : 0);
 	}
 	else
 #endif
@@ -3279,6 +3279,7 @@ int ReadObjs(FILE* fl, struct obj_file_u* st) {
 	}
 	for(i=0; i<st->number; i++) {
 		fread(&st->objects[i], sizeof(struct obj_file_elem), 1, fl);
+		legacy_fix_rent_vnum(st->objects[i]);
 	}
 
 	/*
