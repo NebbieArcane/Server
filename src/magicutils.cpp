@@ -34,6 +34,7 @@
 #include "modify.hpp"
 #include "multiclass.hpp"
 #include "opinion.hpp"
+#include "procarea.hpp"
 #include "regen.hpp"
 #include "spell_parser.hpp"
 #include "spells.hpp"
@@ -488,6 +489,11 @@ void SwitchStuff(struct char_data* giver, struct char_data* taker) {
 	 *  take all the stuff from the giver, put in on the
 	 *  taker
 	 */
+
+	/* Poly: ricorda l'equip indossato, serve alla Dimensione Effimera. */
+	if(!IS_NPC(giver) && IS_NPC(taker)) {
+		procarea_note_pre_poly_gear(giver);
+	}
 
 	for(j = 0; j< MAX_WEAR; j++)
     {

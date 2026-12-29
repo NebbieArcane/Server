@@ -5374,9 +5374,11 @@ ACTION_FUNC(do_attribute) {
 	}
 
 	/* Immortali: sempre numeri. Principi: set show new. */
+	// Da polimorfati il titolo e' quello del PG originale.
+	struct char_data* const who = real_pc(ch);
 	const bool attr_numeric =
-		IS_IMMORTAL(ch) ||
-		(IS_PRINCE(ch) && IS_SET(ch->player.user_flags, SHOW_ATTR_NEW));
+		IS_IMMORTAL(who) ||
+		(IS_PRINCE(who) && IS_SET(ch->player.user_flags, SHOW_ATTR_NEW));
 
 	{
 		std::string msg = "$c0005Tu sei$c0014 ";
