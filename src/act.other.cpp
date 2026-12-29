@@ -4202,9 +4202,11 @@ void send_set_flags_listing(struct char_data* ch) {
 	}
 	AppendSetFlagRow(os, "realname", "<nome reale>",
 					 SetTextStateColored(realname, realnameSet));
-	if(IS_PRINCE(ch) || IS_IMMORTAL(ch)) {
+	// Da polimorfati il titolo e' quello del PG originale.
+	struct char_data* const who = real_pc(ch);
+	if(IS_PRINCE(who) || IS_IMMORTAL(who)) {
 		const bool showNew =
-			IS_IMMORTAL(ch) || IS_SET(ch->player.user_flags, SHOW_ATTR_NEW);
+			IS_IMMORTAL(who) || IS_SET(ch->player.user_flags, SHOW_ATTR_NEW);
 		/* Come on/off: slash in colonna valori; NEW/OLD colorati nello stato. */
 		AppendSetFlagRow(os, "show", "new/old",
 						 showNew ? "$c0010NEW$c0007" : "$c0007OLD$c0007");
@@ -4518,13 +4520,15 @@ ACTION_FUNC(do_set_flags) {
 		return;
 	}
 	if(!strcmp(type, "show")) {
-		if(IS_IMMORTAL(ch)) {
+		// Da polimorfati il titolo e' quello del PG originale.
+		struct char_data* const who = real_pc(ch);
+		if(IS_IMMORTAL(who)) {
 			send_to_char(
 				"Gli immortali vedono sempre attribute in forma numerica.\n\r",
 				ch);
 			return;
 		}
-		if(!IS_PRINCE(ch)) {
+		if(!IS_PRINCE(who)) {
 			send_to_char(
 				"Solo i principi possono usare 'set show new/old'.\n\r", ch);
 			return;

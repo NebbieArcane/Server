@@ -10698,6 +10698,12 @@ $c0013Vedi anche:$c0007 MONSUM ONE, MONSUM TWO, MONSUM THREE, MONSUM FOUR, MONSU
 |  trasformi in un mostro umanoide puoi anche pronunciare spell e
 |  perfino rubare se sei un ladro.
 |
+|  La forma conserva i tuoi bonus editpool (punti ferita, mana,
+|  movimento, rigenerazione, spellfail, bonus dispel e resistenze),
+|  con gli stessi limiti di resistenza del personaggio. La classe di
+|  armatura parte da quella naturale della forma, a cui si aggiungono
+|  equipaggiamento e incantesimi.
+|
 |  Ecco la lista:
 |
 |  Lista (nome e livello minimo):

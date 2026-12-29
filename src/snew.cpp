@@ -1378,11 +1378,11 @@ using ProcGear = std::array<const struct obj_data*, MAX_WEAR>;
 	return static_cast<double>(nd) * static_cast<double>(sd + 1) * 0.5;
 }
 
-/** AC come affect_total: base 100, bonus monaco, armature (apply_ac),
- *  APPLY_AC di eq e affect, difesa da destrezza se non monaco. */
+/** AC come affect_total: base 100 (poly: CA della forma), bonus monaco, armature
+ *  (apply_ac), APPLY_AC di eq e affect, difesa da destrezza se non monaco. */
 [[nodiscard]] double procarea_gear_ac(struct char_data* ch, const ProcGear& gear,
 									  const struct affected_type* affects, int dexterity) {
-	double ac = 100.0;
+	double ac = IS_POLY(ch) ? static_cast<double>(ch->poly_base_ac) : 100.0;
 	const bool monk = HasClass(ch, CLASS_MONK);
 	if(monk) {
 		ac -= static_cast<double>(std::min(150, GET_LEVEL(ch, MONK_LEVEL_IND) * 5));

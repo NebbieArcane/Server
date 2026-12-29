@@ -4846,10 +4846,9 @@ void SyncImmunities(char_data* ch) {
 	const ResistanceProfile from_eq = collect_eq_and_affect_points(ch);
 
 	const bool npc_proto = IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF);
-	const bool pc_caps = IS_PC(ch);
-	/* Poly: il corpo e' un mob, gli edit restano sul PG originale. */
-	const bool pc_edits = !IS_NPC(ch);
-	if(pc_edits) {
+	// Include il poly, che porta le copie degli edit fatte in spell_poly_self.
+	const bool pc_body = IS_PC(ch);
+	if(pc_body) {
 		for(std::size_t i = 0; i < ch->edit_resistance.size(); ++i) {
 			const unsigned bit = 1u << static_cast<unsigned>(i);
 			int e = static_cast<int>(ch->edit_resistance[i]);
@@ -4862,13 +4861,13 @@ void SyncImmunities(char_data* ch) {
 	for(std::size_t i = 0; i < ch->resistance.size(); ++i) {
 		const unsigned bit = 1u << static_cast<unsigned>(i);
 		const int proto = npc_proto ? static_cast<int>(ch->base_resistance[i]) : 0;
-		const int edits = pc_edits
+		const int edits = pc_body
 			? static_cast<int>(ch->edit_resistance[i]) +
 				static_cast<int>(ch->overedit_resistance[i])
 			: 0;
 		const int sum = static_cast<int>(race.v[i]) + static_cast<int>(klass.v[i]) +
 			proto + static_cast<int>(from_eq.v[i]) + edits;
-		const short hi = pc_caps
+		const short hi = pc_body
 			? resist_pc_cap_hi(race.v[i], klass.v[i], bit)
 			: kResistImmValue;
 		const int capped =
