@@ -133,6 +133,7 @@ struct OtherSpecialProcEntry otherproc[] = {
     { "AssignQuest",(genericspecial_func) AssignQuest, SpecialProcKind::Mob },
     { "MobCaccia",(genericspecial_func) MobCaccia, SpecialProcKind::Mob },
     { "MobSalvataggio",(genericspecial_func) MobSalvataggio, SpecialProcKind::Mob },
+    { "MobQuestFissa",(genericspecial_func) MobQuestFissa, SpecialProcKind::Mob },
     { "BossKill",(genericspecial_func) BossKill, SpecialProcKind::Mob },
 	{ "ThrowerMob",(genericspecial_func) ThrowerMob, SpecialProcKind::Mob },
 	{ "trap_obj",(genericspecial_func) trap_obj, SpecialProcKind::Obj },

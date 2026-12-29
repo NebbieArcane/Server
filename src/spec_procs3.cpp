@@ -6349,8 +6349,10 @@ static void QuestSpawnTarget(struct char_data* ch) {
         return;
     }
 
-    AssignMob(vnum, rescue ? MobSalvataggio : MobCaccia,
-              rescue ? "MobSalvataggio" : "MobCaccia", "");
+    /* Un solo proc per tutti i template: il tipo lo decide l'istanza (vedi
+     * MobQuestFissa). mob_index[].func e' per prototipo e i template sono in
+     * comune fra caccia e salvataggio. */
+    AssignMob(vnum, MobQuestFissa, "MobQuestFissa", "");
 
     struct char_data* quest_tgt = read_mobile(real_mobile(vnum), REAL);
     if(quest_tgt == nullptr) {
@@ -7046,6 +7048,24 @@ genera Thion.
 */
 
 
+/* Proc unico dei bersagli delle quest fisse. I template 9700+ sono condivisi
+ * fra caccia e salvataggio e il proc speciale si assegna al PROTOTIPO, non
+ * all'istanza: assegnando MobCaccia o MobSalvataggio ad ogni spawn, il secondo
+ * questante con lo stesso template cambiava il comportamento anche della preda
+ * (o del disperso) del primo, che alla morte non pagava. Qui il tipo viene
+ * letto dal descrittore del questante collegato a QUESTA istanza. */
+MOBSPECIAL_FUNC(MobQuestFissa) {
+    int qtype = 0;
+    if(mob != nullptr && char_is_live(mob->specials.quest_ref)) {
+        const struct affected_type* const qa = QuestAffect(mob->specials.quest_ref);
+        if(qa != nullptr && QuestDescValid(qa->modifier)) {
+            qtype = QuestDescType(qa->modifier);
+        }
+    }
+    return (qtype == 1) ? MobSalvataggio(ch, cmd, arg, mob, type)
+                        : MobCaccia(ch, cmd, arg, mob, type);
+}
+
 MOBSPECIAL_FUNC(MobCaccia) {
     struct affected_type* af;
     struct char_data* t;
@@ -7056,6 +7076,9 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
     if(!char_is_live(mob->specials.quest_ref)) {
         unlink_quest_refs(mob);
+        if(type == EVENT_DEATH) {
+            mudlog(LOG_CHECK, "Quest: preda %s morta senza questante collegato, nessun premio.", GET_NAME(mob));
+        }
         if(type == EVENT_TICK) {
             rp = real_roomp(mob->in_room);
             if(rp && rp->people) {
@@ -7116,6 +7139,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                             send_to_char("\n\r$c0014Non puoi affrontare una sfida con quando segui qualcuno.$c0007\n\r", t);
                         }
 
+                        mudlog(LOG_CHECK, "Quest: %s uccide la preda in gruppo, nessun premio.", GET_NAME(t));
                         return FALSE;
                     }
 
@@ -7251,7 +7275,14 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 return TRUE;
             }
         }
+        /* preda uccisa dal suo cacciatore, ma senza piu' STATUS_QUEST: prima
+         * finiva qui in silenzio, ora lo dico al giocatore e lo scrivo nel log. */
+        mudlog(LOG_CHECK, "Quest: %s uccide la preda %s senza STATUS_QUEST, nessun premio.", GET_NAME(t), GET_NAME(ch));
+        send_to_char("\n\r$c0014La Gilda dei Mercenari non trova alcun incarico attivo a tuo nome: nessuna paga.$c0007\n\r", t);
     } else {
+        mudlog(LOG_CHECK, "Quest: preda %s di %s uccisa da altri (lastmkill '%s', stanza pg %ld, stanza preda %ld), nessun premio.",
+               GET_NAME(ch), GET_NAME(t), t->lastmkill != nullptr ? t->lastmkill : "-",
+               static_cast<long>(t->in_room), static_cast<long>(ch->in_room));
         send_to_char("\n\r$c0014Qualcun altro compie il tuo dovere e finisci senza paga.$c0007\n\r", t);
         unlink_quest_refs(t);
         affect_from_char(t, STATUS_QUEST);
