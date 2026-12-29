@@ -125,7 +125,6 @@ static const struct quest_zone_type quest_zones[] = {
     {  15800,  15999,   8, false, "il Palazzo degli Skexie", "7s e 14s w 7s 8w 8n 2w 3d", 0, 2 },  /* Skexie palace (max 50) */
     {   6222,   6499,   8, true , "il Regno degli Elfi", "4w 5n 2w n", 0, 2 },  /* Rhyana (max 52) */
     {   1800,   1899,   9, true , "il Circo", "5n w 3n", 2, 3 },  /* Circo (max 19) */
-    {  17000,  17099,  10, false, "la Montagna Piuma Bianca", "21w s w s w n 2w s 6w 3n 3e 2n e n e 2n e", 1, 2 },  /* White Plume Mtn (max 30) */
     {   1900,   1943,  10, false, "la Giungla del Culto", "9w 2n 2w n e n", 1, 2 },  /* Jungle Chult (max 40) */
     {  16000,  16099,  10, false, "le Montagne Orientali", "9e", 1, 2 },  /* Eastern Mountains (max 50) */
     {  16100,  16199,  10, true , "il Villaggio degli Tzigani", "11e n 2e 3n e n 5e s 3e", 1, 2 },  /* Tzigano (max 50) */
