@@ -1012,6 +1012,8 @@ struct char_data {
 	 * Sommate in SyncImmunities prima del cap PG. */
 	std::array<sh_int, kMaxResistTypes> edit_resistance;
 	std::array<sh_int, kMaxResistTypes> overedit_resistance;
+	// Solo corpi poly: CA naturale della forma, base di affect_total al posto di 100.
+	sh_int poly_base_ac;
 	struct char_eq_regen_data eq_regen;   /* APPLY_*_REGEN runtime (eq/affect) */
 	struct char_special_data specials;    /* Special plaing constant */
 	struct char_data* next_listener;       /* Prossimo che fa eavesdrop */

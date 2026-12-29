@@ -5622,7 +5622,7 @@ static void QuestParleyForgetAll(struct char_data* ch) {
  * Registrata alla scalatura della preda; usata dal gate per-slot per consentire
  * qualsiasi cambio eq che non accresca il potenziale oltre quello d'ingresso. */
 bool procarea_weapon_wieldable(struct char_data* ch, struct obj_data* obj);  /* snew.cpp */
-static constexpr float QUEST_HUNT_WEAR_POWER_SLACK = 75.0f;  /* come kProcSoloEntryPowerSlack */
+static constexpr float QUEST_HUNT_WEAR_POWER_SLACK = 75.0f;  /* stesso margine della Dimensione Effimera */
 
 static void QuestEntryPowerSet(struct char_data* ch) {
     if(ch == nullptr) { return; }

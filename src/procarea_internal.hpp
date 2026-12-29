@@ -7,12 +7,15 @@
 #include "procarea.hpp"
 #include "typedefs.hpp"
 #include <ctime>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 namespace Alarmud {
+
+struct ProcGearSnapshot; /* snew.cpp */
 
 namespace procarea_internal {
 
@@ -122,9 +125,11 @@ struct ProcAreaInstance {
 	time_t clear_active_since = 0;
 	std::string owner_name;
 	std::vector<std::string> member_names;
-	/** Potenza (ProcAreaPowerIndex) di ogni PG al suo primo ingresso nell'istanza,
-	 *  per nome del PG reale. Base del tetto wear (+75) dentro la dimensione. */
-	std::unordered_map<std::string, float> entry_power_by_pc;
+	/** Equip di ogni PG al suo primo ingresso nell'istanza, per nome del PG reale
+	 *  (da poly anche quello di prima di trasformarsi). Base del tetto wear e
+	 *  rientro (+75) dentro la dimensione. */
+	std::unordered_map<std::string, std::vector<std::shared_ptr<const ProcGearSnapshot>>>
+		entry_gear_by_pc;
 	std::vector<long> room_vnums;
 	std::vector<long> treasure_vnums;
 	std::unordered_set<long> treasure_claimed;

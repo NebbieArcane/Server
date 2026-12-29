@@ -602,20 +602,26 @@ $c0014Consigli$c0007
 $c0014Equipaggiamento dentro la dimensione$c0007
 Dentro la Dimensione Effimera puoi cambiare equipaggiamento
 liberamente su ogni slot (wear, wield, hold/grab, remove).
-Ogni PG ha pero' un tetto: la potenza del suo equipaggiamento non
-puo' superare di oltre 75 punti quella impressa al suo primo
-ingresso in quella dimensione. In gruppo ogni membro ha il suo
-tetto, calcolato sulla propria potenza d'ingresso.
+Ogni PG ha pero' un tetto: quello che indossa non puo' valere oltre
+75 punti piu' dell'equipaggiamento con cui e' entrato la prima volta
+in quella dimensione. In gruppo ogni membro ha il suo tetto.
+  - Il confronto e' fra equipaggiamenti, sul tuo PG vero e con i
+    tuoi edit: spell, buff, dispel e poly non lo spostano.
   - remove e' sempre libero.
-  - Se un pezzo porterebbe la potenza oltre il tetto, non viene
-    indossato e il gioco mostra la potenza che avresti e il limite
-    (es. 510 / 495).
+  - Puoi usare pezzi diversi da quelli d'ingresso, per esempio per
+    sostituire un pezzo rotto, purche' il totale resti nel tetto.
+  - Se un pezzo porterebbe oltre il tetto non viene indossato e il
+    gioco mostra il valore che avresti e il limite (es. 510 / 495).
   - Con wear all vengono indossati i pezzi che restano nel tetto;
     quelli che lo sforano vengono rifiutati uno per uno.
-  - Uscire e rientrare non cambia la potenza impressa all'ingresso.
-  - La potenza impressa all'ingresso conta gia' l'arma migliore che
-    puoi impugnare tra mano, inventario e borse: cambiare arma dentro
-    con una che avevi gia' non ti fa superare il tetto.
+  - All'ingresso conta gia' l'arma migliore che puoi impugnare tra
+    mano, inventario e borse: cambiare arma dentro con una che avevi
+    gia' non ti fa superare il tetto.
+  - Se entri in poly conta anche quello che avevi indosso prima di
+    trasformarti.
+  - Uscire e rientrare non cambia l'equipaggiamento d'ingresso: se
+    quello che indossi lo supera (in solitaria o in gruppo) non
+    rientri finche' non ti cambi.
 
 $c0014Dentro / con istanza attiva$c0007:
   dimensione info     - stato, nemici, tesori, portale, scorta
@@ -10691,6 +10697,12 @@ $c0013Vedi anche:$c0007 MONSUM ONE, MONSUM TWO, MONSUM THREE, MONSUM FOUR, MONSU
 |  Per ritornare nella tua forma naturale scrivi RETURN. Se ti
 |  trasformi in un mostro umanoide puoi anche pronunciare spell e
 |  perfino rubare se sei un ladro.
+|
+|  La forma conserva i tuoi bonus editpool (punti ferita, mana,
+|  movimento, rigenerazione, spellfail, bonus dispel e resistenze),
+|  con gli stessi limiti di resistenza del personaggio. La classe di
+|  armatura parte da quella naturale della forma, a cui si aggiungono
+|  equipaggiamento e incantesimi.
 |
 |  Ecco la lista:
 |

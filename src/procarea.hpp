@@ -212,10 +212,13 @@ bool procarea_is_generated_room(long vnum);
 [[nodiscard]] int procarea_dispel_chance_bonus(const char_data* victim);
 /** Aggiorna last_activity (e timer clear) per l'istanza che contiene vnum. */
 void procarea_touch_instance_activity(long vnum);
-/** In istanza: wear libero su ogni slot se, messo obj in pos, la potenza del PG
- *  non supera di oltre 75 punti quella impressa al suo primo ingresso.
+/** In istanza: wear libero su ogni slot se, messo obj in pos, l'equip del PG non
+ *  vale oltre 75 punti piu' di quello del suo primo ingresso (entrambi misurati
+ *  sul PG reale, con gli edit e senza spell).
  *  Se nega, manda il messaggio al PG. Fuori istanza ritorna sempre true. */
 bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos);
+/** Da chiamare prima che il poly sposti l'equip del PG nell'inventario della forma. */
+void procarea_note_pre_poly_gear(char_data* pc);
 void procarea_on_mob_death(struct char_data* victim);
 /** Tick AI scorta solitaria. true se ha consumato il pulse. */
 bool procarea_hireling_activity(char_data* ch);

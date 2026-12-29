@@ -969,7 +969,8 @@ void affect_total(struct char_data* ch) {
 
 	ch->tmpabilities = ch->abilities;
 	if(IS_PC(ch)) {
-		GET_AC(ch) = 100;
+		// Il poly riparte dalla CA naturale della forma.
+		GET_AC(ch) = IS_POLY(ch) ? ch->poly_base_ac : 100;
 		if(HasClass(ch, CLASS_MONK)) {
 			GET_AC(ch) -= MIN(150, (GET_LEVEL(ch, MONK_LEVEL_IND)*5));
 		}
