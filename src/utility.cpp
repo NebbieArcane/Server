@@ -83,7 +83,8 @@ struct quest_zone_type {
     short       reward_tier;
 };
 static const struct quest_zone_type* QuestZoneByVnum(int vnum);
-static const struct quest_zone_type* QuestZoneByRoomZone(int zone_idx);
+static const struct quest_zone_type* QuestZoneByRoomZone(int area_key);
+static int QuestRowFirstOfArea(int i);
 
 const char* zonename_by_room(int room) {
     const struct quest_zone_type* z = QuestZoneByVnum(room);
@@ -106,31 +107,35 @@ const char* zonename_by_room(int room) {
 static const struct quest_zone_type quest_zones[] = {
     {   7000,   7099,   1, false, "le Fogne", "6n 3e 3s 3e d", 1, 2 },  /* Fogne (max 5) */
     {   3900,   4099,   1, false, "le Miniere di Moria", "8e 3n", 2, 3 },  /* Moria 1-2 (max 8) */
-    {  21100,  21199,   1, false, "una Strada Antica", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s", 0, 2 },  /* Tor Ancient Road (max 60) */
-    {     50,    190,   1, true , "le Strade Carovaniere", "e", 2, 3 },  /* Le strade di Myst */
+    {  21100,  21184,   1, false, "una Strada Antica", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s", 0, 2 },  /* Tor Ancient Road (max 60) - sotto-range: senza il lago oscuro (oltre l'acqua) */
+    {  21186,  21199,   1, false, "una Strada Antica", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s e s", 0, 2 },  /* Tor Ancient Road (max 60) (segue) */
+    {     50,    109,   1, true , "le Strade Carovaniere", "e", 2, 3 },  /* Le strade di Myst - sotto-range: senza la torre sbilenca 110-121 */
     {   4100,   4199,   2, false, "le Miniere di Moria", "8e 8n 2w n 3w d", 0, 2 },  /* Moria 3-4 (max 60) */
     {   9200,   9399,   3, false, "la Casa dei Giganti delle Colline", "8e 10n 2e 3n", 1, 2 },  /* Hill Giant Smial (max 30) */
     {  21200,  21268,   4, false, "le Cave dei Trogloditi", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e 2s 2e 7s", 0, 1 },  /* Troglodyte (max 22) */
     {   5100,   5189,   4, false, "la Citta' dei Drow", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s 3e n d n 2d", 0, 0 },  /* drow city (max 25) */
     {  22600,  22699,   4, false, "la Foresta Elfica", "12w n", 0, 2 },  /* Elven Forest (max 55) */
     {   1700,   1799,   4, false, "il Monastero dei Monaci", "9w 2n 2w n 2e n", 0, 2 },  /* Monastero (max 61) */
-    {   7200,   7399,   6, false, "il Labirinto nelle Fogne", "6n 3e 3s 3e d w d n d", 1, 2 },  /* Labirinto fogne (max 14) */
+    {   7200,   7278,   6, false, "il Labirinto nelle Fogne", "6n 3e 3s 3e d w d n e s d", 1, 2 },  /* Labirinto fogne (max 14) - sotto-range: senza Realm of lost souls e Wall of the Abyss */
     {   5800,   5899,   6, false, "le Colline di Brea", "4w n w", 2, 3 },  /* Colline Brea (max 20) */
     {   1100,   1199,   6, true , "la Contea", "4w n w s", 2, 3 },  /* Contea (max 21) */
     {   4900,   4999,   6, false, "la Foresta di Gwyldan", "5s w", 2, 3 },  /* Foresta Gwyldan (max 25) */
     {  11000,  11099,   6, false, "il Maniero di Lord Python", "8e s 2e 2s", 2, 3 },  /* Castle Python (max 25) */
-    {   5000,   5099,   6, false, "il Grande Deserto dell'Est", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e", 0, 0 },  /* Great Eastern Desert (max 50) */
+    {   5000,   5088,   6, false, "il Grande Deserto dell'Est", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e", 0, 0 },  /* Great Eastern Desert (max 50) - sotto-range: senza gli angoli 5089-5093 */
+    {   5094,   5099,   6, false, "il Grande Deserto dell'Est", "11e n 2e 3n e n 5e s 2e s 2e s 8e 2s 5w 4s e", 0, 0 },  /* Great Eastern Desert (max 50) (segue) */
     {   1400,   1499,   6, true , "la Scacchiera", "5n 3w u", 1, 2 },  /* Scacchiera (max 51) */
     {   5300,   5399,   8, false, "la Grande Piramide", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 5s w u", 0, 0 },  /* Grande Piramide (max 33) */
     {  15800,  15999,   8, false, "il Palazzo degli Skexie", "7s e 14s w 7s 8w 8n 2w 3d", 0, 2 },  /* Skexie palace (max 50) */
     {   6222,   6499,   8, true , "il Regno degli Elfi", "4w 5n 2w n", 0, 2 },  /* Rhyana (max 52) */
     {   1800,   1899,   9, true , "il Circo", "5n w 3n", 2, 3 },  /* Circo (max 19) */
-    {  17000,  17099,  10, false, "la Montagna Piuma Bianca", "21w s w s w n 2w s 6w 3n 3e 2n e n e 2n e", 1, 2 },  /* White Plume Mtn (max 30) */
     {   1900,   1943,  10, false, "la Giungla del Culto", "9w 2n 2w n e n", 1, 2 },  /* Jungle Chult (max 40) */
     {  16000,  16099,  10, false, "le Montagne Orientali", "9e", 1, 2 },  /* Eastern Mountains (max 50) */
     {  16100,  16199,  10, true , "il Villaggio degli Tzigani", "11e n 2e 3n e n 5e s 3e", 1, 2 },  /* Tzigano (max 50) */
     {  18000,  18299,  10, true , "Mordilnia", "7s e 9s", 1, 2 },  /* Mordilnia (max 51) */
-    {  13300,  13699,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) */
+    {  13300,  13377,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) - sotto-range: senza Dark River e canyon */
+    {  13391,  13494,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) (segue) */
+    {  13500,  13671,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) (segue) */
+    {  13676,  13699,  10, true , "Nuova Thalos", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 3e", 0, 2 },  /* New Thalos (max 55) (segue) */
     {   7400,   7499,  12, false, "i Tunnels", "6n 3e 3s 3e d w d 2w d", 1, 2 },  /* Tunnels (max 14) */
     {  16900,  16999,  12, true , "la Citta' dei Licantropi", "7s e 14s w 10s w 4s e 6s e 9s", 1, 2 },  /* Licantropia (max 25) */
     {   6800,   6899,  12, false, "Arctica", "4w 14n", 1, 2 },  /* Arctica (max 28) */
@@ -160,28 +165,42 @@ static const struct quest_zone_type quest_zones[] = {
     {  32800,  32899,  23, true , "la Foresta Incantata", "7s e 14s w 10s 4w 2s w 6s 2e s w 3s", 0, 2 },  /* Foresta Incantata (max 50) */
     {  24700,  24799,  24, false, "le Catacombe di Myst", "6n 3e 5s e 2s e", 0, 2 },  /* Catacombe Myst (max 37) */
     {    900,    998,  24, false, "i Rifugi Oscuri", "21w s w s w n 2w s 3w s", 0, 1 },  /* Rifugi Oscuri (max 52) */
-    {   5400,   5499,  25, false, "una Pista Battuta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s", 0, 2 },  /* pista battuta (max 35) */
+    /* --- regione pigmei 5400-5699: sotto-aree per nome reale delle stanze. Le zone
+     * di runtime (5400-5499, 5500-5599, 5600-5699) non seguono la geografia: una
+     * sotto-area a cavallo di due zone e' spezzata in due righe con stesso nome e
+     * rotta. L'ordine delle righe dentro una zona e' il numero di sotto-area nel
+     * descrittore (vedi QuestAreaKeyByVnum): NON riordinare, aggiungere in coda. */
+    {   5400,   5430,  25, false, "una Pista Battuta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s", 0, 2 },  /* zona 5400 #0: pista, sentiero, accampamento */
+    {   5431,   5469,  28, false, "il Rio Negro", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e", 0, 2 },  /* zona 5400 #1: acquitrino, rio negro, isolotto */
+    {   5470,   5499,  35, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e", 0, 1 },  /* zona 5400 #2: Amazonia e capanne */
     {   4700,   4799,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) */
     {   8400,   8499,  25, false, "il Canyon del Drago di Pietra", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe", 0, 0 },  /* Canyon drago pietra (max 55) */
     {  21000,  21099,  25, false, "la Strada di Ershteep", "7s e 14s w 10s 4w 2s 4w n", 0, 2 },  /* Ershteep (max 55) */
-    {   3300,   3399,  26, false, "il Palazzo dei Principi", "9n", 1, 2 },  /* Palazzo Principi (max 52) */
+    {   3300,   3345,  26, false, "il Palazzo dei Principi", "9n", 1, 2 },  /* Palazzo Principi (max 52) - sotto-range: senza le Prigioni 3346-3349 */
+    {   3350,   3399,  26, false, "il Palazzo dei Principi", "9n", 1, 2 },  /* Palazzo Principi (max 52) (segue) */
     {  13755,  13779,  27, false, "l'Ade", "21w s w s w n 2w s 6w 3n 2e n", 0, 2 },  /* Ade (max 42) */
     {   4600,   4699,  27, false, "la Piana della Battaglia", "11e s", 0, 1 },  /* Piana Battaglia (max 51) */
     {   2800,   2899,  28, false, "le terre di Emerald", "4w n w 2n 5e", 1, 1 },  /* Emerald (max 51) */
     {  21800,  21899,  28, false, "Sauria", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e n 4e u 3n 2e d 7n e 5n 4w s", 0, 1 },  /* Sauria (max 51) */
     {   6200,   6221,  29, false, "l'Oscura Boscaglia", "12w 2s 2w s e", 1, 2 },  /* Oscura Boscaglia (max 38) */
     {   7600,   7699,  30, false, "Nastrond", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Nastrond (max 39) */
-    {  18500,  18599,  30, false, "il Fiume di Nebbia", "21w s w s w n 2w s 6w 3n 2e s", 0, 2 },  /* FogRiver (max 55) */
+    {  18500,  18529,  30, false, "il Fiume di Nebbia", "21w s w s w n 2w s 6w 3n 2e s", 0, 2 },  /* FogRiver (max 55) - sotto-range: senza Foresta dei Funghi e Sahuagin (oltre l'acqua) */
     {   3400,   3499,  30, false, "il Territorio di Ator", "6n 3e 5s", 0, 2 },  /* Ator (max 60) */
     {  19800,  19899,  34, false, "Guaracanos", "21w s w s w n 2w s 6w s", 0, 0 },  /* Guaracanos Grotte (max 45) */
     {  27500,  27599,  34, true , "Droll Gleinas", "11e n e 2n w 3n", 1, 2 },  /* Droll Gleinas (max 50) */
     {   7700,   7799,  35, false, "Utgard", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Utgard (max 35) */
-    {   5500,   5599,  35, false, "l'acquitrino", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s", 0, 0 },  /* acquitrino (max 40) */
+    {   5512,   5558,  35, false, "la Giungla di Amazonia", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s", 0, 1 },  /* zona 5500 #0: giungla (ex 'acquitrino') */
+    {   5500,   5511,  35, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e", 0, 1 },  /* zona 5500 #1: Regina, Sala del Trono */
+    {   5559,   5599,  35, false, "il Labirinto Tolteco", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s w 4s 2e s w s 4e", 0, 0 },  /* zona 5500 #2: labirinto */
     {   6100,   6199,  35, false, "il Regno dei Sogni", "21w s w s w n 2w s w", 0, 2 },  /* Hypnos (max 51) */
     {  24800,  25099,  35, false, "l'Abisso", "6n 3e 3s 3e d w d n 3d n w 2n 2d 2n 2w", 0, 0 },  /* Abyss (max 59) */
-    {  24000,  24099,  36, true , "l'Accademia di Magia", "9e n", 1, 2 },  /* Accademia di magia (max 61) */
-    {   5600,   5699,  39, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e n 4e n e 5s d", 0, 1 },  /* Villaggio pigmei (max 51) */
-    {  16600,  16699,  45, false, "la Torre dell'Hoeur", "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s", 0, 0 },  /* Hoeur (max 60) */
+    {  24000,  24078,  36, true , "l'Accademia di Magia", "9e n", 1, 2 },  /* Accademia di magia (max 61) - sotto-range: senza la sala dell'oracolo (oltre l'acqua) */
+    {  24080,  24099,  36, true , "l'Accademia di Magia", "9e n", 1, 2 },  /* Accademia di magia (max 61) (segue) */
+    {   5607,   5627,  39, false, "il Fiume Sotterraneo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s w 4s 2e s w s 6e n e w 2s u d", 0, 0 },  /* zona 5600 #0: fiume e polla sotterranea (ex 'Villaggio Pigmeo'), serve respirare sott'acqua */
+    {   5600,   5606,  35, false, "il Labirinto Tolteco", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s w 4s 2e s w s 4e", 0, 0 },  /* zona 5600 #1: fine labirinto, Rovine, Tempio Serpente */
+    {   5628,   5643,  39, false, "la Valle Perduta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s w 4s 2e s w s 2e 4s w", 0, 0 },  /* zona 5600 #2: Valle perduta, gola dell'Olduvai */
+    {   5644,   5699,  39, false, "le Antiche Grotte Preistoriche", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s w 4s 2e s w s 2e 4s 3w s 3e s", 0, 0 },  /* zona 5600 #3: grotte preistoriche */
+    {  16600,  16631,  45, false, "la Torre dell'Hoeur", "21w s w s w n 2w s 6w 3n 3w s 3w s 3w s", 0, 0 },  /* Hoeur (max 60) - sotto-range: senza l'interno oltre La Tenebra (sott'acqua) */
 };
 
 static const struct quest_zone_type* QuestZoneByVnum(int vnum) {
@@ -196,22 +215,152 @@ static const struct quest_zone_type* QuestZoneByVnum(int vnum) {
 /* room->zone (indice runtime, volatile) -> vnum di base dal zone_table VIVO
  * -> entry stabile per range vnum. Cosi' l'ordine di caricamento del mondo
  * non puo' piu' disallineare nome/rotta/band/tier. */
-static const struct quest_zone_type* QuestZoneByRoomZone(int zone_idx) {
-    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+static const struct quest_zone_type* QuestZoneByRoomZone(int area_key) {
+    /* area_key = zona_runtime + QUEST_AREA_MUL * n: n-esima riga (in ordine di
+     * tabella) il cui da_vnum cade nella zona. Una chiave senza sotto-area
+     * (n = 0) e' la prima riga: vale per le zone a riga unica e per i
+     * descrittori salvati prima delle sotto-aree. */
+    if(area_key < 0) {
+        return nullptr;
+    }
+    const int zone_idx = area_key % QUEST_AREA_MUL;
+    const int sub      = area_key / QUEST_AREA_MUL;
+    if(zone_idx > top_of_zone_table) {
         return nullptr;
     }
     const int lo = zone_table[zone_idx].bottom;
     const int hi = zone_table[zone_idx].top;
     const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
+    const struct quest_zone_type* first = nullptr;
+    int n = 0;
     for(int i = 0; i < NZ; i++) {
         if(quest_zones[i].da_vnum >= lo && quest_zones[i].da_vnum <= hi) {
-            return &quest_zones[i];
+            if(first == nullptr) {
+                first = &quest_zones[i];
+            }
+            if(n == sub) {
+                return &quest_zones[i];
+            }
+            n++;
         }
     }
-    return nullptr;
+    return first;  /* sotto-area inesistente: ripiego sulla prima riga della zona */
+}
+
+/* Chiave d'area (zona_runtime + QUEST_AREA_MUL * n) della stanza vnum, -1 se
+ * la stanza non esiste. Fuori dalle zone-quest ritorna la sola zona. */
+int QuestAreaKeyByVnum(int vnum) {
+    const struct room_data* const rp = real_roomp(vnum);
+    if(rp == nullptr) {
+        return -1;
+    }
+    const int zone_idx = rp->zone;
+    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+        return -1;
+    }
+    const int lo = zone_table[zone_idx].bottom;
+    const int hi = zone_table[zone_idx].top;
+    const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
+    int n = 0;
+    for(int i = 0; i < NZ; i++) {
+        if(quest_zones[i].da_vnum >= lo && quest_zones[i].da_vnum <= hi) {
+            if(vnum >= quest_zones[i].da_vnum && vnum <= quest_zones[i].a_vnum) {
+                return zone_idx + QUEST_AREA_MUL * n;
+            }
+            n++;
+        }
+    }
+    return zone_idx;
+}
+
+/* Range vnum dell'area dentro la zona di runtime: dal primo all'ultimo vnum
+ * delle sue righe che cadono nella zona (un'area puo' avere piu' righe per
+ * lasciare fuori dei pezzi: usare QuestRoomInArea per la singola stanza).
+ * Senza riga vale l'intera zona. false se la zona non esiste. */
+bool QuestAreaRange(int area_key, int* lo_out, int* hi_out) {
+    if(area_key < 0 || lo_out == nullptr || hi_out == nullptr) {
+        return false;
+    }
+    const int zone_idx = area_key % QUEST_AREA_MUL;
+    if(zone_idx > top_of_zone_table) {
+        return false;
+    }
+    const int zlo = zone_table[zone_idx].bottom;
+    const int zhi = zone_table[zone_idx].top;
+    int lo = zlo;
+    int hi = zhi;
+    const struct quest_zone_type* const z = QuestZoneByRoomZone(area_key);
+    if(z != nullptr) {
+        const int NZ = static_cast<int>(sizeof(quest_zones) / sizeof(quest_zones[0]));
+        const int area = QuestRowFirstOfArea(static_cast<int>(z - quest_zones));
+        lo = z->da_vnum;
+        hi = z->a_vnum;
+        for(int i = 0; i < NZ; i++) {
+            if(quest_zones[i].da_vnum >= zlo && quest_zones[i].da_vnum <= zhi && QuestRowFirstOfArea(i) == area) {
+                lo = MIN(lo, quest_zones[i].da_vnum);
+                hi = MAX(hi, quest_zones[i].a_vnum);
+            }
+        }
+        lo = MAX(lo, zlo);
+        hi = MIN(hi, zhi);
+    }
+    *lo_out = lo;
+    *hi_out = hi;
+    return hi >= lo;
+}
+
+/* true se la stanza appartiene all'area della chiave (una qualunque delle sue
+ * righe). Le stanze di una zona-quest non coperte da alcuna riga sono fuori da
+ * ogni meta. Se la chiave non e' una zona-quest non filtra. */
+bool QuestRoomInArea(int vnum, int area_key) {
+    const struct quest_zone_type* const z = QuestZoneByRoomZone(area_key);
+    if(z == nullptr) {
+        return true;
+    }
+    const struct quest_zone_type* const zv = QuestZoneByVnum(vnum);
+    if(zv == nullptr) {
+        return false;
+    }
+    return QuestRowFirstOfArea(static_cast<int>(z - quest_zones))
+        == QuestRowFirstOfArea(static_cast<int>(zv - quest_zones));
+}
+
+/* Nome gdr dell'area, nullptr se la chiave non corrisponde a una zona-quest. */
+const char* QuestAreaName(int area_key) {
+    const struct quest_zone_type* const z = QuestZoneByRoomZone(area_key);
+    return (z != nullptr && z->gdr_name != nullptr && z->gdr_name[0] != '\0') ? z->gdr_name : nullptr;
 }
 
 bool QuestRoomReachable(long vnum, bool tree_ok);  /* spec_procs3.cpp */
+
+/* Indice della prima riga di quest_zones[] con lo stesso nome E la stessa
+ * rotta della riga i: righe cosi' sono pezzi della stessa area (spezzata fra
+ * due zone di runtime). Per le aree a riga unica ritorna i. */
+static int QuestRowFirstOfArea(int i) {
+    for(int j = 0; j < i; j++) {
+        if(strcmp(quest_zones[j].gdr_name, quest_zones[i].gdr_name) == 0
+                && strcmp(quest_zones[j].route, quest_zones[i].route) == 0) {
+            return j;
+        }
+    }
+    return i;
+}
+
+/* true se le due chiavi d'area indicano la stessa meta: stessa riga, oppure
+ * due pezzi della stessa area spezzata fra due zone. Senza riga confronta le
+ * sole zone di runtime. */
+bool QuestSameArea(int key_a, int key_b) {
+    if(key_a < 0 || key_b < 0) {
+        return false;
+    }
+    const struct quest_zone_type* const za = QuestZoneByRoomZone(key_a);
+    const struct quest_zone_type* const zb = QuestZoneByRoomZone(key_b);
+    if(za == nullptr || zb == nullptr) {
+        return (key_a % QUEST_AREA_MUL) == (key_b % QUEST_AREA_MUL);
+    }
+    return QuestRowFirstOfArea(static_cast<int>(za - quest_zones))
+        == QuestRowFirstOfArea(static_cast<int>(zb - quest_zones));
+}
 
 /* Stanza casuale in una zona bersaglio adatta al livello. rescue_only limita al
  * pool basse-medie (salvataggio); la caccia usa tutte le zone. tree_ok: il
@@ -225,6 +374,9 @@ int RandomRoomByLevel(int level, bool rescue_only, bool tree_ok) {
     for(int i = 0; i < NZ && ne < 128; i++) {
         if(rescue_only && !quest_zones[i].rescue_ok) {
             continue;
+        }
+        if(QuestRowFirstOfArea(i) != i) {
+            continue;  /* altra riga di un'area gia' contata: non pesa due volte */
         }
         if(quest_zones[i].minlvl <= level) {
             eligible[ne++] = i;
@@ -247,9 +399,29 @@ int RandomRoomByLevel(int level, bool rescue_only, bool tree_ok) {
 
     /* alcune zone eleggibili, dentro ognuna alcune stanze valide (anti-hang) */
     for(int zt = 0; zt < 40; zt++) {
-        const struct quest_zone_type& z = quest_zones[eligible[number(0, ne - 1)]];
+        const int zi = eligible[number(0, ne - 1)];
+        /* un'area spezzata su due zone ha piu' righe (stesso nome e rotta): e'
+         * una meta sola, la stanza si pesca su tutte le sue righe */
+        int span = 0;
+        for(int k = zi; k < NZ; k++) {
+            if(QuestRowFirstOfArea(k) == zi) {
+                span += quest_zones[k].a_vnum - quest_zones[k].da_vnum + 1;
+            }
+        }
         for(int rt = 0; rt < 40; rt++) {
-            const int r = number(z.da_vnum, z.a_vnum);
+            int pick = number(0, span - 1);
+            int r = -1;
+            for(int k = zi; k < NZ; k++) {
+                if(QuestRowFirstOfArea(k) != zi) {
+                    continue;
+                }
+                const int len = quest_zones[k].a_vnum - quest_zones[k].da_vnum + 1;
+                if(pick < len) {
+                    r = quest_zones[k].da_vnum + pick;
+                    break;
+                }
+                pick -= len;
+            }
             struct room_data* rp = real_roomp(r);
             if(rp && !IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)
                && rp->sector_type != SECT_UNDERWATER

@@ -26,6 +26,7 @@ bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos
 bool QuestObjPickupBlocked(struct char_data* ch, struct obj_data* obj);
 std::string QuestHintLine(struct char_data* ch);
 int QuestTargetZoneIndex(struct char_data* ch);
+int QuestTargetAreaKey(struct char_data* ch);
 struct obj_data* QuestGiveAtlasPage(struct char_data* ch, int zone_idx);
 bool QuestHintAlreadyGiven(struct char_data* ch);
 void QuestHintMarkGiven(struct char_data* ch);
@@ -104,6 +105,7 @@ OBJSPECIAL_FUNC(thion_loader);
 MOBSPECIAL_FUNC(AssignQuest);
 MOBSPECIAL_FUNC(MobCaccia);
 MOBSPECIAL_FUNC(MobSalvataggio);
+MOBSPECIAL_FUNC(MobQuestFissa);
 MOBSPECIAL_FUNC(timnus);
 OBJSPECIAL_FUNC(trap_obj);
 void trap_obj_damage(struct char_data* v, int damtype, int amnt, struct obj_data* t) ;

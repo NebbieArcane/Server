@@ -86,7 +86,16 @@ int DetermineExp(struct char_data* mob, int exp_flags);
 int dice(int number, int size);
 const char* zonename_by_room(int room);
 int RandomRoomByLevel(int level, bool rescue_only, bool tree_ok);
-/** Direzioni atlante da Il Crocevia all'ingresso zona (indice runtime), o nullptr. */
+/** Chiave d'area delle quest fisse: zona_runtime + QUEST_AREA_MUL * sotto-area.
+ *  Le funzioni Quest* qui sotto accettano la chiave; una zona semplice (senza
+ *  sotto-area) resta valida ed equivale alla prima riga della zona. */
+constexpr int QUEST_AREA_MUL = 1000;
+int QuestAreaKeyByVnum(int vnum);
+bool QuestAreaRange(int area_key, int* lo_out, int* hi_out);
+const char* QuestAreaName(int area_key);
+bool QuestSameArea(int key_a, int key_b);
+bool QuestRoomInArea(int vnum, int area_key);
+/** Direzioni atlante da Il Crocevia all'ingresso dell'area (chiave d'area), o nullptr. */
 const char* QuestAtlasRoute(int zone_idx);
 /** Malus di banda al premio equip per zona (vicinanza+difficolta'); 0 se piena. */
 int QuestZoneBandMalus(int zone_idx);

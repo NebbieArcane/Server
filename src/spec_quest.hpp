@@ -13,6 +13,7 @@ namespace Alarmud {
 MOBSPECIAL_FUNC(AssignQuest);
 MOBSPECIAL_FUNC(MobCaccia);
 MOBSPECIAL_FUNC(MobSalvataggio);
+MOBSPECIAL_FUNC(MobQuestFissa);
 ROOMSPECIAL_FUNC(MobKillInRoom);
 MOBSPECIAL_FUNC(ItemGiven);
 OBJSPECIAL_FUNC(ItemPut);
