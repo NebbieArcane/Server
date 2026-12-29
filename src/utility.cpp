@@ -308,6 +308,22 @@ static int QuestRowFirstOfArea(int i) {
     return i;
 }
 
+/* true se le due chiavi d'area indicano la stessa meta: stessa riga, oppure
+ * due pezzi della stessa area spezzata fra due zone. Senza riga confronta le
+ * sole zone di runtime. */
+bool QuestSameArea(int key_a, int key_b) {
+    if(key_a < 0 || key_b < 0) {
+        return false;
+    }
+    const struct quest_zone_type* const za = QuestZoneByRoomZone(key_a);
+    const struct quest_zone_type* const zb = QuestZoneByRoomZone(key_b);
+    if(za == nullptr || zb == nullptr) {
+        return (key_a % QUEST_AREA_MUL) == (key_b % QUEST_AREA_MUL);
+    }
+    return QuestRowFirstOfArea(static_cast<int>(za - quest_zones))
+        == QuestRowFirstOfArea(static_cast<int>(zb - quest_zones));
+}
+
 /* Stanza casuale in una zona bersaglio adatta al livello. rescue_only limita al
  * pool basse-medie (salvataggio); la caccia usa tutte le zone. tree_ok: il
  * questante ha tree travel, valgono anche le stanze tra gli alberi. -1 se nulla. */
