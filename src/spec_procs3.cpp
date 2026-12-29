@@ -5270,9 +5270,14 @@ static void QuestLinkedInZone(long from, bool tree_ok, std::unordered_set<long>&
 }
 
 /* true se vnum e' una stanza adatta a ospitare preda, disperso o oggetto. */
-static bool QuestSpawnRoomOk(int vnum, int zone_idx, bool tree_ok) {
+static bool QuestSpawnRoomOk(int vnum, int area_key, bool tree_ok) {
     struct room_data* rp = real_roomp(vnum);
-    if(rp == nullptr || rp->zone != zone_idx) {
+    if(rp == nullptr || rp->zone != area_key % QUEST_AREA_MUL) {
+        return false;
+    }
+    /* dentro una delle righe dell'area: i pezzi lasciati fuori dai sotto-range
+     * (parti oltre l'acqua, pezzi di zona con un altro nome) non sono meta */
+    if(!QuestRoomInArea(vnum, area_key)) {
         return false;
     }
     /* stanza effettivamente usata: deve avere una descrizione pertinente
@@ -5330,11 +5335,10 @@ static int QuestRandomRoomInZone(int area_key, bool tree_ok, const std::unordere
     if(!QuestAreaRange(area_key, &lo, &hi)) {
         return -1;
     }
-    const int zone_idx = area_key % QUEST_AREA_MUL;
     if(only != nullptr) {
         std::vector<int> cand;
         for(const long v : *only) {
-            if(v >= lo && v <= hi && QuestSpawnRoomOk(static_cast<int>(v), zone_idx, tree_ok)) {
+            if(v >= lo && v <= hi && QuestSpawnRoomOk(static_cast<int>(v), area_key, tree_ok)) {
                 cand.push_back(static_cast<int>(v));
             }
         }
@@ -5345,7 +5349,7 @@ static int QuestRandomRoomInZone(int area_key, bool tree_ok, const std::unordere
     }
     for(int tries = 0; tries < 300; tries++) {
         const int vnum = number(lo, hi);
-        if(QuestSpawnRoomOk(vnum, zone_idx, tree_ok)) {
+        if(QuestSpawnRoomOk(vnum, area_key, tree_ok)) {
             return vnum;
         }
     }

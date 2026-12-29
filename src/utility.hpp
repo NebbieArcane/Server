@@ -94,6 +94,7 @@ int QuestAreaKeyByVnum(int vnum);
 bool QuestAreaRange(int area_key, int* lo_out, int* hi_out);
 const char* QuestAreaName(int area_key);
 bool QuestSameArea(int key_a, int key_b);
+bool QuestRoomInArea(int vnum, int area_key);
 /** Direzioni atlante da Il Crocevia all'ingresso dell'area (chiave d'area), o nullptr. */
 const char* QuestAtlasRoute(int zone_idx);
 /** Malus di banda al premio equip per zona (vicinanza+difficolta'); 0 se piena. */
