@@ -5700,12 +5700,8 @@ void QuestHuntTryParley(struct char_data* mob) {
         if(t->desc != nullptr) {
             t->desc->wait = 1;
             char pending[MAX_STRING_LENGTH];
-            bool dropped = false;
             while(get_from_q(&t->desc->input, pending)) {
-                dropped = true;
-            }
-            if(dropped) {
-                send_to_char("$c0008(I comandi che avevi in coda vengono annullati.)$c0007\n\r", t);
+                /* scarto i comandi in coda */
             }
         }
         send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'aria e' tesa....$c0007\n\r", t);
