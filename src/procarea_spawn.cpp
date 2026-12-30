@@ -5588,21 +5588,16 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 12-15, max banda 15);
      * ricerca (qtype 2) arriva fino a fucsia (banda 19). */
     const int max_band = (qtype == 1) ? 15 : (PROCAREA_TEMPLATE_BANDS - 1);
-    int base_band;
-    int crystal_idx;
-    if(qtype == 0) {
-        base_band = effective_band_from_power(ProcAreaPowerIndex(ch));
-        crystal_idx = static_cast<int>(ProcCrystalTier::Orange);
-    } else {
-        /* salvataggio e ricerca: la banda minore fra livello e potenza. Il
-         * livello impedisce premi da fascia alta ai livelli bassi, la potenza
-         * impedisce premi da fascia alta a chi non e' forte (prima contava il
-         * solo livello: un principe partiva sempre dalla fascia 20). */
-        const int level_band = ((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50;
-        const int power_band = effective_band_from_power(ProcAreaPowerIndex(ch));
-        base_band = std::clamp(std::min(level_band, power_band), 0, max_band);
-        crystal_idx = std::clamp(base_band / 4, 0, PROCAREA_CRYSTAL_COUNT - 1);
-    }
+    /* La banda di partenza e' la minore fra quella del livello e quella della
+     * potenza, per tutti i tipi di quest. Il livello impedisce premi da fascia
+     * alta ai livelli bassi ben equipaggiati, la potenza a chi non e' forte. */
+    const int level_band = ((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50;
+    const int power_band = effective_band_from_power(ProcAreaPowerIndex(ch));
+    const int base_band = std::clamp(std::min(level_band, power_band), 0, max_band);
+    /* caccia: sempre cristallo arancione. Salvataggio e ricerca: dalla banda. */
+    const int crystal_idx = (qtype == 0)
+        ? static_cast<int>(ProcCrystalTier::Orange)
+        : std::clamp(base_band / 4, 0, PROCAREA_CRYSTAL_COUNT - 1);
 
     int band_shift = 0;
     {
