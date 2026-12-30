@@ -2510,10 +2510,80 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 	lo = std::min(lo, hi);
 }
 
+/* Premi di salvataggio e ricerca della Gilda (mint_quest_reward): la banda viene
+ * dal livello, quindi il valore massimo di alcuni effetti ha un tetto, pari al
+ * massimo che l'effetto avrebbe nella banda di tetto. Il minimo continua a
+ * crescere con la banda, mai oltre il massimo. Per i principi la potenza alza il
+ * tetto (power_band): piu' sono forti, piu' il premio si apre. Attivo solo finche'
+ * vive un ProcQuestRewardCapScope: caccia e Dimensioni Effimere non lo usano.
+ * Hitroll, damroll, spellpower e combinazioni non hanno tetto qui. */
+static bool g_quest_reward_cap_active = false;
+static int g_quest_reward_cap_power_band = -1;
+
+struct ProcQuestRewardCapScope {
+	ProcQuestRewardCapScope(bool active, int power_band) {
+		g_quest_reward_cap_active = active;
+		g_quest_reward_cap_power_band = power_band;
+	}
+	~ProcQuestRewardCapScope() {
+		g_quest_reward_cap_active = false;
+		g_quest_reward_cap_power_band = -1;
+	}
+	ProcQuestRewardCapScope(const ProcQuestRewardCapScope&) = delete;
+	ProcQuestRewardCapScope& operator=(const ProcQuestRewardCapScope&) = delete;
+};
+
+/** Banda (0-19) del tetto, -1 = nessun tetto. Nei commenti la fascia (banda + 1). */
+[[nodiscard]] static int procarea_quest_reward_cap_band(int location) {
+	switch(location) {
+	case APPLY_HIT:
+		return 6;   /* fascia 7 */
+	case APPLY_HIT_REGEN:
+	case APPLY_MANA:
+		return 7;   /* fascia 8 */
+	case APPLY_MANA_REGEN:
+		return 8;   /* fascia 9 */
+	case APPLY_SAVE_ALL:
+		return 4;   /* fascia 5 */
+	case APPLY_SPELLFAIL:
+		return 5;   /* fascia 6 */
+	default:
+		return -1;
+	}
+}
+
+[[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
+															  int& lo, int& hi, int& sign);
+
 /** Range del |valore| tirato per un bonus premio + segno (+1/-1). false = location senza
  *  tiro (valore fisso 1). Unica fonte dei range: la usano il tiro e il riassunto qualita'. */
 [[nodiscard]] static bool procarea_shield_modifier_range(int location, int band, bool is_shield,
 														 int& lo, int& hi, int& sign) {
+	if(!procarea_shield_modifier_range_base(location, band, is_shield, lo, hi, sign)) {
+		return false;
+	}
+	if(!g_quest_reward_cap_active) {
+		return true;
+	}
+	const int table_band = procarea_quest_reward_cap_band(location);
+	if(table_band < 0) {
+		return true;
+	}
+	const int cap_band = std::max(table_band, g_quest_reward_cap_power_band);
+	if(band > cap_band) {
+		int cap_lo = 1;
+		int cap_hi = 1;
+		int cap_sign = 1;
+		if(procarea_shield_modifier_range_base(location, cap_band, is_shield, cap_lo, cap_hi, cap_sign)) {
+			hi = std::min(hi, cap_hi);
+			lo = std::min(lo, hi);
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
+															  int& lo, int& hi, int& sign) {
 	const float scale = procarea_shield_band_factor(band);
 	sign = 1;
 
@@ -5588,12 +5658,12 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 12-15, max banda 15);
      * ricerca (qtype 2) arriva fino a fucsia (banda 19). */
     const int max_band = (qtype == 1) ? 15 : (PROCAREA_TEMPLATE_BANDS - 1);
-    /* La banda di partenza e' la minore fra quella del livello e quella della
-     * potenza, per tutti i tipi di quest. Il livello impedisce premi da fascia
-     * alta ai livelli bassi ben equipaggiati, la potenza a chi non e' forte. */
+    /* Caccia: banda minore fra livello e potenza (il livello impedisce premi da
+     * fascia alta ai livelli bassi ben equipaggiati). Salvataggio e ricerca: banda
+     * dal livello, con i tetti per effetto (procarea_quest_reward_cap_band). */
     const int level_band = ((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50;
     const int power_band = effective_band_from_power(ProcAreaPowerIndex(ch));
-    const int base_band = std::clamp(std::min(level_band, power_band), 0, max_band);
+    const int base_band = std::clamp((qtype == 0) ? std::min(level_band, power_band) : level_band, 0, max_band);
     /* caccia: sempre cristallo arancione. Salvataggio e ricerca: dalla banda. */
     const int crystal_idx = (qtype == 0)
         ? static_cast<int>(ProcCrystalTier::Orange)
@@ -5610,6 +5680,13 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
         }
     }
     const int band = std::clamp(base_band + band_shift - band_malus, 0, max_band);
+
+    /* Principi: la potenza alza i tetti, con lo stesso tiro e la stessa fascia di
+     * zona della banda. Sotto il livello 51 vale la sola tabella. */
+    const int cap_power_band = (lvl >= PROCAREA_PC_MAX_LEVEL)
+        ? std::clamp(power_band + band_shift - band_malus, 0, max_band)
+        : -1;
+    const ProcQuestRewardCapScope quest_caps(qtype != 0, cap_power_band);
 
     bool is_shield = false;
     ProcRewardGearSlot slot = ProcRewardGearSlot::Light;
