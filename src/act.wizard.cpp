@@ -1591,6 +1591,11 @@ ACTION_FUNC(do_trans) {
 			return;
 		}
 		act("$n viene risucchiato dalla nebbia.", FALSE, vict, 0, 0, TO_ROOM);
+		/* chi viene spostato smette di combattere, e chi lo attaccava pure */
+		if(vict->specials.fighting) {
+			stop_fighting(vict);
+		}
+		StopAllFightingWith(vict);
 		char_from_room(vict);
 		char_to_room(vict, dest);
 		act("$n prende forma davanti a te.", FALSE, vict, 0, 0, TO_ROOM);

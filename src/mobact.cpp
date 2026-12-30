@@ -402,6 +402,9 @@ void mobile_activity(struct char_data* ch) {
 			   "Invalid char in mobile_activity (%s).", __FILE__);
 		return;
 	}
+	if(char_pending_extract(ch)) {
+		return;
+	}
 
 	SetStatus("mobile_activity started", ch->player.short_descr);
 
@@ -445,7 +448,8 @@ void mobile_activity(struct char_data* ch) {
 			nRetVal = (*mob_index[ ch->nr ].func)(ch, 0, "", ch, EVENT_TICK);
 			PopStatus();
 			SetStatus(STATUS_ENDSPEC, nullptr);
-			if(nRetVal) {
+			/* lo special puo' aver messo ch in coda di estrazione anche tornando FALSE */
+			if(nRetVal || char_pending_extract(ch)) {
 				return;
 			}
 		}

@@ -1272,7 +1272,7 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	/* Un solo indizio (la mappa) per incarico, e nessuno a quest conclusa (cooldown
 	 * di STATUS_QUEST): il flag e' marcato all'uso e al completamento, azzerato al
 	 * nuovo ingaggio. */
-	if(QuestHintAlreadyGiven(ch)) {
+	if(QuestHintAlreadyGiven(ch) || QuestIsCompleted(ch)) {  /* conclusa: vale anche dopo un rientro */
 		/* narrazione neutra (non un tell del mercante, che potrebbe non averti mai
 		 * parlato): vale per qualunque venditore di indizi. */
 		std::string done = "\n\r$c0014";

@@ -7,6 +7,7 @@
 /* $Id: handler.c,v 1.2 2002/02/27 01:26:55 Thunder Exp $
  * */
 /***************************  System  include ************************************/
+#include <algorithm>
 #include <cstring>
 #include <strings.h>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include <cstdint>
 #include <ctime>
 #include <string>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -2539,6 +2541,55 @@ void extract_char(struct char_data* ch) {
 	extract_char_smarter(ch, NOWHERE);
 }
 
+namespace {
+
+/* NPC in attesa di estrazione a fine heartbeat (extract_char_deferred). */
+std::vector<struct char_data*> deferred_extractions;
+
+/* Un char estratto per altra via non deve restare in coda: sarebbe un doppio free. */
+void forget_deferred_extraction(const struct char_data* ch) {
+	deferred_extractions.erase(
+		std::remove(deferred_extractions.begin(), deferred_extractions.end(), ch),
+		deferred_extractions.end());
+}
+
+} // namespace
+
+bool char_pending_extract(const struct char_data* ch) {
+	return std::find(deferred_extractions.cbegin(), deferred_extractions.cend(), ch) !=
+		   deferred_extractions.cend();
+}
+
+void extract_char_deferred(struct char_data* ch) {
+	if(!char_is_live(ch) || char_pending_extract(ch)) {
+		return;
+	}
+	/* In coda prima di tutto: da qui ch e' intoccabile e non riparte a combattere. */
+	deferred_extractions.push_back(ch);
+
+	if(ch->specials.fighting) {
+		stop_fighting(ch);
+	}
+	struct char_data* next = nullptr;
+	for(struct char_data* k = combat_list; k != nullptr; k = next) {
+		next = k->next_fighting;
+		if(k->specials.fighting == ch) {
+			stop_fighting(k);
+		}
+	}
+	if(ch->followers || ch->master) {
+		die_follower(ch);
+	}
+}
+
+void flush_deferred_extractions() {
+	while(!deferred_extractions.empty()) {
+		struct char_data* const ch = deferred_extractions.back();
+		deferred_extractions.pop_back();
+		extract_char(ch);
+	}
+}
+
 void CheckCharList() {
 	int nPosInList;
 	struct char_data* k;
@@ -2578,6 +2629,7 @@ void extract_char_smarter(struct char_data* ch, long save_room,
 			   "(handler.c)");
 		return;
 	}
+	forget_deferred_extraction(ch);
 	/* visualizzazione compatta: nessuna voce deve puntare a ch dopo l'extract */
 	compact_combat_forget(ch);
 
@@ -2715,7 +2767,7 @@ void extract_char_smarter(struct char_data* ch, long save_room,
         unlink_quest_refs(ch);
         if(char_is_live(preda) && !IS_PC(preda))
         {
-            extract_char(preda);
+            extract_char_deferred(preda);
         }
     }
 

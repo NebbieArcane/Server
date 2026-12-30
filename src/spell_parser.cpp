@@ -630,7 +630,7 @@ void SpellWearOff(int s, struct char_data* ch) {
                     }
                     act("\n\r$c0014$n coglie l'occasione buona e se la da' a gambe per sempre!\n\r", FALSE, ch, 0, ch, TO_ROOM);
                     stop_fighting(ch);
-                    extract_char(ch);
+                    extract_char_deferred(ch);
                     break;
 
                 case POSITION_DEAD  :
@@ -638,7 +638,7 @@ void SpellWearOff(int s, struct char_data* ch) {
 
                 default:
                     act("\n\r$c0014$n si confonde tra la folla e scompare per sempre...\n\r", FALSE, ch, 0, ch, TO_ROOM);
-                    extract_char(ch);
+                    extract_char_deferred(ch);
                     break;
             }
         }
@@ -924,7 +924,8 @@ void affect_update(unsigned long localPulse) {
 
 						/* Se il tipo e' SPELL_CHARM_PERSON o STATUS_QUEST,
 						 * l'affect e' gia' stato tolto da SpellWearOff */
-						if(iType == STATUS_QUEST && !char_is_live(ch)) {
+						if(iType == STATUS_QUEST &&
+								(!char_is_live(ch) || char_pending_extract(ch))) {
 							dead = TRUE;
 							break;
 						}

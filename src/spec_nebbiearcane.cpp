@@ -978,7 +978,7 @@ MOBSPECIAL_FUNC(bambola)
             {
                 act("$c0015$n$c0015 si rimette al suo posto.\n\r", FALSE, ch, 0, 0, TO_ROOM);
                 extract_char(ch);
-                return (FALSE);
+                return (TRUE); /* ch liberato: il chiamante non deve piu' usarlo */
             }
             else if(!((ch->master)->specials.fighting))
             {
@@ -989,7 +989,7 @@ MOBSPECIAL_FUNC(bambola)
                     (ch->master)->points.max_hit = 25000;
                 alter_hit(ch->master,0);
                 extract_char(ch);
-                return (FALSE);
+                return (TRUE);
             }
             else if((ch->master)->specials.fighting)
             {
@@ -1000,7 +1000,7 @@ MOBSPECIAL_FUNC(bambola)
             {
                 act("$c0015$n$c0015 si rimette al suo posto.\n\r", FALSE, ch, 0, 0, TO_ROOM);
                 extract_char(ch);
-                return (FALSE);
+                return (TRUE);
             }
         }
 
@@ -1056,7 +1056,7 @@ MOBSPECIAL_FUNC(bambola)
                             (ch->master)->points.max_hit = 25000;
                         alter_hit(ch->master,0);
                         extract_char(ch);
-                        return (FALSE);
+                        return (TRUE);
                     }
                     else if(GET_HIT(ch->master) < (GET_MAX_HIT(ch->master)-80))
                     {
@@ -1072,7 +1072,7 @@ MOBSPECIAL_FUNC(bambola)
                         alter_hit(ch->master,0);
                         act("\n\r$c0011$n$c0011 e' diventat$b piu' potente.", TRUE, ch->master, 0, 0, TO_ROOM);
                         extract_char(ch);
-                        return (FALSE);
+                        return (TRUE);
                     }
                     else if((ch->master)->specials.fighting)
                     {
