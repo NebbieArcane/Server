@@ -5001,23 +5001,30 @@ OBJSPECIAL_FUNC(thion_loader) {
  * applicato ad alcuna statistica: nessun cambio al formato del personaggio.
  * 0 = nessuna caccia armata.
  * Codifica: 1 + tipo*QUEST_DESC_TYPE_MUL + zona*QUEST_DESC_ZONE_MUL + offset_vnum
- * (offset in [0,99], tipo: 0 caccia, 1 salvataggio, altri futuri). */
+ * (offset in [0,99], tipo: 0 caccia, 1 salvataggio, altri futuri).
+ * A quest conclusa si somma QUEST_DESC_DONE_MUL: il modifier viene salvato col
+ * personaggio, quindi "conclusa" sopravvive a quit e riavvio (il set in memoria
+ * g_quest_completed no). Le funzioni QuestDesc* tolgono il flag prima di
+ * decodificare. Massimo ~1.3e8, dentro l'int del modifier. */
 static constexpr int QUEST_DESC_ZONE_MUL = 100;
 static constexpr int QUEST_DESC_TYPE_MUL = 10000000;
+static constexpr int QUEST_DESC_DONE_MUL = 100000000;
 
 static int QuestDescPack(int qtype, int zone_idx, int vnum_off) {
     return 1 + (qtype * QUEST_DESC_TYPE_MUL) + (zone_idx * QUEST_DESC_ZONE_MUL) + vnum_off;
 }
 static bool QuestDescValid(long m)  { return m > 0; }
-static int  QuestDescType(long m)   { return static_cast<int>((m - 1) / QUEST_DESC_TYPE_MUL); }
+static long QuestDescBase(long m)   { return (m - 1) % QUEST_DESC_DONE_MUL; }  /* senza flag conclusa */
+static bool QuestDescDone(long m)   { return m > 0 && (m - 1) / QUEST_DESC_DONE_MUL > 0; }
+static int  QuestDescType(long m)   { return static_cast<int>(QuestDescBase(m) / QUEST_DESC_TYPE_MUL); }
 /* Il campo "zona" del descrittore e' una chiave d'area: zona_runtime +
  * QUEST_AREA_MUL * sotto-area (utility.hpp). QuestDescArea la restituisce
  * intera (nome, rotta, tier, stanza di spawn); QuestDescZone solo la zona di
  * runtime (confronti con room->zone). I descrittori salvati prima delle
  * sotto-aree hanno sotto-area 0 e restano validi. */
-static int  QuestDescArea(long m)   { return static_cast<int>(((m - 1) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
+static int  QuestDescArea(long m)   { return static_cast<int>((QuestDescBase(m) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
 static int  QuestDescZone(long m)   { return QuestDescArea(m) % QUEST_AREA_MUL; }
-static int  QuestDescOffset(long m) { return static_cast<int>((m - 1) % QUEST_DESC_ZONE_MUL); }
+static int  QuestDescOffset(long m) { return static_cast<int>(QuestDescBase(m) % QUEST_DESC_ZONE_MUL); }
 
 /* Affect STATUS_QUEST sul personaggio (nullptr se assente). */
 static struct affected_type* QuestAffect(struct char_data* ch) {
@@ -5043,6 +5050,9 @@ static struct char_data* QuestRealSelf(struct char_data* ch) {
 /* PRNG deterministico (xorshift32) sul seed: stessa base => stesso
  * vnum/nome/descrizione ad ogni respawn/relog, senza memorizzare stringhe. */
 static unsigned int QuestSeed(struct char_data* ch, long descriptor) {
+    if(descriptor > 0) {
+        descriptor = 1 + QuestDescBase(descriptor);  /* stessa identita' prima e dopo la conclusione */
+    }
     unsigned int h = 2166136261u;  /* FNV-1a sul nome del personaggio */
     const char* nm = (ch && ch->player.name) ? ch->player.name : "?";
     for(const char* p = nm; *p; ++p) {
@@ -5549,6 +5559,11 @@ void QuestHintResetGiven(struct char_data* ch) {
 static std::unordered_set<std::string> g_quest_completed;
 bool QuestIsCompleted(struct char_data* ch) {
     if(ch == nullptr) { return false; }
+    /* flag salvato nel descrittore: vale anche dopo quit/rientro e riavvio */
+    const struct affected_type* const af = QuestAffect(ch);
+    if(af != nullptr && QuestDescDone(af->modifier)) {
+        return true;
+    }
     const char* k = QuestHintKey(ch);
     return k != nullptr && g_quest_completed.count(k) > 0;
 }
@@ -5556,6 +5571,10 @@ static void QuestMarkCompleted(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
     if(k != nullptr) { g_quest_completed.insert(k); }
+    struct affected_type* const af = QuestAffect(ch);
+    if(af != nullptr && QuestDescValid(af->modifier) && !QuestDescDone(af->modifier)) {
+        af->modifier += QUEST_DESC_DONE_MUL;  /* persistente: salvato col personaggio */
+    }
 }
 static void QuestClearCompleted(struct char_data* ch) {
     if(ch == nullptr) { return; }
@@ -5567,7 +5586,7 @@ static void QuestClearCompleted(struct char_data* ch) {
  * Quando la preda scende sotto il 20% HP si tira un dado; se passa, entrambi
  * smettono di combattere e la preda offre un patto (vedi MobCaccia). */
 static const int QUEST_PARLEY_PCT     = 20;   /* prob. di offerta parley su preda squarciata */
-static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
+static const int QUEST_PARLEY_TIMEOUT = 15;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
 static std::unordered_map<std::string, float> g_quest_entry_power; /* key -> potenza d'ingresso best-owned (ProcAreaPowerIndex) */
@@ -5674,6 +5693,21 @@ void QuestHuntTryParley(struct char_data* mob) {
         if(mob->specials.fighting) { stop_fighting(mob); }
         if(t->specials.fighting)   { stop_fighting(t); }  /* evita SYSERR se t non sta gia' combattendo */
         QuestParleyEnter(t);
+        /* Il questante puo' essere ancora in lag (bash, disarm...) e avere in
+         * coda comandi scritti durante il combattimento: eseguiti dopo l'offerta,
+         * conterebbero come "altra azione" e la preda attaccherebbe prima del
+         * nod. Tolgo il lag pregresso e scarto i comandi in coda. */
+        if(t->desc != nullptr) {
+            t->desc->wait = 1;
+            char pending[MAX_STRING_LENGTH];
+            bool dropped = false;
+            while(get_from_q(&t->desc->input, pending)) {
+                dropped = true;
+            }
+            if(dropped) {
+                send_to_char("$c0008(I comandi che avevi in coda vengono annullati.)$c0007\n\r", t);
+            }
+        }
         send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'aria e' tesa....$c0007\n\r", t);
         /* Proposta recapitata col send_to_char diretto (canale garantito): do_tell
          * verrebbe soppresso se la preda e' cieca/silenziata/stunnata/addormentata
