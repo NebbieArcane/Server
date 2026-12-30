@@ -2510,10 +2510,68 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 	lo = std::min(lo, hi);
 }
 
+/* Premi della Gilda dei Mercenari (mint_quest_reward): tetto per effetto sul
+ * valore massimo tirato. Vale solo mentre si conia un premio quest (guardia
+ * ProcQuestRewardCapScope), le Dimensioni Effimere restano invariate. Il tetto
+ * e' il massimo che l'effetto avrebbe alla fascia indicata (fascia = band + 1,
+ * come nei log): sopra quella fascia il massimo resta fermo, il minimo continua
+ * a crescere con la fascia (mai oltre il massimo). Hitroll, damroll,
+ * spellpower e le loro combinazioni non hanno tetto qui. */
+static int g_quest_reward_cap_depth = 0;
+
+struct ProcQuestRewardCapScope {
+	ProcQuestRewardCapScope() { ++g_quest_reward_cap_depth; }
+	~ProcQuestRewardCapScope() { --g_quest_reward_cap_depth; }
+	ProcQuestRewardCapScope(const ProcQuestRewardCapScope&) = delete;
+	ProcQuestRewardCapScope& operator=(const ProcQuestRewardCapScope&) = delete;
+};
+
+/** Band (0-19) del tetto per i premi quest, -1 = nessun tetto. Nei commenti la
+ *  fascia dei log (band + 1). */
+[[nodiscard]] static int procarea_quest_reward_cap_band(int location) {
+	switch(location) {
+	case APPLY_HIT:
+		return 6;   /* fascia 7 */
+	case APPLY_HIT_REGEN:
+		return 7;   /* fascia 8 */
+	case APPLY_MANA:
+		return 7;   /* fascia 8 */
+	case APPLY_MANA_REGEN:
+		return 8;   /* fascia 9 */
+	case APPLY_SAVE_ALL:
+		return 4;   /* fascia 5 */
+	case APPLY_SPELLFAIL:
+		return 5;   /* fascia 6 */
+	default:
+		return -1;
+	}
+}
+
+[[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
+															  int& lo, int& hi, int& sign);
+
 /** Range del |valore| tirato per un bonus premio + segno (+1/-1). false = location senza
  *  tiro (valore fisso 1). Unica fonte dei range: la usano il tiro e il riassunto qualita'. */
 [[nodiscard]] static bool procarea_shield_modifier_range(int location, int band, bool is_shield,
 														 int& lo, int& hi, int& sign) {
+	if(!procarea_shield_modifier_range_base(location, band, is_shield, lo, hi, sign)) {
+		return false;
+	}
+	const int cap_band = (g_quest_reward_cap_depth > 0) ? procarea_quest_reward_cap_band(location) : -1;
+	if(cap_band >= 0 && band > cap_band) {
+		int cap_lo = 1;
+		int cap_hi = 1;
+		int cap_sign = 1;
+		if(procarea_shield_modifier_range_base(location, cap_band, is_shield, cap_lo, cap_hi, cap_sign)) {
+			hi = std::min(hi, cap_hi);
+			lo = std::min(lo, hi);
+		}
+	}
+	return true;
+}
+
+[[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
+															  int& lo, int& hi, int& sign) {
 	const float scale = procarea_shield_band_factor(band);
 	sign = 1;
 
@@ -5636,6 +5694,9 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     if(item == nullptr) {
         return nullptr;
     }
+
+    /* tetti per effetto dei premi quest (vedi procarea_quest_reward_cap_fascia) */
+    const ProcQuestRewardCapScope quest_caps;
 
     /* contesto solo minimale: serve a scudo (group_max_level, modello solo) e ai
      * bonus; per il gear non-scudo i campi non vengono letti. */
