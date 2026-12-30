@@ -2511,8 +2511,10 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 }
 
 /* Premi della Gilda dei Mercenari (mint_quest_reward): tetto per effetto sul
- * valore massimo tirato. Vale solo mentre si conia un premio quest (guardia
- * ProcQuestRewardCapScope), le Dimensioni Effimere restano invariate. Il tetto
+ * valore massimo tirato. Vale solo mentre si conia un premio di salvataggio o
+ * di ricerca (guardia ProcQuestRewardCapScope): la loro banda viene dal solo
+ * livello, senza combattimento tarato sul personaggio. La caccia (banda dal
+ * potere, come le dimensioni) e le Dimensioni Effimere restano invariate. Il tetto
  * e' il massimo che l'effetto avrebbe alla fascia indicata (fascia = band + 1,
  * come nei log): sopra quella fascia il massimo resta fermo, il minimo continua
  * a crescere con la fascia (mai oltre il massimo). Hitroll, damroll,
@@ -2520,10 +2522,21 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 static int g_quest_reward_cap_depth = 0;
 
 struct ProcQuestRewardCapScope {
-	ProcQuestRewardCapScope() { ++g_quest_reward_cap_depth; }
-	~ProcQuestRewardCapScope() { --g_quest_reward_cap_depth; }
+	explicit ProcQuestRewardCapScope(bool active) : active_(active) {
+		if(active_) {
+			++g_quest_reward_cap_depth;
+		}
+	}
+	~ProcQuestRewardCapScope() {
+		if(active_) {
+			--g_quest_reward_cap_depth;
+		}
+	}
 	ProcQuestRewardCapScope(const ProcQuestRewardCapScope&) = delete;
 	ProcQuestRewardCapScope& operator=(const ProcQuestRewardCapScope&) = delete;
+
+private:
+	bool active_;
 };
 
 /** Band (0-19) del tetto per i premi quest, -1 = nessun tetto. Nei commenti la
@@ -5695,8 +5708,9 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
         return nullptr;
     }
 
-    /* tetti per effetto dei premi quest (vedi procarea_quest_reward_cap_fascia) */
-    const ProcQuestRewardCapScope quest_caps;
+    /* tetti per effetto solo per salvataggio e ricerca (vedi
+     * procarea_quest_reward_cap_band); la caccia resta come le dimensioni */
+    const ProcQuestRewardCapScope quest_caps(qtype != 0);
 
     /* contesto solo minimale: serve a scudo (group_max_level, modello solo) e ai
      * bonus; per il gear non-scudo i campi non vengono letti. */
