@@ -5015,7 +5015,7 @@ static int QuestDescPack(int qtype, int zone_idx, int vnum_off) {
 }
 static bool QuestDescValid(long m)  { return m > 0; }
 static long QuestDescBase(long m)   { return (m - 1) % QUEST_DESC_DONE_MUL; }  /* senza flag conclusa */
-static bool QuestDescDone(long m)   { return m > 0 && (m - 1) / QUEST_DESC_DONE_MUL > 0; }
+static bool QuestDescDone(long m)   { return m > QUEST_DESC_DONE_MUL; }  /* (m-1)/DONE_MUL >= 1, senza aritmetica con segno */
 static int  QuestDescType(long m)   { return static_cast<int>(QuestDescBase(m) / QUEST_DESC_TYPE_MUL); }
 /* Il campo "zona" del descrittore e' una chiave d'area: zona_runtime +
  * QUEST_AREA_MUL * sotto-area (utility.hpp). QuestDescArea la restituisce
