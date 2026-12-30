@@ -112,8 +112,9 @@ namespace {
 	return !view.empty() && view.compare(0, 3, "***") != 0;
 }
 
+/* ACT_IMMORTAL, oppure gia' uscito di scena e in attesa di estrazione. */
 [[nodiscard]] bool mob_untouchable(char_data* v) {
-	return IS_NPC(v) && IS_SET(v->specials.act, ACT_IMMORTAL);
+	return IS_NPC(v) && (IS_SET(v->specials.act, ACT_IMMORTAL) || char_pending_extract(v));
 }
 
 [[nodiscard]] bool pk_blocked([[maybe_unused]] char_data* ch, [[maybe_unused]] char_data* v) {
@@ -7145,7 +7146,7 @@ void perform_violence(unsigned long currentPulse) {
 	for(ch = character_list; ch; ch = pNext) {
 		pNext = ch->next;
 		/* If charging deal with that */
-		if(ch->specials.charging) {
+		if(ch->specials.charging && !char_pending_extract(ch)) {
 			caught = 0;
 			max_cmv = 2;
 			cmv = 0;

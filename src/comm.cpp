@@ -707,6 +707,9 @@ void game_loop(int s) {
     buglog(LOG_CHECK, "Valore medio eq in gioco: %f", AverageEqIndex(-1));
   }
 
+  /* Qui nessun ciclo su char o stanze e' aperto: si liberano gli NPC in coda. */
+  flush_deferred_extractions();
+
   tics = tics + 1; /* tics since last checkpoint signal */
   process_pending_signals();
   /**

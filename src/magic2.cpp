@@ -2151,7 +2151,7 @@ void spell_dispel_magic(byte level, struct char_data* ch,
                 {
                     act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, tgt, 0, 0, TO_ROOM);
                 }
-                extract_char(tgt);
+                extract_char_deferred(tgt);
             }
 
         // Quest Achievement

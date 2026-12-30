@@ -6108,7 +6108,8 @@ void EndQuest(struct char_data* ch, bool failed) {
         if(rp && rp->people) {
             act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
         }
-        extract_char(mob);
+        /* mob puo' essere il killer di ch, ancora dentro il colpo: non liberarlo ora */
+        extract_char_deferred(mob);
     }
 
     if(affected_by_spell(ch, STATUS_QUEST)) {
@@ -6749,7 +6750,7 @@ static bool QuestImmoForceComplete(struct char_data* ch, struct char_data* quest
     struct char_data* mob = ch->specials.quest_ref;
     unlink_quest_refs(ch);
     if(char_is_live(mob)) {
-        extract_char(mob);
+        extract_char_deferred(mob);
     }
     QuestRemovePlacedObject(ch, modifier);
 
@@ -7195,7 +7196,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
             if(rp && rp->people) {
                 act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, mob, 0, 0, TO_ROOM);
             }
-            extract_char(mob);
+            extract_char_deferred(mob);
         }
         return FALSE;
     }
@@ -7425,7 +7426,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 QuestParleyForgetAll(ch);
                 struct char_data* preda = mob;
                 unlink_quest_refs(ch);   /* rompe il link bilaterale */
-                extract_char(preda);     /* preda via, senza messaggio extra */
+                extract_char_deferred(preda);     /* preda via, senza messaggio extra */
                 EndQuest(ch, true);      /* quest fallita: niente altri premi */
                 return TRUE;
             }
@@ -7540,7 +7541,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
                     }
                     unlink_quest_refs(mob);
-                    extract_char(mob);
+                    extract_char_deferred(mob);
                     return FALSE;
                 }
 
@@ -7602,7 +7603,7 @@ static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t) {
     }
 
     unlink_quest_refs(mob);
-    extract_char(mob);
+    extract_char_deferred(mob);  /* la consegna puo' partire dal tick di mob stesso */
 
     for(af = t->affected; af; af = af->next) {
         if(af->type == STATUS_QUEST) {
@@ -7724,7 +7725,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
             if(rp && rp->people) {
                 act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, mob, 0, 0, TO_ROOM);
             }
-            extract_char(mob);
+            extract_char_deferred(mob);
         }
         return FALSE;
     }
@@ -7781,7 +7782,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                     act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
                 }
                 unlink_quest_refs(mob);
-                extract_char(mob);
+                extract_char_deferred(mob);
                 return FALSE;
             }
 
