@@ -36,6 +36,14 @@ void extract_char(struct char_data* ch) ;
 /** @p skip_body_save: se true non riscrive body/.dat (es. rent migrato gia' salvato pre-strip). */
 void extract_char_smarter(struct char_data* ch, long save_room,
 						  bool skip_body_save = false);
+/** Estrazione rinviata, solo per NPC che possono essere ancora sullo stack (la preda
+ *  di quest che uccide il questante). Chiude subito combattimenti e seguito; il char
+ *  resta in memoria, intoccabile e inattivo, fino a flush_deferred_extractions(). */
+void extract_char_deferred(struct char_data* ch);
+/** true se ch e' in coda per extract_char_deferred. */
+[[nodiscard]] bool char_pending_extract(const struct char_data* ch);
+/** Estrae i char in coda. Chiamare solo fuori da ogni ciclo su char e stanze. */
+void flush_deferred_extractions();
 void extract_obj(struct obj_data* obj) ;
 
 /** Finche' esiste, extract_obj non segnala gli oggetti legati ai PG: serve ai percorsi

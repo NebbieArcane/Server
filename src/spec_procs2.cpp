@@ -2369,7 +2369,7 @@ MOBSPECIAL_FUNC(Samah) {
 					t3 = t2->next_in_room;
 					if(t2->nr == purge_nr && !IS_PC(t2)) {
 						act("$N, looking very surprised, quickly fades out of existence.", FALSE, ch, 0, t2, TO_ROOM);
-						extract_char(t2);
+						extract_char_deferred(t2);
 					}
 				}
 			}
@@ -3016,7 +3016,7 @@ MOBSPECIAL_FUNC(PrisonGuard) {
 						t3 = t2->next_in_room;
 						if(t2->nr == purge_nr && !IS_PC(t2)) {
 							act("$N, looking very surprised, quickly fades out of existence.", FALSE, ch, 0, t2, TO_ROOM);
-							extract_char(t2);
+							extract_char_deferred(t2);
 						}
 					}
 				}
@@ -5637,6 +5637,37 @@ MOBSPECIAL_FUNC(MonkChallenger) {
 #define DRUID_MOB 600
 #define MONK_MOB  650
 
+namespace {
+
+/** Svuota la stanza della sfida. Uscita differita: la stanza e' NO_DEATH, quindi
+ * si arriva qui anche da dentro damage(), con lo sfidante ancora sullo stack. */
+void purge_challenge_room(const struct room_data* room) {
+	for(struct char_data* occupant = room->people; occupant != nullptr; occupant = occupant->next_in_room) {
+		extract_char_deferred(occupant);
+	}
+}
+
+/** True se una sfida e' in corso. Se il pg se n'e' andato senza chiuderla
+ * (trans, quit...) toglie le creature rimaste e riapre l'arena. */
+[[nodiscard]] bool challenge_room_busy(struct room_data* room) {
+	if(room->river_speed == 0) {
+		return false;
+	}
+	for(const struct char_data* occupant = room->people; occupant != nullptr; occupant = occupant->next_in_room) {
+		if(IS_PC(occupant)) {
+			return true;
+		}
+	}
+	/* nessun pg dentro: nessuno sfidante e' sullo stack, si puo' estrarre subito */
+	while(room->people != nullptr) {
+		extract_char(room->people);
+	}
+	room->river_speed = 0;
+	return false;
+}
+
+} // namespace
+
 ROOMSPECIAL_FUNC(druid_challenge_prep_room) {
 	struct room_data* me, *chal;
 	int i, newr;
@@ -5684,7 +5715,7 @@ ROOMSPECIAL_FUNC(druid_challenge_prep_room) {
 			return(TRUE);
 		}
 
-		if(chal->river_speed != 0) {
+		if(challenge_room_busy(chal)) {
 			send_to_char("The challenge room is busy.. please wait\n\r", ch);
 			return(TRUE);
 		}
@@ -5764,16 +5795,14 @@ ROOMSPECIAL_FUNC(druid_challenge_room) {
 			char_from_room(ch);
 			char_to_room(ch, rm-1);
 			me->river_speed = 0;
-			while(me->people) {
-				extract_char(me->people);
-			}
+			purge_challenge_room(me);
 
 			return(TRUE);
 		}
 		else {
 			if(mob_index[ch->nr].iVNum >= DRUID_MOB &&
 					mob_index[ch->nr].iVNum <= DRUID_MOB+40) {
-				extract_char(ch);
+				extract_char_deferred(ch);
 				/*
 				 find pc in room;
 				 */
@@ -5795,9 +5824,7 @@ ROOMSPECIAL_FUNC(druid_challenge_room) {
 							affect_from_char(i, SPELL_HEAT_STUFF);
 						}
 
-						while(me->people) {
-							extract_char(me->people);
-						}
+						purge_challenge_room(me);
 
 						while(me->contents) {
 							extract_obj(me->contents);
@@ -5862,9 +5889,7 @@ ROOMSPECIAL_FUNC(monk_challenge_room) {
 			char_to_room(ch, rm-1);
 
 			/* ACIDUS 2003 pulisco la stanza se il pg perde */
-			while(me->people) {
-				extract_char(me->people);
-			}
+			purge_challenge_room(me);
 
 			while(me->contents) {
 				extract_obj(me->contents);
@@ -5878,7 +5903,7 @@ ROOMSPECIAL_FUNC(monk_challenge_room) {
 		else {
 			if(mob_index[ch->nr].iVNum >= MONK_MOB &&
 					mob_index[ch->nr].iVNum <= MONK_MOB+40) {
-				extract_char(ch);
+				extract_char_deferred(ch);
 				/*
 				 find pc in room;
 				 */
@@ -5894,9 +5919,7 @@ ROOMSPECIAL_FUNC(monk_challenge_room) {
 						char_from_room(i);
 						char_to_room(i, rm-1);
 
-						while(me->people) {
-							extract_char(me->people);
-						}
+						purge_challenge_room(me);
 
 						while(me->contents) {
 							extract_obj(me->contents);
@@ -5963,7 +5986,7 @@ ROOMSPECIAL_FUNC(monk_challenge_prep_room) {
 			return(TRUE);
 		}
 
-		if(chal->river_speed != 0) {
+		if(challenge_room_busy(chal)) {
 			send_to_char("The challenge room is busy.. please wait\n\r", ch);
 			return(TRUE);
 		}

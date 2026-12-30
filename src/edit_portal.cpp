@@ -1421,6 +1421,9 @@ void ensure_portal_listino_owner(struct obj_data* obj, const std::string& toon_n
 
 	const bool is_create = (obj->db_instance_id == 0);
 	unsigned long long id = obj->db_instance_id;
+	/* Diff prima della scrittura: dopo UPDATE il before coinciderebbe con after. */
+	const std::string history_detail =
+		object_instance_history_detail(obj, base_vnum, is_create ? 0 : id);
 
 	if(is_create) {
 		std::ostringstream ins;
@@ -1504,10 +1507,12 @@ void ensure_portal_listino_owner(struct obj_data* obj, const std::string& toon_n
 	{
 		std::ostringstream ev;
 		ev << "INSERT INTO object_instance_event (instance_id, at, actor_name, kind, "
-			  "note) VALUES ("
+			  "note, detail) VALUES ("
 		   << id << ", NOW(), 'edit_portal', '" << (is_create ? "create" : "update")
 		   << "', "
-		   << portal_sql_literal(("base=" + std::to_string(base_vnum)).c_str()) << ')';
+		   << portal_sql_literal(("base=" + std::to_string(base_vnum)).c_str()) << ", "
+		   << (history_detail.empty() ? "NULL" : portal_sql_literal(history_detail.c_str()))
+		   << ')';
 		if(!portal_mysql_exec(db, ev.str(), err, "portal:persist_inst_event")) {
 			return false;
 		}
@@ -1563,7 +1568,7 @@ void portal_apply_personalize(struct obj_data* obj, const char* owner_name) {
 		after->char_vnum <= HIGH_EDITED_ITEMS)) {
 		after->char_vnum = base;
 	}
-	/* Solo flag Artifact: niente ITEM2_EDIT (non conta nei tetti dam/sp). */
+	/* Artifact-only: ITEM2_EDIT si, senza alzare il cost a 20001. */
 	if(mark_edit && !IS_OBJ_STAT2(after, ITEM2_EDIT)) {
 		SET_BIT(after->obj_flags.extra_flags2, ITEM2_EDIT);
 	}
@@ -1600,6 +1605,30 @@ void portal_apply_personalize(struct obj_data* obj, const char* owner_name) {
 		return false;
 	}
 	if(!persist_inventory_affects(inventory_id, after, err)) {
+		return false;
+	}
+	return true;
+}
+
+/** Edit di affect: il pezzo diventa RARO (cost 20001 se era piu' basso). */
+void portal_mark_affect_edit_rare(struct obj_data* obj) {
+	if(!obj) {
+		return;
+	}
+	constexpr int kRareEditCost = 20001;
+	if(obj->obj_flags.cost < kRareEditCost) {
+		obj->obj_flags.cost = kRareEditCost;
+	}
+}
+
+/** Solo ARTIFACT su pezzo gia' EDIT PERSONAL e RARO: l'ARTIFACT entra col +50%. */
+[[nodiscard]] bool portal_solo_artifact_blocked_on_rare_edit(
+	struct obj_data* obj, bool pending_artifact) {
+	if(!obj || !IS_OBJ_STAT2(obj, ITEM2_EDIT) ||
+	   !IS_OBJ_STAT2(obj, ITEM2_PERSONAL) || !IS_RARE(obj)) {
+		return false;
+	}
+	if(pending_artifact || ObjectHasListinoEditsAsideFromArtifact(obj)) {
 		return false;
 	}
 	return true;
@@ -3545,9 +3574,18 @@ struct ToonInventoryEditScan {
 				 * non e' in pacchetto con affect pagati (waive_artifact_fee).
 				 * XP e rune_listino sono alternative (slider), non costi sommati.
 				 */
+				const bool pending_artifact =
+					parse_json_int(req, "pending_artifact", 0) != 0;
 				const bool waive =
 					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
 					ObjectHasListinoEditsAsideFromArtifact(obj);
+				if(target && !current &&
+				   portal_solo_artifact_blocked_on_rare_edit(obj, pending_artifact)) {
+					extract_obj(obj);
+					return json_error(
+						"su un edit RARO l'Artifact si applica solo insieme agli affect",
+						400);
+				}
 				const bool charge = target && !current && !waive;
 				const int n_cls = std::max(1, class_count_for_toon(toon_id));
 				const long xp_raw =
@@ -3573,8 +3611,7 @@ struct ToonInventoryEditScan {
 							  "standalone; +50% gia' sul listino affect)"
 							: "Artifact: costo listino (artifact_cost_xp x class_mult), "
 							  "oppure fino a 100 rune in alternativa (senza class_mult), "
-							  "con lo slider; senza +50% artifact_mult, senza ITEM2_EDIT, "
-							  "senza cost 20001";
+							  "con lo slider; ITEM2_EDIT e PERSONAL, senza cost 20001";
 				extract_obj(obj);
 				return json_ok(d);
 			}
@@ -3860,9 +3897,17 @@ struct ToonInventoryEditScan {
 				 * Con edit gia' sul pezzo, o waive_artifact_fee (pacchetto con
 				 * affect pagati): costo flag 0 - il +50% e' sul listino affect.
 				 */
+				const bool pending_artifact =
+					parse_json_int(req, "pending_artifact", 0) != 0;
 				const bool waive =
 					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
 					ObjectHasListinoEditsAsideFromArtifact(obj);
+				if(portal_solo_artifact_blocked_on_rare_edit(obj, pending_artifact)) {
+					extract_obj(obj);
+					return fail_affect(
+						"su un edit RARO l'Artifact si applica solo insieme agli affect",
+						400);
+				}
 				const int n_cls_art = std::max(1, class_count_for_toon(target_toon_id));
 				const long quote_xp =
 					waive ? 0L
@@ -3886,7 +3931,7 @@ struct ToonInventoryEditScan {
 				}
 				extract_obj(obj);
 				SET_BIT(after->obj_flags.extra_flags, ITEM_IMMUNE);
-				/* Solo ARTIFACT: niente ITEM2_EDIT, niente cost 20001 / [RARO]. */
+				/* Solo ARTIFACT: ITEM2_EDIT + PERSONAL, cost invariato, niente [RARO]. */
 				const bool affect_is_paid = (quote_xp > 0) || (xp_cost > 0) ||
 											(rune_cost > 0);
 				bool text_changed = false;
@@ -3904,8 +3949,7 @@ struct ToonInventoryEditScan {
 				}
 				std::string save_err;
 				const bool saved = portal_save_edited_inventory_item(
-					inventory_id, after, save_err, target_name.c_str(), nullptr,
-					/*mark_edit=*/false);
+					inventory_id, after, save_err, target_name.c_str());
 				Json d = analyze_to_json(after);
 				d["paid_xp"] = xp_cost;
 				d["paid_rune"] = rune_cost;
@@ -4051,6 +4095,7 @@ struct ToonInventoryEditScan {
 				if(!IS_OBJ_STAT2(after, ITEM2_EDIT)) {
 					SET_BIT(after->obj_flags.extra_flags2, ITEM2_EDIT);
 				}
+				portal_mark_affect_edit_rare(after);
 				saved = portal_save_edited_inventory_item(
 					inventory_id, after, save_err, target_name.c_str(),
 					need_reward_baseline ? reward_baseline_affs : nullptr);
@@ -4072,6 +4117,7 @@ struct ToonInventoryEditScan {
 					extract_obj(after);
 					return fail_affect(apply_err.c_str(), 400);
 				}
+				portal_mark_affect_edit_rare(after);
 				save_err.clear();
 				saved = portal_save_edited_inventory_item(
 					inventory_id, after, save_err, target_name.c_str(), nullptr);
@@ -4086,6 +4132,7 @@ struct ToonInventoryEditScan {
 				if(!IS_OBJ_STAT2(after, ITEM2_EDIT)) {
 					SET_BIT(after->obj_flags.extra_flags2, ITEM2_EDIT);
 				}
+				portal_mark_affect_edit_rare(after);
 				saved = portal_save_edited_inventory_item(
 					inventory_id, after, save_err, target_name.c_str(),
 					need_reward_baseline ? reward_baseline_affs : nullptr);

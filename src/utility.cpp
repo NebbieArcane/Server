@@ -117,7 +117,7 @@ static const struct quest_zone_type quest_zones[] = {
     {  22600,  22699,   4, false, "la Foresta Elfica", "12w n", 0, 2 },  /* Elven Forest (max 55) */
     {   1700,   1799,   4, false, "il Monastero dei Monaci", "9w 2n 2w n 2e n", 0, 2 },  /* Monastero (max 61) */
     {   7200,   7278,   6, false, "il Labirinto nelle Fogne", "6n 3e 3s 3e d w d n e s d", 1, 2 },  /* Labirinto fogne (max 14) - sotto-range: senza Realm of lost souls e Wall of the Abyss */
-    {   5800,   5899,   6, false, "le Colline di Brea", "4w n w", 2, 3 },  /* Colline Brea (max 20) */
+    {   5800,   5899,   6, true , "le Colline di Brea", "4w n w", 2, 3 },  /* Colline Brea (max 20) */
     {   1100,   1199,   6, true , "la Contea", "4w n w s", 2, 3 },  /* Contea (max 21) */
     {   4900,   4999,   6, false, "la Foresta di Gwyldan", "5s w", 2, 3 },  /* Foresta Gwyldan (max 25) */
     {  11000,  11099,   6, false, "il Maniero di Lord Python", "8e s 2e 2s", 2, 3 },  /* Castle Python (max 25) */
@@ -160,7 +160,7 @@ static const struct quest_zone_type quest_zones[] = {
     {  37100,  37399,  21, false, "Mordor", "7s e 14s w 7s 8w 8s 3e n 3u", 0, 0 },  /* Mordor (max 60) */
     {  13714,  13727,  22, false, "le Fatiche di Ercole", "21w s w s w n 2w s 6w 5n 2w", 1, 2 },  /* Labors Hercules (max 40) */
     {  17300,  17399,  22, true , "Imrryr", "7s e 14s w 10s 4w 2s w 6s 2e s w 2s e", 0, 0 },  /* Imrryr (max 51) */
-    {   5900,   5999,  22, true , "la Palude di Bloslum", "7s e 14s w 10s 4w 2s w 6s 2e s w 2s w", 0, 0 },  /* Palude Bloslum (max 52) */
+    {   5900,   5999,  22, false, "la Palude di Bloslum", "7s e 14s w 10s 4w 2s w 6s 2e s w 2s w", 0, 0 },  /* Palude Bloslum (max 52) */
     {   4200,   4499,  22, true , "la Capitale dei Nani", "11e n 2e 3n e 4n 4w n w n e 3n", 0, 2 },  /* BofGorRak (max 60) */
     {  32800,  32899,  23, true , "la Foresta Incantata", "7s e 14s w 10s 4w 2s w 6s 2e s w 3s", 0, 2 },  /* Foresta Incantata (max 50) */
     {  24700,  24799,  24, false, "le Catacombe di Myst", "6n 3e 5s e 2s e", 0, 2 },  /* Catacombe Myst (max 37) */
@@ -173,7 +173,8 @@ static const struct quest_zone_type quest_zones[] = {
     {   5400,   5430,  25, false, "una Pista Battuta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s", 0, 2 },  /* zona 5400 #0: pista, sentiero, accampamento */
     {   5431,   5469,  28, false, "il Rio Negro", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e", 0, 2 },  /* zona 5400 #1: acquitrino, rio negro, isolotto */
     {   5470,   5499,  35, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e", 0, 1 },  /* zona 5400 #2: Amazonia e capanne */
-    {   4700,   4799,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) */
+    {   4700,   4762,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) - zona 4700 #0: strada, rocca, sotterranei */
+    {   4763,   4799,  35, false, "l'Accampamento Goblin", "16w 3s 4w s ...la mappa si interrompe", 1, 1 },  /* zona 4700 #1: accampamento goblin oltre la frasca (uscita segreta a sud di 4702) */
     {   8400,   8499,  25, false, "il Canyon del Drago di Pietra", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe", 0, 0 },  /* Canyon drago pietra (max 55) */
     {  21000,  21099,  25, false, "la Strada di Ershteep", "7s e 14s w 10s 4w 2s 4w n", 0, 2 },  /* Ershteep (max 55) */
     {   3300,   3345,  26, false, "il Palazzo dei Principi", "9n", 1, 2 },  /* Palazzo Principi (max 52) - sotto-range: senza le Prigioni 3346-3349 */
@@ -187,7 +188,7 @@ static const struct quest_zone_type quest_zones[] = {
     {  18500,  18529,  30, false, "il Fiume di Nebbia", "21w s w s w n 2w s 6w 3n 2e s", 0, 2 },  /* FogRiver (max 55) - sotto-range: senza Foresta dei Funghi e Sahuagin (oltre l'acqua) */
     {   3400,   3499,  30, false, "il Territorio di Ator", "6n 3e 5s", 0, 2 },  /* Ator (max 60) */
     {  19800,  19899,  34, false, "Guaracanos", "21w s w s w n 2w s 6w s", 0, 0 },  /* Guaracanos Grotte (max 45) */
-    {  27500,  27599,  34, true , "Droll Gleinas", "11e n e 2n w 3n", 1, 2 },  /* Droll Gleinas (max 50) */
+    {  27500,  27599,  34, false, "Droll Gleinas", "11e n e 2n w 3n", 1, 2 },  /* Droll Gleinas (max 50) */
     {   7700,   7799,  35, false, "Utgard", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 12e 3n e s ...la mappa si interrompe", 0, 0 },  /* Utgard (max 35) */
     {   5512,   5558,  35, false, "la Giungla di Amazonia", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e s", 0, 1 },  /* zona 5500 #0: giungla (ex 'acquitrino') */
     {   5500,   5511,  35, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e", 0, 1 },  /* zona 5500 #1: Regina, Sala del Trono */
