@@ -173,7 +173,8 @@ static const struct quest_zone_type quest_zones[] = {
     {   5400,   5430,  25, false, "una Pista Battuta", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 2s", 0, 2 },  /* zona 5400 #0: pista, sentiero, accampamento */
     {   5431,   5469,  28, false, "il Rio Negro", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s e 2n e", 0, 2 },  /* zona 5400 #1: acquitrino, rio negro, isolotto */
     {   5470,   5499,  35, false, "il Villaggio Pigmeo", "7s e 14s w 10s 4w 2s w 6s 2e s w 5s 2e s 2w 4s e 5s e 2n e 3s 2w 2s 3e", 0, 1 },  /* zona 5400 #2: Amazonia e capanne */
-    {   4700,   4799,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) */
+    {   4700,   4762,  25, true , "la Rocca di Quainor", "16w 3s 4w s e", 1, 2 },  /* Rocca Quainor (max 50) - zona 4700 #0: strada, rocca, sotterranei */
+    {   4763,   4799,  35, false, "l'Accampamento Goblin", "16w 3s 4w s ...la mappa si interrompe", 1, 1 },  /* zona 4700 #1: accampamento goblin oltre la frasca (uscita segreta a sud di 4702) */
     {   8400,   8499,  25, false, "il Canyon del Drago di Pietra", "11e n 2e 3n e n 5e s 2e s 2e s 8e s 4e s 4e u 3s 3e n 2e n ...la mappa si interrompe", 0, 0 },  /* Canyon drago pietra (max 55) */
     {  21000,  21099,  25, false, "la Strada di Ershteep", "7s e 14s w 10s 4w 2s 4w n", 0, 2 },  /* Ershteep (max 55) */
     {   3300,   3345,  26, false, "il Palazzo dei Principi", "9n", 1, 2 },  /* Palazzo Principi (max 52) - sotto-range: senza le Prigioni 3346-3349 */
