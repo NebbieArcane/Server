@@ -2516,17 +2516,21 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
  * crescere con la banda, mai oltre il massimo. Per i principi la potenza alza il
  * tetto (power_band): piu' sono forti, piu' il premio si apre. Attivo solo finche'
  * vive un ProcQuestRewardCapScope: le Dimensioni Effimere non lo usano.
- * Hitroll, damroll, spellpower e combinazioni non hanno tetto qui. */
+ * Hitroll, damroll, spellpower e combinazioni: al massimo 2 sotto il livello 50 e
+ * 3 al livello 50, scudi compresi. Nessun tetto per i principi. */
 static bool g_quest_reward_cap_active = false;
 static int g_quest_reward_cap_power_band = -1;
+static int g_quest_reward_cap_level = 0;
 
 struct ProcQuestRewardCapScope {
-	explicit ProcQuestRewardCapScope(int power_band) {
+	ProcQuestRewardCapScope(int level, int power_band) {
 		g_quest_reward_cap_active = true;
+		g_quest_reward_cap_level = level;
 		g_quest_reward_cap_power_band = power_band;
 	}
 	~ProcQuestRewardCapScope() {
 		g_quest_reward_cap_active = false;
+		g_quest_reward_cap_level = 0;
 		g_quest_reward_cap_power_band = -1;
 	}
 	ProcQuestRewardCapScope(const ProcQuestRewardCapScope&) = delete;
@@ -2547,6 +2551,16 @@ struct ProcQuestRewardCapScope {
 		return 4;   /* fascia 5 */
 	case APPLY_SPELLFAIL:
 		return 5;   /* fascia 6 */
+	case APPLY_HITROLL:
+	case APPLY_DAMROLL:
+	case APPLY_SPELLPOWER:
+	case APPLY_HITNDAM:
+	case APPLY_HITNSP:
+		if(g_quest_reward_cap_level >= PROCAREA_PC_MAX_LEVEL) {
+			return -1;
+		}
+		return (g_quest_reward_cap_level >= 50) ? 7   /* fascia 8: massimo 3 */
+												: 4;  /* fascia 5: massimo 2 */
 	default:
 		return -1;
 	}
@@ -5684,7 +5698,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     const int cap_power_band = (lvl >= PROCAREA_PC_MAX_LEVEL)
         ? std::clamp(effective_band_from_power(ProcAreaPowerIndex(ch)) + band_shift - band_malus, 0, max_band)
         : -1;
-    const ProcQuestRewardCapScope quest_caps(cap_power_band);
+    const ProcQuestRewardCapScope quest_caps(lvl, cap_power_band);
 
     bool is_shield = false;
     ProcRewardGearSlot slot = ProcRewardGearSlot::Light;
