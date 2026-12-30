@@ -2517,7 +2517,8 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
  * tetto (power_band): piu' sono forti, piu' il premio si apre. Attivo solo finche'
  * vive un ProcQuestRewardCapScope: le Dimensioni Effimere non lo usano.
  * Hitroll, damroll, spellpower e combinazioni: al massimo 2 sotto il livello 50 e
- * 3 al livello 50, scudi compresi. Nessun tetto per i principi. */
+ * 3 al livello 50, scudi compresi, con un minimo sempre almeno 1 sotto il massimo
+ * perche' il tiro vari (1-2 e 2-3). Nessun tetto per i principi. */
 static bool g_quest_reward_cap_active = false;
 static int g_quest_reward_cap_power_band = -1;
 static int g_quest_reward_cap_level = 0;
@@ -2566,6 +2567,12 @@ struct ProcQuestRewardCapScope {
 	}
 }
 
+/** true per hitroll, damroll, spellpower e combinazioni. */
+[[nodiscard]] static bool procarea_is_combat_bonus(int location) {
+	return location == APPLY_HITROLL || location == APPLY_DAMROLL || location == APPLY_SPELLPOWER ||
+		   location == APPLY_HITNDAM || location == APPLY_HITNSP;
+}
+
 [[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
 															  int& lo, int& hi, int& sign);
 
@@ -2592,6 +2599,9 @@ struct ProcQuestRewardCapScope {
 			hi = std::min(hi, cap_hi);
 			lo = std::min(lo, hi);
 		}
+	}
+	if(procarea_is_combat_bonus(location) && lo == hi && lo > 1) {
+		--lo;  /* qui ci arrivano solo i non principi: 1-2 e 2-3, mai un valore fisso */
 	}
 	return true;
 }
