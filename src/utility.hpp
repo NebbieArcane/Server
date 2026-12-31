@@ -239,6 +239,10 @@ void SetHunting(struct char_data* ch, struct char_data* tch);
 void SetRacialStuff(struct char_data* mob);
 void ApplyRaceChange(struct char_data* ch);
 bool IsInnateAffectType(short type);
+/* Durata sentinella per affect permanenti dei mob quest: affect_update non la
+ * decrementa e non la rimuove. Nessuna formula di durata arriva a -100
+ * (invisibilita' minimo -3, polymorph minimo -86). */
+constexpr short kQuestMobPermanentDuration = -100;
 bool HasInnateRaceFly(struct char_data* ch);
 bool HasInnateRaceWaterBreath(struct char_data* ch);
 bool HasInnateRaceInfravision(struct char_data* ch);

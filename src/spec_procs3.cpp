@@ -6543,7 +6543,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
         {
             struct affected_type taf;
             taf.type      = SPELL_TRUE_SIGHT;
-            taf.duration  = -1;                             /* permanente */
+            taf.duration  = kQuestMobPermanentDuration;    /* permanente */
             taf.modifier  = MAX(52, GetMaxLevel(ch)) + 10;  /* buca qualunque invis */
             taf.location  = APPLY_NONE;
             taf.bitvector = AFF_TRUE_SIGHT;
@@ -6565,14 +6565,14 @@ static void QuestSpawnTarget(struct char_data* ch) {
                 HasClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_SORCERER | CLASS_CLERIC)) {
             struct affected_type af;
             af.type      = SPELL_FIRESHIELD;
-            af.duration  = -1;
+            af.duration  = kQuestMobPermanentDuration;
             af.modifier  = 0;
             af.location  = APPLY_NONE;
             af.bitvector = AFF_FIRESHIELD;
             affect_to_char(quest_tgt, &af);
             if(GetMaxLevel(ch) >= 51) {
                 af.type      = SPELL_GLOBE_DARKNESS;
-                af.duration  = -1;
+                af.duration  = kQuestMobPermanentDuration;
                 af.modifier  = 5;
                 af.location  = APPLY_HIDE;
                 af.bitvector = AFF_GLOBE_DARKNESS;
@@ -7607,7 +7607,10 @@ static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t) {
     if(!FindMobInRoomWithFunction(t->in_room, reinterpret_cast<genericspecial_func>(receptionist))) {
         return false;
     }
-    if(mob->master != t && mob->in_room != t->in_room) {
+    /* Il rapito deve essere fisicamente nella stanza del giocatore: se e'
+     * rimasto indietro (recall, fuga) la consegna non vale, anche se e'
+     * ancora suo follower. */
+    if(mob->in_room != t->in_room) {
         return false;
     }
 
