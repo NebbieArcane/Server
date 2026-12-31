@@ -421,8 +421,11 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 }
 
 /**
- * Cap listino pezzo = totale assoluto (stats +3, armor −40, hit/dam +2, …).
- * Il proto non sposta la finestra: da un malus si puo' arrivare al cap pieno.
+ * Cap listino pezzo relativo al proto (stats +3, hit/dam +2, …).
+ * Armor: pavimento = min(0, proto) + extra −40 − trasferimento (il malus del
+ * proto non consuma il tetto); tetto = proto (non si peggiora).
+ * Spellfail sull'oggetto: solo rimozione del malus, da proto fino a
+ * min(0, proto); il bonus spellfail si compra solo sul PG.
  */
 [[nodiscard]] static bool listino_uses_proto_relative_range(int location) noexcept {
 	ObjEditListinoSpec spec;
@@ -522,18 +525,56 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 	 */
 	const int transfer_quota =
 		static_cast<int>(edit_cap_transfer_quota(obj->db_instance_id, spec.location));
+	if(spec.location == APPLY_SPELLFAIL) {
+		/*
+		 * Spellfail sull'oggetto: solo rimozione del malus (bonus solo sul PG).
+		 * Consentito min(0, proto)…proto, senza quota trasferimento.
+		 */
+		const int step_base = std::min(0, proto_val);
+		if(target_modifier < step_base || target_modifier > proto_val) {
+			err = std::string("totale fuori listino per ") + spec.label +
+				  " (consentito " + std::to_string(step_base) + "…" +
+				  std::to_string(proto_val) +
+				  ": sull'oggetto lo spellfail puo' solo togliere il malus fino a " +
+				  std::to_string(step_base) + ", bonus solo sul PG; richiesto " +
+				  std::to_string(target_modifier) + ")";
+			return false;
+		}
+		/* Step contato da min(0, proto): il target proto resta sempre ammesso. */
+		const int sf_delta = target_modifier - step_base;
+		if(target_modifier != proto_val && sf_delta != 0 &&
+		   (std::abs(sf_delta) % abs_step) != 0) {
+			err = std::string("step non allineato per ") + spec.label + " (step " +
+				  std::to_string(spec.step) + ")";
+			return false;
+		}
+		return true;
+	}
 	if(spec.min_total < 0) {
-		/* Armor/spellfail: pavimento = baseline + min_total − trasferimento. */
-		const int abs_floor = proto_val + spec.min_total - transfer_quota;
+		/*
+		 * Armor: pavimento = min(0, baseline) + min_total − trasferimento.
+		 * Il malus della baseline non consuma il tetto: proto +10 → fino a −40,
+		 * proto −5 → fino a −45. Step contato da min(0, proto).
+		 */
+		const int step_base = std::min(0, proto_val);
+		const int abs_floor = step_base + spec.min_total - transfer_quota;
 		if(target_modifier < abs_floor || target_modifier > proto_val) {
 			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
 				  + std::to_string(abs_floor) + "…" + std::to_string(proto_val)
-				  + " = proto " + std::to_string(proto_val) + " + extra "
+				  + ": pavimento min(0, proto " + std::to_string(proto_val) + ") + extra "
 				  + std::to_string(spec.min_total) + " + trasferimento "
 				  + std::to_string(-transfer_quota) + "; richiesto "
 				  + std::to_string(target_modifier) + ")";
 			return false;
 		}
+		const int ac_delta = target_modifier - step_base;
+		if(target_modifier != proto_val && ac_delta != 0 &&
+		   (std::abs(ac_delta) % abs_step) != 0) {
+			err = std::string("step non allineato per ") + spec.label + " (step " +
+				  std::to_string(spec.step) + ")";
+			return false;
+		}
+		return true;
 	}
 	else {
 		/*
