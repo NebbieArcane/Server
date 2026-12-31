@@ -1621,17 +1621,16 @@ void portal_mark_affect_edit_rare(struct obj_data* obj) {
 	}
 }
 
-/** Solo ARTIFACT su pezzo gia' EDIT PERSONAL e RARO: l'ARTIFACT entra col +50%. */
-[[nodiscard]] bool portal_solo_artifact_blocked_on_rare_edit(
-	struct obj_data* obj, bool pending_artifact) {
-	if(!obj || !IS_OBJ_STAT2(obj, ITEM2_EDIT) ||
-	   !IS_OBJ_STAT2(obj, ITEM2_PERSONAL) || !IS_RARE(obj)) {
+/** Artifact solo su pezzo pulito: niente ITEM2_EDIT e niente PERSONAL.
+ * pending_artifact non sblocca un pezzo gia' editato. Gia' Artifact: no-op a monte. */
+[[nodiscard]] bool portal_solo_artifact_blocked_on_rare_edit(struct obj_data* obj) {
+	if(!obj) {
+		return true;
+	}
+	if(IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
 		return false;
 	}
-	if(pending_artifact || ObjectHasListinoEditsAsideFromArtifact(obj)) {
-		return false;
-	}
-	return true;
+	return IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL);
 }
 
 [[nodiscard]] ObjEditAnalysis analyze_portal_object(struct obj_data* obj) {
@@ -1817,7 +1816,8 @@ void portal_set_obj_string(char*& field, const std::string& value) {
 
 /**
  * Opzionale: name/short/long dal body JSON.
- * Solo insieme a un affect pagato (stesso apply): non si salvano da soli dopo.
+ * Solo insieme a un affect pagato o ad Artifact a pagamento (stesso apply):
+ * non si salvano da soli dopo.
  */
 [[nodiscard]] bool portal_apply_optional_text_fields(
 	struct obj_data* obj, const Json& req, bool affect_is_paid, std::string& err,
@@ -1872,7 +1872,7 @@ void portal_set_obj_string(char*& field, const std::string& value) {
 	}
 	if(!affect_is_paid) {
 		err = "name/short/long solo insieme al pagamento di un nuovo affect "
-			  "(non con Artifact gratis ne' da soli)";
+			  "o di Artifact a pagamento (non con Artifact gratis ne' da soli)";
 		return false;
 	}
 	portal_set_obj_string(obj->name, new_name);
@@ -3491,7 +3491,8 @@ struct ToonInventoryEditScan {
 				d["sf_budget"] = sf_budget;
 			}
 			{
-				/* Sempre digitabili in UI: si salvano solo insieme a un affect pagato. */
+				/* Sempre digitabili in UI: si salvano solo insieme a un affect
+				 * pagato o ad Artifact a pagamento (stesso apply). */
 				Json text;
 				text["can_edit"] = true;
 				text["requires_paid_affect"] = true;
@@ -3504,7 +3505,9 @@ struct ToonInventoryEditScan {
 				text["long_max"] = kObjEditTextLongMax;
 				text["hint"] =
 					"Name / short / long: gratuiti ma solo insieme al pagamento "
-					"di un nuovo affect (stesso salvataggio). Non si salvano da soli.";
+					"di un nuovo affect o del flag Artifact a pagamento "
+					"(stesso salvataggio). Non si salvano da soli ne' con "
+					"Artifact gratis.";
 				d["text_edit"] = text;
 			}
 			if(is_armor && is_weapon) {
@@ -3570,23 +3573,17 @@ struct ToonInventoryEditScan {
 						"Artifact non rimovibile una volta impostato", 400);
 				}
 				/*
-				 * Flag da solo solo se il pezzo non ha gia' edit listinabili, e
-				 * non e' in pacchetto con affect pagati (waive_artifact_fee).
-				 * XP e rune_listino sono alternative (slider), non costi sommati.
+				 * Passo Artifact: solo da solo, sempre a listino.
+				 * In pacchetto il flag viaggia col primo affect.
 				 */
-				const bool pending_artifact =
-					parse_json_int(req, "pending_artifact", 0) != 0;
-				const bool waive =
-					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
-					ObjectHasListinoEditsAsideFromArtifact(obj);
 				if(target && !current &&
-				   portal_solo_artifact_blocked_on_rare_edit(obj, pending_artifact)) {
+				   portal_solo_artifact_blocked_on_rare_edit(obj)) {
 					extract_obj(obj);
 					return json_error(
-						"su un edit RARO l'Artifact si applica solo insieme agli affect",
+						"Artifact si applica solo su un pezzo pulito, senza EDIT e senza PERSONAL. Dopo il primo edit non si puo aggiungere.",
 						400);
 				}
-				const bool charge = target && !current && !waive;
+				const bool charge = target && !current;
 				const int n_cls = std::max(1, class_count_for_toon(toon_id));
 				const long xp_raw =
 					charge ? ApplyListinoXpClassSplit(EditArtifactFlagListinoCost(obj),
@@ -3599,7 +3596,7 @@ struct ToonInventoryEditScan {
 				d["payment_model"] = "object";
 				d["n_classes"] = n_cls;
 				d["rune_listino"] = art_runes;
-				d["waive_artifact_fee"] = waive ? 1 : 0;
+				d["waive_artifact_fee"] = 0;
 				d["target_modifier"] = target;
 				d["current"] = current;
 				d["target"] = target;
@@ -3607,8 +3604,6 @@ struct ToonInventoryEditScan {
 				d["note"] =
 					current ? "Artifact gia' presente"
 					: !target ? "Artifact invariato"
-					: waive ? "Artifact incluso con gli edit (niente costo flag "
-							  "standalone; +50% gia' sul listino affect)"
 							: "Artifact: costo listino (artifact_cost_xp x class_mult), "
 							  "oppure fino a 100 rune in alternativa (senza class_mult), "
 							  "con lo slider; ITEM2_EDIT e PERSONAL, senza cost 20001";
@@ -3617,11 +3612,72 @@ struct ToonInventoryEditScan {
 			}
 
 			/* Listino: +50% se pezzo gia' Artifact OPPURE Artifact e' in coda
-			 * nello stesso edit (pending_artifact dal carrello portal). */
+			 * nello stesso edit (pending_artifact dal carrello portal).
+			 * pending_artifact su pezzo sporco senza flag: rifiuta. */
 			const bool pending_artifact =
 				parse_json_int(req, "pending_artifact", 0) != 0;
+			if(pending_artifact && clear_slot) {
+				extract_obj(obj);
+				return json_error(
+					"pending_artifact non e ammesso su un clear: il clear non porta il flag Artifact.",
+					400);
+			}
+			if(pending_artifact && !IS_OBJ_STAT(obj, ITEM_IMMUNE) &&
+			   portal_solo_artifact_blocked_on_rare_edit(obj)) {
+				extract_obj(obj);
+				return json_error(
+					"Artifact si applica solo su un pezzo pulito, senza EDIT e senza PERSONAL. Dopo il primo edit non si puo aggiungere.",
+					400);
+			}
 			if(pending_artifact || IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
 				SET_BIT(obj->obj_flags.extra_flags, ITEM_IMMUNE);
+			}
+
+			/*
+			 * Quote di un bonus: i clear gia' in coda sullo stesso pezzo
+			 * liberano slot prima dell'apply. Solo sul clone di quote:
+			 * un clear assente sul pezzo non libera nulla e non si salva.
+			 * La quote di un clear resta sul pezzo attuale.
+			 */
+			struct obj_data* priced = obj;
+			struct obj_data* scratch = nullptr;
+			if(!clear_slot && req.find("queued_clears") != req.end() &&
+			   req["queued_clears"].is_array() && !req["queued_clears"].empty()) {
+				scratch = materialize_inventory_row(*row);
+				if(scratch) {
+					ensure_portal_listino_owner(scratch, toon_name);
+					if(pending_artifact || IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
+						SET_BIT(scratch->obj_flags.extra_flags, ITEM_IMMUNE);
+					}
+					if(IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS)) {
+						SET_BIT(scratch->obj_flags.extra_flags2, ITEM2_PAID_MALUS);
+					}
+					std::size_t seen = 0;
+					constexpr std::size_t kMaxQueuedClears = 16;
+					for(const Json& item : req["queued_clears"]) {
+						if(seen >= kMaxQueuedClears) {
+							break;
+						}
+						++seen;
+						if(!item.is_object()) {
+							continue;
+						}
+						const int clear_location = parse_json_int(item, "location", 0);
+						const int clear_target =
+							item.find("target_modifier") != item.end()
+								? parse_json_int(item, "target_modifier", 0)
+								: parse_json_int(item, "modifier", 0);
+						if(clear_location <= 0) {
+							continue;
+						}
+						std::string clear_err;
+						/* Clear non presente: apply fallisce e lo slot resta. */
+						(void)object_apply_affect_target(
+							scratch, clear_location, clear_target, clear_err, -1,
+							-1, true, -1, false, -1);
+					}
+					priced = scratch;
+				}
 			}
 
 			long xp_raw = 0;
@@ -3651,10 +3707,13 @@ struct ToonInventoryEditScan {
 					: -1;
 			const bool allow_combat_merge =
 				parse_json_int(req, "allow_combat_merge", 0) != 0;
-			if(!object_quote_affect_target(obj, location, target_modifier, xp_raw, pq,
+			if(!object_quote_affect_target(priced, location, target_modifier, xp_raw, pq,
 										   quote_err, other_dam, other_sp, clear_slot,
 										   other_sf, allow_combat_merge, &malus_split,
 										   other_hr)) {
+				if(scratch) {
+					extract_obj(scratch);
+				}
 				extract_obj(obj);
 				return json_error(quote_err.c_str(), 400);
 			}
@@ -3664,22 +3723,22 @@ struct ToonInventoryEditScan {
 			if(location == APPLY_IMMUNE || location == APPLY_M_IMMUNE ||
 			   location == APPLY_SUSC) {
 				const int bits = (location == APPLY_M_IMMUNE)
-									 ? object_m_immune_current_bits(obj)
+									 ? object_m_immune_current_bits(priced)
 									 : (location == APPLY_SUSC)
-										   ? object_susc_current_bits(obj)
-										   : object_immune_current_bits(obj);
+										   ? object_susc_current_bits(priced)
+										   : object_immune_current_bits(priced);
 				current = (bits & target_modifier) ? 1 : 0;
 				target = clear_slot ? 0 : (current ? 1 : (target_modifier != 0 ? 1 : 0));
 			}
 			else if(location == APPLY_SPELL || location == APPLY_AFF2) {
 				const int bits = (location == APPLY_AFF2)
-									 ? object_aff2_current_bits(obj)
-									 : object_spell_current_bits(obj);
+									 ? object_aff2_current_bits(priced)
+									 : object_spell_current_bits(priced);
 				current = (bits & target_modifier) ? 1 : 0;
 				target = clear_slot ? 0 : (current ? 1 : (target_modifier != 0 ? 1 : 0));
 			}
 			else {
-				current = object_edit_display_current(obj, location);
+				current = object_edit_display_current(priced, location);
 				if(clear_slot) {
 					target = 0;
 				}
@@ -3706,20 +3765,21 @@ struct ToonInventoryEditScan {
 			d["payment_model"] = "object";
 			d["n_classes"] = n_cls;
 			d["xp_listino_total"] = xp_raw;
-			d["rune_listino"] =
-				object_listino_rune_for_quote(obj, location, xp_raw, quote_bit);
+			const int rune_listino =
+				object_listino_rune_for_quote(priced, location, xp_raw, quote_bit);
+			d["rune_listino"] = rune_listino;
 			/* Su clear bit (resi/imm/spell) serve il bit in target_modifier. */
 			d["target_modifier"] = target_modifier;
 			d["clear_slot"] = clear_slot ? 1 : 0;
 			d["current"] = current;
 			d["target"] = target;
 			d["inventory_id"] = inventory_id;
-			d["artifact"] = IS_OBJ_STAT(obj, ITEM_IMMUNE) ? 1 : 0;
+			d["artifact"] = IS_OBJ_STAT(priced, ITEM_IMMUNE) ? 1 : 0;
 			d["pending_artifact"] = pending_artifact ? 1 : 0;
-			d["paid_malus"] = IS_OBJ_STAT2(obj, ITEM2_PAID_MALUS) ? 1 : 0;
+			d["paid_malus"] = IS_OBJ_STAT2(priced, ITEM2_PAID_MALUS) ? 1 : 0;
 			d["allow_combat_merge"] = allow_combat_merge ? 1 : 0;
 			d["will_set_paid_malus"] =
-				object_edit_recovers_listino_malus(obj, location, target_modifier,
+				object_edit_recovers_listino_malus(priced, location, target_modifier,
 												   clear_slot)
 					? 1
 					: 0;
@@ -3732,7 +3792,7 @@ struct ToonInventoryEditScan {
 				d["malus_part"]["payment_model"] = "object";
 				d["malus_part"]["xp_listino_total"] = malus_split.malus_xp_raw;
 				d["malus_part"]["rune_listino"] = object_listino_rune_for_quote(
-					obj, location, malus_split.malus_xp_raw, 0UL);
+					priced, location, malus_split.malus_xp_raw, 0UL);
 				d["bonus_part"] = quote_xp_json(bonus_pay, 0);
 				d["bonus_part"]["from"] = 0;
 				d["bonus_part"]["to"] = malus_split.to;
@@ -3740,10 +3800,13 @@ struct ToonInventoryEditScan {
 				d["bonus_part"]["payment_model"] = "object";
 				d["bonus_part"]["xp_listino_total"] = malus_split.bonus_xp_raw;
 				d["bonus_part"]["rune_listino"] = object_listino_rune_for_quote(
-					obj, location, malus_split.bonus_xp_raw, 0UL);
+					priced, location, malus_split.bonus_xp_raw, 0UL);
 			}
 			if(clear_slot) {
-				d["note"] = "Rimuovi slot: libera lo slot (gratis, listino)";
+				const bool clear_paid = xp_raw > 0 || pq > 0 || rune_listino > 0;
+				d["note"] = clear_paid
+								? "Rimuovi slot: libera lo slot (a pagamento, listino)"
+								: "Rimuovi slot: libera lo slot (gratis, listino)";
 			}
 			else if(malus_split.active) {
 				d["note"] =
@@ -3755,8 +3818,11 @@ struct ToonInventoryEditScan {
 					"Recupero malus a tariffa 2× (ITEM2_PAID_MALUS); include class_mult "
 					"e Artifact se presenti";
 			}
-			else if(IS_OBJ_STAT(obj, ITEM_IMMUNE) && xp_raw > 0) {
+			else if(IS_OBJ_STAT(priced, ITEM_IMMUNE) && xp_raw > 0) {
 				d["note"] = "Include maggiorazione Artifact +50% (listino)";
+			}
+			if(scratch) {
+				extract_obj(scratch);
 			}
 			extract_obj(obj);
 			return json_ok(d);
@@ -3873,7 +3939,20 @@ struct ToonInventoryEditScan {
 						"Artifact non rimovibile una volta impostato", 400);
 				}
 				if(already && target_modifier) {
-					/* Gia' artifact: no-op (flag permanente). */
+					/* Gia' artifact: no-op sul flag. Name/short/long cambiati
+					 * non si ignorano: si rifiutano senza addebito. */
+					bool text_changed = false;
+					std::string text_err;
+					if(!portal_apply_optional_text_fields(obj, req, false, text_err,
+														  text_changed)) {
+						extract_obj(obj);
+						if(text_err.find("name/short/long") != std::string::npos) {
+							return fail_affect(
+								"name/short/long non si salvano con Artifact su un pezzo gia Artifact: includili nel pagamento di un nuovo affect",
+								400);
+						}
+						return fail_affect(text_err.c_str(), 400);
+					}
 					Json d = analyze_to_json(obj);
 					d["paid_xp"] = 0;
 					d["paid_rune"] = 0;
@@ -3894,27 +3973,18 @@ struct ToonInventoryEditScan {
 				}
 				/*
 				 * Artifact da solo = listino flag (XP oppure rune via slider).
-				 * Con edit gia' sul pezzo, o waive_artifact_fee (pacchetto con
-				 * affect pagati): costo flag 0 - il +50% e' sul listino affect.
+				 * In pacchetto il flag si applica col primo affect.
 				 */
-				const bool pending_artifact =
-					parse_json_int(req, "pending_artifact", 0) != 0;
-				const bool waive =
-					parse_json_int(req, "waive_artifact_fee", 0) != 0 ||
-					ObjectHasListinoEditsAsideFromArtifact(obj);
-				if(portal_solo_artifact_blocked_on_rare_edit(obj, pending_artifact)) {
+				if(portal_solo_artifact_blocked_on_rare_edit(obj)) {
 					extract_obj(obj);
 					return fail_affect(
-						"su un edit RARO l'Artifact si applica solo insieme agli affect",
+						"Artifact si applica solo su un pezzo pulito, senza EDIT e senza PERSONAL. Dopo il primo edit non si puo aggiungere.",
 						400);
 				}
 				const int n_cls_art = std::max(1, class_count_for_toon(target_toon_id));
 				const long quote_xp =
-					waive ? 0L
-						  : ApplyListinoXpClassSplit(EditArtifactFlagListinoCost(obj),
-													 n_cls_art);
-				const int quote_rune_listino =
-					waive ? 0 : EditArtifactFlagListinoRunes();
+					ApplyListinoXpClassSplit(EditArtifactFlagListinoCost(obj), n_cls_art);
+				const int quote_rune_listino = EditArtifactFlagListinoRunes();
 				int xp_cost = 0;
 				int rune_cost = 0;
 				std::string pay_resolve_err;
@@ -3931,9 +4001,9 @@ struct ToonInventoryEditScan {
 				}
 				extract_obj(obj);
 				SET_BIT(after->obj_flags.extra_flags, ITEM_IMMUNE);
-				/* Solo ARTIFACT: ITEM2_EDIT + PERSONAL, cost invariato, niente [RARO]. */
-				const bool affect_is_paid = (quote_xp > 0) || (xp_cost > 0) ||
-											(rune_cost > 0);
+				/* Solo ARTIFACT: ITEM2_EDIT + PERSONAL, cost invariato, niente [RARO].
+				 * Testo ammesso solo se quote_xp > 0. */
+				const bool affect_is_paid = quote_xp > 0;
 				bool text_changed = false;
 				std::string text_err;
 				if(!portal_apply_optional_text_fields(after, req, affect_is_paid, text_err,
@@ -3970,10 +4040,26 @@ struct ToonInventoryEditScan {
 				return ok_affect(d, "apply.affect");
 			}
 
-			/* Stesso pending_artifact del quote: evita sotto-quote in apply. */
+			/* Stesso pending_artifact del quote: evita sotto-quote in apply.
+			 * Il flag sul clone di quote non viene salvato: va messo su after.
+			 * pending_artifact su uno step gratis non applica Artifact. */
 			const bool pending_artifact =
 				parse_json_int(req, "pending_artifact", 0) != 0;
-			if(pending_artifact || IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
+			const bool already_artifact = IS_OBJ_STAT(obj, ITEM_IMMUNE);
+			if(pending_artifact && clear_slot) {
+				extract_obj(obj);
+				return fail_affect(
+					"pending_artifact non e ammesso su un clear: il clear non porta il flag Artifact.",
+					400);
+			}
+			if(pending_artifact && !already_artifact &&
+			   portal_solo_artifact_blocked_on_rare_edit(obj)) {
+				extract_obj(obj);
+				return fail_affect(
+					"Artifact si applica solo su un pezzo pulito, senza EDIT e senza PERSONAL. Dopo il primo edit non si puo aggiungere.",
+					400);
+			}
+			if(pending_artifact || already_artifact) {
 				SET_BIT(obj->obj_flags.extra_flags, ITEM_IMMUNE);
 			}
 
@@ -4042,6 +4128,18 @@ struct ToonInventoryEditScan {
 					: 0UL;
 			const int quote_rune_listino =
 				object_listino_rune_for_quote(obj, location, quote_xp, pay_bit);
+			const bool affect_quote_paid =
+				quote_xp > 0 || quote_pq > 0 || quote_rune_listino > 0;
+			if(pending_artifact && !already_artifact && !affect_quote_paid) {
+				extract_obj(obj);
+				extract_obj(after);
+				return fail_affect(
+					"Artifact in pacchetto richiede un affect a pagamento nello stesso apply.",
+					400);
+			}
+			if(already_artifact || (pending_artifact && affect_quote_paid)) {
+				SET_BIT(after->obj_flags.extra_flags, ITEM_IMMUNE);
+			}
 			extract_obj(obj);
 
 			/* Pagamento Esattore: listino / n_classi; rune senza class_mult. */
@@ -4129,13 +4227,39 @@ struct ToonInventoryEditScan {
 					extract_obj(after);
 					return fail_affect(apply_err.c_str(), 400);
 				}
-				if(!IS_OBJ_STAT2(after, ITEM2_EDIT)) {
-					SET_BIT(after->obj_flags.extra_flags2, ITEM2_EDIT);
+				/*
+				 * Step a costo zero su pezzo ancora pulito (clear, o ritorno
+				 * al valore del prototipo): come AffectSlotRemover, solo
+				 * character_inventory. Niente EDIT, PERSONAL, instance,
+				 * cost 20001, owner. Premio con instance_id 0: stessa regola,
+				 * perche' materialize rilegge gli affect dall'inventario e la
+				 * baseline premio senza instance e' la lista affect viva.
+				 * Testo cambiato non arriva qui: senza pagamento e' rifiutato.
+				 */
+				const bool zero_cost_step =
+					!affect_quote_paid && quote_xp <= 0 && quote_pq <= 0 &&
+					quote_rune_listino <= 0 && xp_cost == 0 && rune_cost == 0 &&
+					!text_changed;
+				const bool clean_inventory_zero =
+					zero_cost_step &&
+					!IS_OBJ_STAT2(after, ITEM2_EDIT) &&
+					!IS_OBJ_STAT2(after, ITEM2_PERSONAL) &&
+					!IS_OBJ_STAT(after, ITEM_IMMUNE) &&
+					after->db_instance_id == 0 &&
+					!IS_OBJ_STAT2(after, ITEM2_INSERT) &&
+					!clan_symbol_is_obj(after);
+				if(clean_inventory_zero) {
+					saved = persist_inventory_affects(inventory_id, after, save_err);
 				}
-				portal_mark_affect_edit_rare(after);
-				saved = portal_save_edited_inventory_item(
-					inventory_id, after, save_err, target_name.c_str(),
-					need_reward_baseline ? reward_baseline_affs : nullptr);
+				else {
+					if(!IS_OBJ_STAT2(after, ITEM2_EDIT)) {
+						SET_BIT(after->obj_flags.extra_flags2, ITEM2_EDIT);
+					}
+					portal_mark_affect_edit_rare(after);
+					saved = portal_save_edited_inventory_item(
+						inventory_id, after, save_err, target_name.c_str(),
+						need_reward_baseline ? reward_baseline_affs : nullptr);
+				}
 				if(saved && recovers_malus && after->db_instance_id != 0) {
 					paid_malus_baseline = object_instance_rebase_create_baseline(
 						after, "edit_portal_paid_malus");
@@ -4178,7 +4302,7 @@ struct ToonInventoryEditScan {
 		   path == "/internal/apply-object-text") {
 			return json_error(
 				"name/short/long non si salvano da soli: includili nel pagamento "
-				"di un nuovo affect (apply-affect)",
+				"di un nuovo affect o di Artifact a pagamento (apply-affect)",
 				400);
 		}
 
