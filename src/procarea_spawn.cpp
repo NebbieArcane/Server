@@ -2543,8 +2543,9 @@ struct ProcQuestRewardCapScope {
 	switch(location) {
 	case APPLY_HIT:
 		return 6;   /* fascia 7 */
-	case APPLY_HIT_REGEN:
 	case APPLY_MANA:
+		return 6;   /* fascia 7 */
+	case APPLY_HIT_REGEN:
 		return 7;   /* fascia 8 */
 	case APPLY_MANA_REGEN:
 		return 8;   /* fascia 9 */
@@ -2590,7 +2591,9 @@ struct ProcQuestRewardCapScope {
 	if(table_band < 0) {
 		return true;
 	}
-	const int cap_band = std::max(table_band, g_quest_reward_cap_power_band);
+	/* MANA: una banda in meno anche sul tetto dato dalla potenza dei principi. */
+	const int power_band = g_quest_reward_cap_power_band - (location == APPLY_MANA ? 1 : 0);
+	const int cap_band = std::max(table_band, power_band);
 	if(band > cap_band) {
 		int cap_lo = 1;
 		int cap_hi = 1;
@@ -5598,10 +5601,34 @@ void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst)
 	roll_reward_weapon_impl(obj, procarea_reward_band(inst), procarea_instance_has_ranger(inst));
 }
 
-/* Nome generico "della Gilda dei Mercenari" per lo slot: il premio quest non usa
- * il naming a tema delle dimensioni (keywords, short description, long a terra). */
+/* Armi della Gilda: tetto a 3d7 (media 12) e a +4 hitroll/damroll, +5 se l'arma
+ * viene dal patto con la preda. Il template (condiviso con le Dimensioni
+ * Effimere) non cambia: si abbassa solo l'istanza. */
+static constexpr int kQuestWeaponMaxDiceBand = 6;  /* B6: 3d7 */
+static_assert(kProcRewardWeaponDiceByBand[kQuestWeaponMaxDiceBand].num == 3 &&
+              kProcRewardWeaponDiceByBand[kQuestWeaponMaxDiceBand].sides == 7,
+              "tetto armi della Gilda: 3d7");
+
+static void cap_quest_weapon(struct obj_data* item, int band, bool from_parley) {
+    const ProcRewardWeaponDice& dice =
+        kProcRewardWeaponDiceByBand[std::clamp(band, 0, kQuestWeaponMaxDiceBand)];
+    item->obj_flags.value[1] = dice.num;
+    item->obj_flags.value[2] = dice.sides;
+    const int max_bonus = from_parley ? 5 : 4;
+    for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+        obj_affected_type& aff = item->affected[i];
+        if(aff.location == APPLY_HITROLL || aff.location == APPLY_DAMROLL) {
+            aff.modifier = std::min(static_cast<int>(aff.modifier), max_bonus);
+        }
+    }
+}
+
+/* Nome "della Gilda dei Mercenari" per lo slot: il premio quest non usa il naming
+ * a tema delle dimensioni (keywords, short description, long a terra). Per le armi
+ * il nome (spada, pugnale, mazza...) e' quello scelto insieme al tipo di danno. */
 static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot slot,
-                                       bool is_shield, const char* owner_name = nullptr) {
+                                       bool is_shield, const char* owner_name,
+                                       const ProcComposeNoun* weapon_noun) {
     if(item == nullptr) {
         return;
     }
@@ -5637,6 +5664,16 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
         }
         nm = &kBySlot[idx];
     }
+    std::string base_kw = nm->kw;
+    std::string base_sht = nm->sht;
+    std::string base_lng = nm->lng;
+    if(weapon_noun != nullptr) {
+        base_kw = std::string(weapon_noun->kw) + " arma gilda mercenari";
+        base_sht = compose_with_article(ProcComposeArt::Indefinite, weapon_noun->gn, weapon_noun->text) +
+                   " della Gilda dei Mercenari";
+        base_lng = base_sht + (compose_is_plural(weapon_noun->gn) ? " giacciono qui." : " giace qui.");
+        base_lng[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(base_lng[0])));
+    }
     const auto assign = [](char*& field, const char* text) {
         if(char* copy = strdup(text)) {
             free(field);
@@ -5644,9 +5681,9 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
         }
     };
     if(owner_name == nullptr || owner_name[0] == '\0') {
-        assign(item->name, nm->kw);
-        assign(item->short_description, nm->sht);
-        assign(item->description, nm->lng);
+        assign(item->name, base_kw.c_str());
+        assign(item->short_description, base_sht.c_str());
+        assign(item->description, base_lng.c_str());
         return;
     }
     /* variante parley: stesso sostantivo/articolo, 'della Gilda dei Mercenari'
@@ -5659,9 +5696,9 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
         if(p != std::string::npos) { in.replace(p, from.size(), to); }
         return in;
     };
-    const std::string kw  = subst(nm->kw,  "gilda mercenari", owner_lc);
-    const std::string sht = subst(nm->sht, "della Gilda dei Mercenari", "di " + owner);
-    const std::string lng = subst(nm->lng, "della Gilda dei Mercenari", "di " + owner);
+    const std::string kw  = subst(base_kw,  "gilda mercenari", owner_lc);
+    const std::string sht = subst(base_sht, "della Gilda dei Mercenari", "di " + owner);
+    const std::string lng = subst(base_lng, "della Gilda dei Mercenari", "di " + owner);
     assign(item->name, kw.c_str());
     assign(item->short_description, sht.c_str());
     assign(item->description, lng.c_str());
@@ -5671,7 +5708,8 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
  * qtype 0 (caccia): banda dal potere del PG, cristallo arancione (come il mob,
  * scalato sul potere). qtype 1/2 (salvataggio/ricerca): il potere non conta, la
  * banda la da' il livello, colore verde->fucsia. Riusa il tiro statistiche reale
- * del drop; il naming e' generico della Gilda. nullptr se fallisce. */
+ * del drop; il naming e' della Gilda, per le armi secondo il tipo di danno.
+ * reward_name != nullptr = patto con la preda. nullptr se fallisce. */
 struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus, const char* reward_name) {
     ch = procarea_real_pc(ch);
     if(ch == nullptr) {
@@ -5745,12 +5783,18 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     stub.crystal_tier = static_cast<ProcCrystalTier>(crystal_idx);
     stub.crystal_resolved = true;
 
+    const ProcComposeNoun* weapon_noun = nullptr;
     if(is_shield) {
         procarea_roll_reward_shield(stub, item, ch, band);
     } else if(slot == ProcRewardGearSlot::Wield) {
         SET_BIT(item->obj_flags.extra_flags, ITEM_RESISTANT);
         roll_reward_weapon_impl(item, band, HasClass(ch, CLASS_RANGER));
-        item->obj_flags.value[3] = std::clamp(sub_variant, 0, 2);
+        cap_quest_weapon(item, band, reward_name != nullptr);
+        /* sub_variant e' la famiglia (taglio, punta, botta), non il tipo di danno:
+         * nome e value[3] escono insieme, come nelle Dimensioni Effimere. */
+        const ProcComposeWeaponNoun& weapon = procarea_pick_weapon_noun(sub_variant);
+        item->obj_flags.value[3] = weapon.damage_type;
+        weapon_noun = &weapon.noun;
     } else {
         procarea_roll_reward_bonuses(stub, item, ch, slot == ProcRewardGearSlot::Body,
                                      GET_ITEM_TYPE(item) == ITEM_ARMOR, false, band);
@@ -5761,7 +5805,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
      * (e diventano off-limits una volta Principe, in linea con le effimere). */
     procarea_apply_reward_prince_flags(item, lvl);
 
-    mint_quest_reward_restring(item, slot, is_shield, reward_name);
+    mint_quest_reward_restring(item, slot, is_shield, reward_name, weapon_noun);
     return item;
 }
 

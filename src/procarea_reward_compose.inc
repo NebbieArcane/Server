@@ -1235,8 +1235,7 @@ struct ProcComposedWeapon {
  * Sceglie un tipo di danno uniforme tra quelli della famiglia, poi uno dei nomi di
  * quel tipo (almeno uno per tipo: static_assert compose_weapon_family_ok).
  */
-[[nodiscard]] [[maybe_unused]] static ProcComposedWeapon
-procarea_compose_weapon_name(int family, const ProcComposeQuality& quality, int theme_id) {
+[[nodiscard]] static const ProcComposeWeaponNoun& procarea_pick_weapon_noun(int family) {
 	const ProcComposeWeaponFamily& fam =
 		kComposeWeaponFamilies[static_cast<std::size_t>(std::clamp(family, 0, 2))];
 	std::size_t type_count = 0;
@@ -1250,15 +1249,22 @@ procarea_compose_weapon_name(int family, const ProcComposeQuality& quality, int 
 		matches += fam.items[i].damage_type == dtype ? 1 : 0;
 	}
 	int pick = number(0, static_cast<int>(matches) - 1);
-	const ProcComposeWeaponNoun* chosen = &fam.items[0];
 	for(std::size_t i = 0; i < fam.count; ++i) {
 		if(fam.items[i].damage_type == dtype && pick-- == 0) {
-			chosen = &fam.items[i];
-			break;
+			return fam.items[i];
 		}
 	}
-	return {procarea_compose_with_noun(chosen->noun, "arma", fam.default_mats, quality, theme_id),
-			dtype};
+	return fam.items[0];
+}
+
+/* Arma delle dimensioni: nome composto (materiale ed epiteto) + tipo di danno. */
+[[nodiscard]] [[maybe_unused]] static ProcComposedWeapon
+procarea_compose_weapon_name(int family, const ProcComposeQuality& quality, int theme_id) {
+	const ProcComposeWeaponFamily& fam =
+		kComposeWeaponFamilies[static_cast<std::size_t>(std::clamp(family, 0, 2))];
+	const ProcComposeWeaponNoun& chosen = procarea_pick_weapon_noun(family);
+	return {procarea_compose_with_noun(chosen.noun, "arma", fam.default_mats, quality, theme_id),
+			chosen.damage_type};
 }
 
 /*
