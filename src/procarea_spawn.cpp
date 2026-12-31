@@ -5601,19 +5601,56 @@ void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst)
 	roll_reward_weapon_impl(obj, procarea_reward_band(inst), procarea_instance_has_ranger(inst));
 }
 
-/* Armi della Gilda: tetto a 3d7 (media 12). Hitroll/damroll: massimo +2 sotto il
- * livello 50, +3 al 50, +4 ai principi (+5 col patto con la preda). Il template (condiviso con le Dimensioni
- * Effimere) non cambia: si abbassa solo l'istanza. */
-static constexpr int kQuestWeaponMaxDiceBand = 6;  /* B6: 3d7 */
-static_assert(kProcRewardWeaponDiceByBand[kQuestWeaponMaxDiceBand].num == 3 &&
-              kProcRewardWeaponDiceByBand[kQuestWeaponMaxDiceBand].sides == 7,
-              "tetto armi della Gilda: 3d7");
+/* Armi della Gilda. Il danno medio dipende solo dal livello: 18 ai principi e a
+ * scendere a ogni banda di livello (0-19). La tabella tiene il doppio della media,
+ * cioe' dadi * (facce + 1): fra le composizioni da 2 a 6 dadi (almeno 3 facce) con
+ * quella media se ne tira una, es. 18 = 2d17, 3d11, 4d8 o 6d5.
+ * Hitroll/damroll: massimo +2 sotto il livello 50, +3 al 50, +4 ai principi (+5 col
+ * patto con la preda). Il template (condiviso con le Dimensioni Effimere) non
+ * cambia: si abbassa solo l'istanza. */
+static constexpr int kQuestWeaponMinDice = 2;
+static constexpr int kQuestWeaponMaxDice = 6;
+static constexpr int kQuestWeaponDoubleAvg[PROCAREA_TEMPLATE_BANDS] = {
+    10, 12, 14, 15, 16, 18, 20, 21, 22, 24,
+    25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
+};
 
-static void cap_quest_weapon(struct obj_data* item, int band, int level, bool from_parley) {
-    const ProcRewardWeaponDice& dice =
-        kProcRewardWeaponDiceByBand[std::clamp(band, 0, kQuestWeaponMaxDiceBand)];
-    item->obj_flags.value[1] = dice.num;
-    item->obj_flags.value[2] = dice.sides;
+/** true se num dadi possono dare esattamente quella media (con almeno 3 facce). */
+[[nodiscard]] static constexpr bool quest_weapon_dice_fit(int double_avg, int num) {
+    return double_avg % num == 0 && double_avg / num >= 4;
+}
+
+[[nodiscard]] static constexpr int quest_weapon_dice_options(int double_avg) {
+    int count = 0;
+    for(int num = kQuestWeaponMinDice; num <= kQuestWeaponMaxDice; ++num) {
+        count += quest_weapon_dice_fit(double_avg, num) ? 1 : 0;
+    }
+    return count;
+}
+
+[[nodiscard]] static constexpr bool quest_weapon_table_ok() {
+    for(int b = 0; b < PROCAREA_TEMPLATE_BANDS; ++b) {
+        if(quest_weapon_dice_options(kQuestWeaponDoubleAvg[b]) == 0 ||
+           (b > 0 && kQuestWeaponDoubleAvg[b] <= kQuestWeaponDoubleAvg[b - 1])) {
+            return false;
+        }
+    }
+    return kQuestWeaponDoubleAvg[PROCAREA_TEMPLATE_BANDS - 1] == 36;
+}
+static_assert(quest_weapon_table_ok(), "armi della Gilda: media crescente per banda, 18 ai principi");
+
+static void tune_quest_weapon(struct obj_data* item, int level, bool from_parley) {
+    const int level_band = std::clamp(((level - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0,
+                                      PROCAREA_TEMPLATE_BANDS - 1);
+    const int double_avg = kQuestWeaponDoubleAvg[level_band];
+    int pick = number(0, quest_weapon_dice_options(double_avg) - 1);
+    for(int num = kQuestWeaponMinDice; num <= kQuestWeaponMaxDice; ++num) {
+        if(quest_weapon_dice_fit(double_avg, num) && pick-- == 0) {
+            item->obj_flags.value[1] = num;
+            item->obj_flags.value[2] = double_avg / num - 1;
+            break;
+        }
+    }
     int max_bonus = 2;
     if(level >= PROCAREA_PC_MAX_LEVEL) {
         max_bonus = from_parley ? 5 : 4;
@@ -5794,7 +5831,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     } else if(slot == ProcRewardGearSlot::Wield) {
         SET_BIT(item->obj_flags.extra_flags, ITEM_RESISTANT);
         roll_reward_weapon_impl(item, band, HasClass(ch, CLASS_RANGER));
-        cap_quest_weapon(item, band, lvl, reward_name != nullptr);
+        tune_quest_weapon(item, lvl, reward_name != nullptr);
         /* sub_variant e' la famiglia (taglio, punta, botta), non il tipo di danno:
          * nome e value[3] escono insieme, come nelle Dimensioni Effimere. */
         const ProcComposeWeaponNoun& weapon = procarea_pick_weapon_noun(sub_variant);
