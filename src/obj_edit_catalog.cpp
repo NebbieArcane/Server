@@ -1773,17 +1773,18 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		entries.push_back(j);
 	}
 
-	/* Flag ARTIFACT: costo solo se il pezzo non ha gia' edit listinabili;
-	 * altrimenti gratis (il 3/2 e' sugli affect). XP oppure rune (slider). */
+	/* Flag ARTIFACT: solo su pezzo pulito (niente EDIT, niente PERSONAL).
+	 * Gia' Artifact: resta com'e'. XP oppure rune (slider). */
 	{
 		const bool is_artifact = IS_OBJ_STAT(obj, ITEM_IMMUNE);
-		const bool waive =
+		const bool dirty_piece =
 			!is_artifact &&
-			ObjectHasListinoEditsAsideFromArtifact(const_cast<struct obj_data*>(obj));
+			(IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL));
+		const bool can_add_artifact = !is_artifact && !dirty_piece;
 		const long art_xp =
-			(is_artifact || waive)
-				? 0L
-				: EditArtifactFlagListinoCost(const_cast<struct obj_data*>(obj));
+			can_add_artifact
+				? EditArtifactFlagListinoCost(const_cast<struct obj_data*>(obj))
+				: 0L;
 		Json j;
 		j["id"] = "artifact";
 		j["label"] = "Artifact";
@@ -1793,8 +1794,8 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["current"] = is_artifact ? 1 : 0;
 		j["has_affect"] = is_artifact;
 		j["occupied_slot"] = -1;
-		j["can_add"] = !is_artifact;
-		j["can_edit"] = !is_artifact;
+		j["can_add"] = can_add_artifact;
+		j["can_edit"] = can_add_artifact;
 		j["can_remove"] = false;
 		j["xp_raw"] = art_xp;
 		{
@@ -1804,22 +1805,25 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 			j["mxp"] = mxp_w;
 			j["mxp_frac"] = mxp_f;
 		}
-		j["waive_artifact_fee"] = waive ? 1 : 0;
+		j["waive_artifact_fee"] = 0;
+		j["clean_for_artifact"] = (!is_artifact && !dirty_piece) ? 1 : 0;
 		/* Max rune alternative (slider), non un costo extra obbligatorio. */
 		const int art_runes =
-			(is_artifact || waive) ? 0 : EditArtifactFlagListinoRunes();
+			can_add_artifact ? EditArtifactFlagListinoRunes() : 0;
 		j["pq"] = art_runes;
 		j["rune_listino"] = art_runes;
 		j["hint"] = is_artifact
 						? "Permanente. Gli edit affect successive usano il listino "
 						  "(artifact_mult sul pezzo/pacchetto)."
-						: waive ? "Pezzo gia' editato: flag senza costo standalone "
-								  "(+50% gia' sul listino affect). XP/rune solo se "
-								  "aggiungi Artifact da solo su pezzo senza edit."
-								: "Costo listino (100 MXP base x class_mult), oppure fino a "
-								  "100 rune in alternativa (senza class_mult), con lo slider. "
-								  "Non marca EDIT ne' [RARO]; +50% solo sugli affect, non su "
-								  "questa voce. Con altri edit in coda il flag e' gratis.";
+						: dirty_piece
+							  ? "Artifact si puo aggiungere solo su un pezzo pulito, "
+								"senza EDIT e senza PERSONAL. Dopo il primo edit non "
+								"si puo aggiungere."
+							  : "Costo listino (100 MXP base x class_mult), oppure fino a "
+								"100 rune in alternativa (senza class_mult), con lo slider. "
+								"Si puo mettere da solo o insieme agli affect, solo sul "
+								"primo edit. Con affect nello stesso pacchetto il flag e' "
+								"gratis e gli affect hanno il +50%.";
 		entries.push_back(j);
 	}
 
