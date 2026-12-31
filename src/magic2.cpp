@@ -3,6 +3,7 @@
  *ALARMUD* See COPYING for licence information
  *ALARMUD*/
 /***************************  System  include ************************************/
+#include <algorithm>
 #include <cstdio>
 #include <cassert>
 #include <cstdlib>
@@ -763,8 +764,13 @@ void spell_poly_self(byte level, struct char_data* ch,
 	/* Put mobile in correct room */
 
 	char_to_room(mob, ch->in_room);
+	// Prima di SwitchStuff: dopo, la forma ha anche gli incantesimi del PG sulla CA.
+	const sh_int form_ac = static_cast<sh_int>(GET_AC(mob));
 	SwitchStuff(ch, mob);
 	SyncInnateAffects(mob);
+	// Proporzione di punti ferita lasciata da SwitchStuff, da mantenere con gli edit.
+	const float hp_ratio = static_cast<float>(GET_HIT(mob)) /
+		static_cast<float>(std::max(1, GET_MAX_HIT(mob)));
 
     if(GET_SEX(ch) == SEX_FEMALE)
     {
@@ -826,6 +832,18 @@ void spell_poly_self(byte level, struct char_data* ch,
 	/* ALAR: azzero i bonus move e mana */
 	mob->points.max_mana=0;
 	mob->points.max_move=0+GET_CON(mob)+number(1,20)-10;
+	// La forma porta con se' l'editpool del PG. Sono copie: il save usa l'originale.
+	mob->poly_base_ac = form_ac;
+	mob->edit_pool = ch->edit_pool;
+	mob->edit_spellfail = ch->edit_spellfail;
+	mob->overedit_spellfail = ch->overedit_spellfail;
+	mob->overedit_dispel_bonus = ch->overedit_dispel_bonus;
+	mob->edit_resistance = ch->edit_resistance;
+	mob->overedit_resistance = ch->overedit_resistance;
+	// Ricalcolo subito, ora che e' un poly: edit e tetti resistenze da PG.
+	affect_total(mob);
+	GET_HIT(mob) = static_cast<sh_int>(hp_ratio * static_cast<float>(GET_MAX_HIT(mob)));
+	alter_hit(mob,0);
 	GET_MANA(mob) = (GET_MANA(ch));
 	alter_mana(mob,0);
 	WAIT_STATE(mob, PULSE_VIOLENCE*2); // poly
@@ -2133,7 +2151,7 @@ void spell_dispel_magic(byte level, struct char_data* ch,
                 {
                     act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, tgt, 0, 0, TO_ROOM);
                 }
-                extract_char(tgt);
+                extract_char_deferred(tgt);
             }
 
         // Quest Achievement

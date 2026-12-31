@@ -142,15 +142,69 @@ void add_obj_cost(struct char_data* ch, struct char_data* re,
 }
 
 
-/** Un root + il suo contenuto (non i sibling in inventario/eq). */
-static void forcerent_limited_audit_tree(struct obj_data* obj,
-										std::vector<struct obj_data*>& out) {
+/** Rari in post-order: prima il contenuto, poi il contenitore. Non segue i sibling. */
+static void forcerent_collect_limited_tree(struct obj_data* obj,
+		std::vector<struct obj_data*>& out) {
 	if(!obj) {
 		return;
 	}
-	out.push_back(obj);
 	for(struct obj_data* c = obj->contains; c; c = c->next_content) {
-		forcerent_limited_audit_tree(c, out);
+		forcerent_collect_limited_tree(c, out);
+	}
+	if(IS_RARE(obj)) {
+		out.push_back(obj);
+	}
+}
+
+/** I rari chiusi in un pezzo indossato, senza il pezzo stesso. */
+static void forcerent_collect_limited_worn_contents(struct obj_data* worn,
+		std::vector<struct obj_data*>& out) {
+	if(!worn) {
+		return;
+	}
+	for(struct obj_data* c = worn->contains; c; c = c->next_content) {
+		forcerent_collect_limited_tree(c, out);
+	}
+}
+
+/** Se il raro e' un contenitore, il resto torna in inventario. */
+static void forcerent_spill_contents_to_char(struct char_data* ch, struct obj_data* obj) {
+	if(!ch || !obj) {
+		return;
+	}
+	while(obj->contains) {
+		struct obj_data* inner = obj->contains;
+		obj_from_obj(inner);
+		obj_to_char(inner, ch);
+	}
+}
+
+/** Stacca un raro dall'inventario o da un contenitore (non dagli slot indossati). */
+static struct obj_data* forcerent_detach_limited(struct char_data* ch, struct obj_data* obj) {
+	if(!ch || !obj) {
+		return obj;
+	}
+	forcerent_spill_contents_to_char(ch, obj);
+	if(obj->in_obj) {
+		obj_from_obj(obj);
+		return obj;
+	}
+	if(obj->carried_by) {
+		obj_from_char(obj);
+	}
+	return obj;
+}
+
+static void forcerent_deposit_limited(struct char_data* ch,
+		std::vector<struct obj_data*>& removed, const char* detail_ok, const char* detail_fail) {
+	if(removed.empty()) {
+		return;
+	}
+	const bool deposited = inventory_overflow_append(ch, removed);
+	character_item_loss_log_list(ch, removed, kItemLossForcerentLimited,
+								 deposited ? detail_ok : detail_fail);
+	for(struct obj_data* obj : removed) {
+		extract_obj(obj);
 	}
 }
 
@@ -161,9 +215,8 @@ static void forcerent_limited_audit_tree(struct obj_data* obj,
  * */
 bool recep_offer(struct char_data* ch,  struct char_data* receptionist,
 				 struct obj_cost* cost, int forcerent) {
-	int i,ii,limited_items=0,limited_items_carrying=0;
+	int i, limited_items=0, limited_items_carrying=0;
 	char buf[MAX_INPUT_LENGTH];
-	struct obj_data* tmp, *tmp_next_obj;
 	cost->total_cost = 100; /* Minimum cost */
 	cost->no_carried = 0;
 	cost->ok = TRUE; /* Use if any "-1" objects */
@@ -228,62 +281,56 @@ bool recep_offer(struct char_data* ch,  struct char_data* receptionist,
 		 * carry here! (limited items) */
 
 		if(!receptionist && (forcerent==1)) {
-			i = (limited_items-MaxLimited(GetMaxLevel(ch)));
-			/* check carrying items first, least important */
-			if(CountLims(ch->carrying)) {
-				mudlog(LOG_PLAYERS,"Removing carryed items from %s in force rent.",
+			int need = limited_items - MaxLimited(GetMaxLevel(ch));
+			std::vector<struct obj_data*> carry_lims;
+			std::vector<struct obj_data*> worn_bag_lims;
+
+			/* Inventario e contenuto dei contenitori, dal pezzo piu' interno. */
+			for(struct obj_data* root = ch->carrying; root; root = root->next_content) {
+				forcerent_collect_limited_tree(root, carry_lims);
+			}
+			/* Poi i rari chiusi nei contenitori indossati. L'eq indosso non si tocca. */
+			for(i = 0; i < MAX_WEAR; i++) {
+				forcerent_collect_limited_worn_contents(ch->equipment[i], worn_bag_lims);
+			}
+
+			if(!carry_lims.empty() && need > 0) {
+				mudlog(LOG_PLAYERS,"Removing carried limited items from %s in force rent.",
 					   GET_NAME(ch));
 				std::vector<struct obj_data*> carry_removed;
-				for(tmp = ch->carrying; tmp; tmp = tmp_next_obj) {
-					tmp_next_obj = tmp->next_content;
-					if(CountLims(tmp) && (i>0)) {
-						obj_from_char(tmp);
-						carry_removed.push_back(tmp);
-						i--;
+				for(struct obj_data* obj : carry_lims) {
+					if(need <= 0) {
+						break;
 					}
-				} /* end for */
-				if(!carry_removed.empty()) {
-					const bool deposited = inventory_overflow_append(ch, carry_removed);
-					std::vector<struct obj_data*> audited;
-					for(struct obj_data* obj : carry_removed) {
-						forcerent_limited_audit_tree(obj, audited);
-					}
-					character_item_loss_log_list(ch, audited, kItemLossForcerentLimited,
-												 deposited ? "carry -> Efesto" : "carry extract");
-					for(struct obj_data* obj : carry_removed) {
-						extract_obj(obj);
+					struct obj_data* taken = forcerent_detach_limited(ch, obj);
+					if(taken) {
+						carry_removed.push_back(taken);
+						need--;
 					}
 				}
+				forcerent_deposit_limited(ch, carry_removed,
+										  "carry -> Efesto", "carry extract");
 			}
 
-			/* check equiped items next if still over max limited */
-
-			if(i >MaxLimited(GetMaxLevel(ch))) {
-				mudlog(LOG_PLAYERS,"Removing equiped items from %s in force rent.",
+			if(!worn_bag_lims.empty() && need > 0) {
+				mudlog(LOG_PLAYERS,"Removing limited items from worn containers of %s in force rent.",
 					   GET_NAME(ch));
-				std::vector<struct obj_data*> equip_removed;
-				for(ii = 0; ii < MAX_WEAR && i > 0; ii++) {
-					if(ch->equipment[ii] && CountLims(ch->equipment[ii])) {
-						struct obj_data* doomed = unequip_char(ch, ii);
-						equip_removed.push_back(doomed);
-						i--;
+				std::vector<struct obj_data*> worn_bag_removed;
+				for(struct obj_data* obj : worn_bag_lims) {
+					if(need <= 0) {
+						break;
 					}
-				} /* end EQ for */
-				if(!equip_removed.empty()) {
-					const bool deposited = inventory_overflow_append(ch, equip_removed);
-					std::vector<struct obj_data*> audited;
-					for(struct obj_data* obj : equip_removed) {
-						forcerent_limited_audit_tree(obj, audited);
-					}
-					character_item_loss_log_list(ch, audited, kItemLossForcerentLimited,
-												 deposited ? "equip -> Efesto" : "equip extract");
-					for(struct obj_data* obj : equip_removed) {
-						extract_obj(obj);
+					struct obj_data* taken = forcerent_detach_limited(ch, obj);
+					if(taken) {
+						worn_bag_removed.push_back(taken);
+						need--;
 					}
 				}
+				forcerent_deposit_limited(ch, worn_bag_removed,
+										  "equip -> Efesto", "equip extract");
 			}
 
-			if(i >MaxLimited(GetMaxLevel(ch))) {
+			if(need > 0) {
 				mudlog(LOG_PLAYERS, "%s force rented and still had more limited "
 					   "items than suppose to.", GET_NAME(ch));
 			}
@@ -1585,9 +1632,9 @@ void put_obj_in_store(struct obj_data* obj, struct obj_file_u* st, struct char_d
 #if USE_MYSQL
 	if(obj->db_instance_id != 0) {
 		const int base = object_instance_resolve_base_vnum(obj);
-		oe->item_number = static_cast<ush_int>(
+		oe->item_number =
 			base > 0 ? base
-					 : (obj->item_number >= 0 ? obj_index[obj->item_number].iVNum : 0));
+					 : (obj->item_number >= 0 ? obj_index[obj->item_number].iVNum : 0);
 	}
 	else
 #endif
@@ -3232,6 +3279,7 @@ int ReadObjs(FILE* fl, struct obj_file_u* st) {
 	}
 	for(i=0; i<st->number; i++) {
 		fread(&st->objects[i], sizeof(struct obj_file_elem), 1, fl);
+		legacy_fix_rent_vnum(st->objects[i]);
 	}
 
 	/*

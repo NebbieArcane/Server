@@ -16,6 +16,7 @@
 #include "act.comm.hpp"
 #include "act.info.hpp"
 #include "act.move.hpp"
+#include "act.off.hpp"
 #include "comm.hpp"
 #include "interpreter.hpp"
 #include "procarea.hpp"
@@ -27,6 +28,8 @@
 #include "snew.hpp"
 #include "utility.hpp"
 #include "spells.hpp"
+#include "spells2.hpp"
+#include "magic.hpp"
 #include "spell_parser.hpp"
 #include "maximums.hpp"
 #include "opinion.hpp"
@@ -65,16 +68,26 @@ static constexpr int kProcExitPortalObj = 9071;
 static constexpr int kProcTreasureHoardObj = PROCAREA_TREASURE_HOARD_OBJ;
 static constexpr int kProcSentinelChancePct = 20;
 static constexpr int kProcAggressiveChanceByBand[PROCAREA_TEMPLATE_BANDS] = {
-	20,  /* band 0 */
-	29,
-	38,
-	47,
-	56,
-	64,
-	73,
-	82,
-	91,
-	100, /* band 9 */
+	20,  /* band 0  */
+	24,
+	28,
+	33,
+	37,
+	41,
+	45,
+	49,
+	54,
+	58,
+	62,
+	66,
+	71,
+	75,
+	79,
+	83,
+	87,
+	92,
+	96,
+	100, /* band 19 */
 };
 
 static_assert(std::size(kProcCorridorClassByBand) == PROCAREA_TEMPLATE_BANDS,
@@ -181,8 +194,43 @@ static constexpr std::size_t kThemeSetCount = std::size(kThemeSets);
 					  0.0f, 1.0f);
 }
 
-[[nodiscard]] static float procarea_lerp_float(float factor, float lo, float hi) {
-	return lo + (hi - lo) * factor;
+/* Curva di combattimento di gruppo: la vecchia fascia 10 coincide con la
+ * nuova fascia 14. HP, AC, damroll e dadi usano lo stesso rapporto.
+ * Dalla 15 alla 20 il rapporto resta quello della 14 e salgono le tabelle
+ * di fascia. Stanze e oro restano sul fattore 0-20000. */
+[[nodiscard]] static float procarea_combat_ratio(float power_index) {
+	struct Step {
+		float power;
+		float ratio;
+	};
+	static constexpr Step kSteps[] = {
+		{200.0f, 0.66f},   {550.0f, 0.83f},   {1150.0f, 0.95f},
+		{1850.0f, 1.06f},  {2650.0f, 1.21f},  {3550.0f, 1.40f},
+		{4550.0f, 1.61f},  {5650.0f, 1.85f},  {6750.0f, 2.26f},
+		{7850.0f, 2.71f},  {8950.0f, 3.03f},  {10050.0f, 3.14f},
+		{11150.0f, 3.37f}, {12250.0f, 3.62f}, {13350.0f, 3.62f},
+		{14450.0f, 3.62f}, {15550.0f, 3.62f}, {16650.0f, 3.62f},
+		{17750.0f, 3.62f}, {18850.0f, 3.62f}, {20000.0f, 3.62f},
+	};
+	const float power = std::max(power_index, kSteps[0].power);
+	if(power >= kSteps[std::size(kSteps) - 1].power) {
+		return kSteps[std::size(kSteps) - 1].ratio;
+	}
+	for(std::size_t i = 1; i < std::size(kSteps); ++i) {
+		if(power <= kSteps[i].power) {
+			const float span = kSteps[i].power - kSteps[i - 1].power;
+			const float t = span > 0.0f ? (power - kSteps[i - 1].power) / span : 0.0f;
+			return kSteps[i - 1].ratio + (kSteps[i].ratio - kSteps[i - 1].ratio) * t;
+		}
+	}
+	return kSteps[std::size(kSteps) - 1].ratio;
+}
+
+/* Tetto della scala precedente. Le soglie di combattimento tarate prima
+ * delle 20 fasce restano su questa curva. */
+[[nodiscard]] static float procarea_legacy_combat_factor(float power_index) {
+	return std::clamp((power_index - PROCAREA_POWER_SCALE_MIN) / (9500.0f - PROCAREA_POWER_SCALE_MIN),
+					  0.0f, 1.0f);
 }
 
 [[nodiscard]] static int procarea_lerp_int(float factor, int lo, int hi) {
@@ -190,7 +238,10 @@ static constexpr std::size_t kThemeSetCount = std::size(kThemeSets);
 }
 
 static constexpr float kProcPowerBandThresholds[PROCAREA_TEMPLATE_BANDS] = {
-	0.0f, 500.0f, 1000.0f, 1800.0f, 2800.0f, 4000.0f, 5200.0f, 6400.0f, 7600.0f, 8800.0f,
+	0.0f,     500.0f,   1100.0f,  1800.0f,  2600.0f,
+	3500.0f,  4500.0f,  5600.0f,  6700.0f,  7800.0f,
+	8900.0f,  10000.0f, 11100.0f, 12200.0f, 13300.0f,
+	14400.0f, 15500.0f, 16600.0f, 17700.0f, 18800.0f,
 };
 
 [[nodiscard]] int template_band_from_power(float power_index) {
@@ -615,6 +666,20 @@ static void procarea_apply_band_combat(char_data* mob, int template_band, int ar
 	mob->specials.affected_by = combat.affected_by;
 	SET_BIT(mob->specials.affected_by, AFF_TRUE_SIGHT);
 	mob->mult_att = combat.mult_att;
+}
+
+// Attacchi crescenti sulle 20 fasce: 2.0 in fascia 0, 5.0 in fascia 19.
+[[nodiscard]] static float procarea_band_mult_att(int template_band, ProcMobKind kind) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const float t = static_cast<float>(band) /
+					static_cast<float>(std::max(1, PROCAREA_TEMPLATE_BANDS - 1));
+	float attacks = 2.0f + 3.0f * t;
+	if(kind == ProcMobKind::Boss) {
+		attacks += 0.5f;
+	} else if(kind == ProcMobKind::Trap) {
+		attacks += 0.25f;
+	}
+	return attacks;
 }
 
 /** In istanza niente faide da SetRacialStuff (drow vs elfi, orchi vs elfi, ecc.). */
@@ -1072,12 +1137,15 @@ static void procarea_apply_standalone_class(char_data* mob, int template_band,
 	return roll == ProcBossRollClass::Paladin || roll == ProcBossRollClass::Ranger;
 }
 
-static void procarea_boost_mob_damage_pct(char_data* mob, float pct) {
+[[nodiscard]] static int procarea_damroll_cap(int template_band);
+
+static void procarea_boost_mob_damage_pct(char_data* mob, float pct, int template_band) {
 	if(mob == nullptr || pct <= 1.0f) {
 		return;
 	}
 	mob->points.damroll = static_cast<sbyte>(std::clamp(
-		static_cast<int>(std::lround(static_cast<float>(mob->points.damroll) * pct)), -30, 40));
+		static_cast<int>(std::lround(static_cast<float>(mob->points.damroll) * pct)), -30,
+		procarea_damroll_cap(template_band)));
 	const float dice_ratio = std::sqrt(pct);
 	if(mob->specials.damnodice > 0) {
 		mob->specials.damnodice = static_cast<ubyte>(std::clamp(
@@ -1108,14 +1176,14 @@ static void procarea_boost_mob_damage_pct(char_data* mob, float pct) {
 }
 
 static void procarea_apply_boss_class_buffs(char_data* mob, int template_band,
-											ProcBossRollClass roll) {
+											ProcBossRollClass roll, int combat_band) {
 	if(mob == nullptr) {
 		return;
 	}
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	if(procarea_boss_roll_is_melee_pure(roll)) {
 		mob->mult_att += 1.0f;
-		procarea_boost_mob_damage_pct(mob, 1.15f);
+		procarea_boost_mob_damage_pct(mob, 1.15f, combat_band);
 		return;
 	}
 	if(procarea_boss_roll_is_caster(roll)) {
@@ -1128,7 +1196,7 @@ static void procarea_apply_boss_class_buffs(char_data* mob, int template_band,
 	}
 	if(procarea_boss_roll_is_hybrid(roll)) {
 		GET_EQ_SPELLPOWER(mob) += 4 + band;
-		procarea_boost_mob_damage_pct(mob, 1.08f);
+		procarea_boost_mob_damage_pct(mob, 1.08f, combat_band);
 	}
 }
 
@@ -1489,7 +1557,6 @@ static void procarea_apply_scaling_affects(char_data* mob, float eq_index, int t
 
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	const int mob_level = procarea_spawn_level(group_max_level, band, kind);
-	const float factor = procarea_eq_factor(eq_index);
 	const bool trap_ctx = procarea_is_trap_context(kind, class_ctx);
 
 	if(kind == ProcMobKind::Boss) {
@@ -1528,7 +1595,8 @@ static void procarea_apply_scaling_affects(char_data* mob, float eq_index, int t
 	const int sanc_pct = procarea_group_normals_sanc_chance(band, treasure_room);
 	if(sanc_pct > 0 && number(0, 99) < sanc_pct) {
 		SET_BIT(mob->specials.affected_by, AFF_SANCTUARY);
-		if(factor >= 0.75f && mob_level >= kProcSoloFireshieldMinMobLevel) {
+		if(procarea_legacy_combat_factor(eq_index) >= 0.75f &&
+		   mob_level >= kProcSoloFireshieldMinMobLevel) {
 			procarea_maybe_fireshield(mob, mob_level, kProcSoloFireshieldMinMobLevel,
 									  kProcGroupHighFactorFireshieldPct);
 		}
@@ -1668,16 +1736,49 @@ static int procarea_try_density_reinforce(ProcAreaInstance& inst, int new_party_
 	}
 }
 
-/* Scala la distanza da "nudo" (AC 100): factor > 1 da' sempre piu' armatura,
- * anche quando l'AC di partenza e' positiva. */
-static constexpr int PROCAREA_MIN_MOB_ARMOR = -150;
+/** Solo: combattimento due fasce sotto. Fascia mostrata, stanze e premi restano quelli della run. */
+static constexpr int kProcSoloCombatBandLag = 2;
 
-[[nodiscard]] static int procarea_scale_armor(int armor, float factor) {
-	const int scaled = 100 - static_cast<int>(static_cast<float>(100 - armor) * factor);
-	return std::max(PROCAREA_MIN_MOB_ARMOR, scaled);
+[[nodiscard]] static int procarea_combat_band(int template_band, bool solo_mode) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	if(!solo_mode) {
+		return band;
+	}
+	return std::max(0, band - kProcSoloCombatBandLag);
 }
 
-static void procarea_apply_power_delta(char_data* mob, float delta) {
+[[nodiscard]] static float procarea_combat_power(float eq_index, int template_band, bool solo_mode) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const int combat_band = procarea_combat_band(band, solo_mode);
+	if(combat_band == band) {
+		return eq_index;
+	}
+	const float shifted =
+		eq_index - (kProcPowerBandThresholds[band] - kProcPowerBandThresholds[combat_band]);
+	return std::max(PROCAREA_POWER_SCALE_MIN, shifted);
+}
+
+/* Scala la distanza da "nudo" (AC 100): factor > 1 da' sempre piu' armatura,
+ * anche quando l'AC di partenza e' positiva.
+ * Tetto AC: -100 in fascia 1, -200 in fascia 20. */
+[[nodiscard]] static int procarea_armor_floor(int template_band) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	return -100 - (100 * band) / std::max(1, PROCAREA_TEMPLATE_BANDS - 1);
+}
+
+/* Tetto damroll: 40 in fascia 1, 100 in fascia 20. Sotto la fascia 10
+ * la scala resta sotto 40, quindi il danno basso non cambia. */
+[[nodiscard]] static int procarea_damroll_cap(int template_band) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	return 40 + (60 * band) / std::max(1, PROCAREA_TEMPLATE_BANDS - 1);
+}
+
+[[nodiscard]] static int procarea_scale_armor(int armor, float factor, int template_band) {
+	const int scaled = 100 - static_cast<int>(static_cast<float>(100 - armor) * factor);
+	return std::max(procarea_armor_floor(template_band), scaled);
+}
+
+static void procarea_apply_power_delta(char_data* mob, float delta, int template_band) {
 	if(mob == nullptr || delta <= 0.0f) {
 		return;
 	}
@@ -1685,8 +1786,8 @@ static void procarea_apply_power_delta(char_data* mob, float delta) {
 	mob->points.max_hit = std::max(1, static_cast<int>(mob->points.max_hit * delta));
 	mob->points.hit = std::max(1, static_cast<int>(mob->points.hit * delta));
 	mob->points.damroll = static_cast<sbyte>(std::clamp(
-		static_cast<int>(mob->points.damroll * delta), -30, 40));
-	mob->points.armor = procarea_scale_armor(mob->points.armor, delta);
+		static_cast<int>(mob->points.damroll * delta), -30, procarea_damroll_cap(template_band)));
+	mob->points.armor = procarea_scale_armor(mob->points.armor, delta, template_band);
 
 	const float dice_delta = std::sqrt(delta);
 	if(mob->specials.damnodice > 0) {
@@ -1717,7 +1818,8 @@ static void procarea_rescale_instance_mobs(const ProcAreaInstance& inst, float d
 		}
 		for(char_data* mob = rp->people; mob != nullptr; mob = mob->next_in_room) {
 			if(procarea_is_runtime_mob(mob) && !is_hireling_mob(mob)) {
-				procarea_apply_power_delta(mob, delta);
+				procarea_apply_power_delta(
+					mob, delta, procarea_combat_band(inst.effective_band, inst.solo_mode));
 			}
 		}
 	}
@@ -1806,8 +1908,20 @@ static constexpr int kProcSoloArmorAnchor = 50;
 	return std::clamp(kProcSoloArmorAnchor - drop, -100, kProcSoloArmorAnchor);
 }
 
+// Fascia 0 tiene meta' del pavimento di livello; fascia 19 il pavimento pieno.
+[[nodiscard]] static float procarea_solo_floor_band_scale(int template_band) {
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const float t = static_cast<float>(band) /
+					static_cast<float>(std::max(1, PROCAREA_TEMPLATE_BANDS - 1));
+	return 0.50f + 0.50f * t;
+}
+
+[[nodiscard]] static int procarea_scale_floor_int(int value, float scale, int min_v) {
+	return std::max(min_v, static_cast<int>(std::lround(static_cast<float>(value) * scale)));
+}
+
 static void procarea_apply_entry_combat_floor(char_data* mob, ProcMobKind kind, int entry_max_hit,
-											  int entry_level) {
+											  int entry_level, int template_band) {
 	if(mob == nullptr || entry_max_hit <= 0 || entry_level <= 0) {
 		return;
 	}
@@ -1830,6 +1944,7 @@ static void procarea_apply_entry_combat_floor(char_data* mob, ProcMobKind kind, 
 	}
 
 	const int lvl = std::clamp(entry_level, PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
+	const float floor_scale = procarea_solo_floor_band_scale(template_band);
 	int min_damroll = lvl / 4;
 	int min_hitroll = lvl / 6;
 	if(kind == ProcMobKind::Boss) {
@@ -1839,18 +1954,20 @@ static void procarea_apply_entry_combat_floor(char_data* mob, ProcMobKind kind, 
 		min_damroll += 1;
 		min_hitroll += 1;
 	}
+	min_damroll = procarea_scale_floor_int(min_damroll, floor_scale, 1);
+	min_hitroll = procarea_scale_floor_int(min_hitroll, floor_scale, 0);
 	mob->points.damroll =
 		static_cast<sbyte>(std::max(static_cast<int>(mob->points.damroll), min_damroll));
 	mob->points.hitroll =
 		static_cast<sbyte>(std::max(static_cast<int>(mob->points.hitroll), min_hitroll));
 
 	if(mob->specials.damnodice > 0) {
-		const int min_n = std::clamp(2 + lvl / 20, 2, 8);
+		const int min_n = procarea_scale_floor_int(std::clamp(2 + lvl / 20, 2, 8), floor_scale, 1);
 		mob->specials.damnodice = static_cast<ubyte>(
 			std::max(static_cast<int>(mob->specials.damnodice), min_n));
 	}
 	if(mob->specials.damsizedice > 0) {
-		const int min_s = std::clamp(4 + lvl / 15, 4, 10);
+		const int min_s = procarea_scale_floor_int(std::clamp(4 + lvl / 15, 4, 10), floor_scale, 2);
 		mob->specials.damsizedice = static_cast<ubyte>(
 			std::max(static_cast<int>(mob->specials.damsizedice), min_s));
 	}
@@ -1868,11 +1985,13 @@ static void procarea_scale_mob(char_data* mob, float eq_index, int template_band
 		return;
 	}
 
-	const float factor = procarea_eq_factor(eq_index);
-	float ratio = procarea_lerp_float(factor, 0.65f, 2.5f);
+	const int combat_band = procarea_combat_band(template_band, solo_mode);
+	const float combat_power = procarea_combat_power(eq_index, template_band, solo_mode);
+	const float base_ratio = procarea_combat_ratio(combat_power);
+	float ratio = base_ratio;
 	if(kind == ProcMobKind::Boss) {
 		ratio *= 1.12f;
-		ratio = std::min(ratio, 3.0f);
+		ratio = std::min(ratio, std::max(3.0f, base_ratio * 1.12f));
 	} else if(kind == ProcMobKind::Trap) {
 		ratio *= 0.92f;
 	}
@@ -1898,8 +2017,9 @@ static void procarea_scale_mob(char_data* mob, float eq_index, int template_band
 	mob->points.hit = mob->points.max_hit;
 
 	mob->points.damroll = static_cast<sbyte>(std::clamp(
-		static_cast<int>(mob->points.damroll * combat_ratio), -30, 40));
-	mob->points.armor = procarea_scale_armor(mob->points.armor, armor_ratio);
+		static_cast<int>(mob->points.damroll * combat_ratio), -30,
+		procarea_damroll_cap(combat_band)));
+	mob->points.armor = procarea_scale_armor(mob->points.armor, armor_ratio, combat_band);
 
 	const float dice_ratio = std::sqrt(combat_ratio);
 	if(mob->specials.damnodice > 0) {
@@ -1922,7 +2042,8 @@ static void procarea_scale_mob(char_data* mob, float eq_index, int template_band
 	}
 
 	if(inst != nullptr && inst->solo_mode && inst->entry_max_hit > 0) {
-		procarea_apply_entry_combat_floor(mob, kind, inst->entry_max_hit, inst->group_max_level);
+		procarea_apply_entry_combat_floor(mob, kind, inst->entry_max_hit, inst->group_max_level,
+										  template_band);
 	}
 }
 
@@ -2187,7 +2308,7 @@ void break_treasure_seals(ProcAreaInstance& inst, const char_data* boss) {
 	const float factor = procarea_eq_factor(inst.group_eq_index);
 	const int band = std::clamp(inst.effective_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	const float eq_part = inst.group_eq_index * (0.55f + factor * 0.45f);
-	const int band_part = 100 + band * 250;
+	const int band_part = 100 + band * 125;
 	const float jitter = 0.85f + static_cast<float>(number(0, 30)) / 100.0f;
 	return std::max(50, static_cast<int>((eq_part + band_part) * jitter * 50.0f));
 }
@@ -2294,13 +2415,13 @@ void break_treasure_seals(ProcAreaInstance& inst, const char_data* boss) {
 	return true;
 }
 
-/**
- * Curva bonus premio: B0 entry → B4 soft → B5 mezzo → B6 = pieno storico (ex B4) →
- * B7–B9 sopra il vecchio cap. scale(B6)=1, scale(B9)=1.4.
- */
+// Curva bonus premio su 20 fasce: B0=0.20, B13=1.45 (ex F17), B19=1.60.
 [[nodiscard]] static float procarea_shield_band_factor(int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	return 0.20f + 0.80f * static_cast<float>(b) / 6.0f;
+	if(b <= 13) {
+		return 0.20f + (1.45f - 0.20f) * static_cast<float>(b) / 13.0f;
+	}
+	return 1.45f + (1.60f - 1.45f) * static_cast<float>(b - 13) / 6.0f;
 }
 
 [[nodiscard]] static int procarea_shield_bonus_count(int group_max_level) {
@@ -2325,20 +2446,26 @@ static void procarea_shield_scaled_range(int ref_min, int ref_max, float scale, 
 	hi = std::max(lo, static_cast<int>(std::lround(static_cast<float>(ref_max) * scale)));
 }
 
-/** HITROLL / DAMROLL / SPELLPOWER: B0–B6 da scale; B7+ range fissi (scudo puo' arrivare a 5). */
+// HITROLL / DAMROLL / SPELLPOWER: B0-B8 da scale con hi<=4; da B9 range fissi.
+// Scudo damroll/spellpower: hi 6 da B16. Hitroll scudo resta a 5.
 static void procarea_combat_flat_range(int band, bool is_shield, int& lo, int& hi) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 9) {
+	if(b >= 15) {
+		lo = is_shield ? 4 : 3;
+		hi = 5;
+		return;
+	}
+	if(b >= 13) {
 		lo = 3;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 8) {
+	if(b >= 11) {
 		lo = 2;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 7) {
+	if(b >= 9) {
 		lo = 2;
 		hi = 4;
 		return;
@@ -2350,20 +2477,26 @@ static void procarea_combat_flat_range(int band, bool is_shield, int& lo, int& h
 	lo = std::min(lo, hi);
 }
 
-/** HITNDAM / HITNSP: gear ref 1–3 / scudo 1–4 fino a B6; poi range fissi (cap gear 4, scudo 5). */
+// HITNDAM / HITNSP: B0-B8 da scale (ref gear 3 / scudo 4); da B9 range fissi.
+// Scudo hit&dam / hit&sp: hi 6 da B18.
 static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 9) {
+	if(b >= 15) {
+		lo = is_shield ? 4 : 3;
+		hi = is_shield ? 5 : 4;
+		return;
+	}
+	if(b >= 13) {
 		lo = 3;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 8) {
+	if(b >= 11) {
 		lo = 2;
 		hi = is_shield ? 5 : 4;
 		return;
 	}
-	if(b >= 7) {
+	if(b >= 9) {
 		lo = 2;
 		hi = is_shield ? 4 : 3;
 		return;
@@ -2377,10 +2510,107 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 	lo = std::min(lo, hi);
 }
 
+/* Premi della Gilda dei Mercenari (mint_quest_reward, tutti i tipi): la banda viene
+ * dal livello, quindi il valore massimo di alcuni effetti ha un tetto, pari al
+ * massimo che l'effetto avrebbe nella banda di tetto. Il minimo continua a
+ * crescere con la banda, mai oltre il massimo. Per i principi la potenza alza il
+ * tetto (power_band): piu' sono forti, piu' il premio si apre. Attivo solo finche'
+ * vive un ProcQuestRewardCapScope: le Dimensioni Effimere non lo usano.
+ * Hitroll, damroll, spellpower e combinazioni: al massimo 2 sotto il livello 50 e
+ * 3 al livello 50, scudi compresi, con un minimo sempre almeno 1 sotto il massimo
+ * perche' il tiro vari (1-2 e 2-3). Nessun tetto per i principi. */
+static bool g_quest_reward_cap_active = false;
+static int g_quest_reward_cap_power_band = -1;
+static int g_quest_reward_cap_level = 0;
+
+struct ProcQuestRewardCapScope {
+	ProcQuestRewardCapScope(int level, int power_band) {
+		g_quest_reward_cap_active = true;
+		g_quest_reward_cap_level = level;
+		g_quest_reward_cap_power_band = power_band;
+	}
+	~ProcQuestRewardCapScope() {
+		g_quest_reward_cap_active = false;
+		g_quest_reward_cap_level = 0;
+		g_quest_reward_cap_power_band = -1;
+	}
+	ProcQuestRewardCapScope(const ProcQuestRewardCapScope&) = delete;
+	ProcQuestRewardCapScope& operator=(const ProcQuestRewardCapScope&) = delete;
+};
+
+/** Banda (0-19) del tetto, -1 = nessun tetto. Nei commenti la fascia (banda + 1). */
+[[nodiscard]] static int procarea_quest_reward_cap_band(int location) {
+	switch(location) {
+	case APPLY_HIT:
+		return 6;   /* fascia 7 */
+	case APPLY_MANA:
+		return 6;   /* fascia 7 */
+	case APPLY_HIT_REGEN:
+		return 7;   /* fascia 8 */
+	case APPLY_MANA_REGEN:
+		return 8;   /* fascia 9 */
+	case APPLY_SAVE_ALL:
+		return 4;   /* fascia 5 */
+	case APPLY_SPELLFAIL:
+		return 5;   /* fascia 6 */
+	case APPLY_HITROLL:
+	case APPLY_DAMROLL:
+	case APPLY_SPELLPOWER:
+	case APPLY_HITNDAM:
+	case APPLY_HITNSP:
+		if(g_quest_reward_cap_level >= PROCAREA_PC_MAX_LEVEL) {
+			return -1;
+		}
+		return (g_quest_reward_cap_level >= 50) ? 7   /* fascia 8: massimo 3 */
+												: 4;  /* fascia 5: massimo 2 */
+	default:
+		return -1;
+	}
+}
+
+/** true per hitroll, damroll, spellpower e combinazioni. */
+[[nodiscard]] static bool procarea_is_combat_bonus(int location) {
+	return location == APPLY_HITROLL || location == APPLY_DAMROLL || location == APPLY_SPELLPOWER ||
+		   location == APPLY_HITNDAM || location == APPLY_HITNSP;
+}
+
+[[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
+															  int& lo, int& hi, int& sign);
+
 /** Range del |valore| tirato per un bonus premio + segno (+1/-1). false = location senza
  *  tiro (valore fisso 1). Unica fonte dei range: la usano il tiro e il riassunto qualita'. */
 [[nodiscard]] static bool procarea_shield_modifier_range(int location, int band, bool is_shield,
 														 int& lo, int& hi, int& sign) {
+	if(!procarea_shield_modifier_range_base(location, band, is_shield, lo, hi, sign)) {
+		return false;
+	}
+	if(!g_quest_reward_cap_active) {
+		return true;
+	}
+	const int table_band = procarea_quest_reward_cap_band(location);
+	if(table_band < 0) {
+		return true;
+	}
+	/* MANA: una banda in meno anche sul tetto dato dalla potenza dei principi. */
+	const int power_band = g_quest_reward_cap_power_band - (location == APPLY_MANA ? 1 : 0);
+	const int cap_band = std::max(table_band, power_band);
+	if(band > cap_band) {
+		int cap_lo = 1;
+		int cap_hi = 1;
+		int cap_sign = 1;
+		if(procarea_shield_modifier_range_base(location, cap_band, is_shield, cap_lo, cap_hi, cap_sign)) {
+			hi = std::min(hi, cap_hi);
+			lo = std::min(lo, hi);
+		}
+	}
+	if(procarea_is_combat_bonus(location) && lo == hi && lo > 1) {
+		--lo;  /* qui ci arrivano solo i non principi: 1-2 e 2-3, mai un valore fisso */
+	}
+	return true;
+}
+
+[[nodiscard]] static bool procarea_shield_modifier_range_base(int location, int band, bool is_shield,
+															  int& lo, int& hi, int& sign) {
 	const float scale = procarea_shield_band_factor(band);
 	sign = 1;
 
@@ -2396,13 +2626,23 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 		procarea_shield_scaled_range(5, 30, scale, lo, hi);
 		return true;
 	case APPLY_HITROLL:
+		procarea_combat_flat_range(band, is_shield, lo, hi);
+		return true;
 	case APPLY_DAMROLL:
 	case APPLY_SPELLPOWER:
 		procarea_combat_flat_range(band, is_shield, lo, hi);
+		// Scudo: damroll e spellpower fino a 6 da F17.
+		if(is_shield && band >= 16) {
+			hi = std::max(hi, 6);
+		}
 		return true;
 	case APPLY_HITNDAM:
 	case APPLY_HITNSP:
 		procarea_hitndam_range(band, is_shield, lo, hi);
+		// Scudo: hit&dam e hit&sp fino a 6 da F19.
+		if(is_shield && band >= 18) {
+			hi = std::max(hi, 6);
+		}
 		return true;
 	case APPLY_SAVE_ALL:
 		lo = std::max(1, static_cast<int>(std::lround(2.0f * scale)));
@@ -2410,12 +2650,14 @@ static void procarea_hitndam_range(int band, bool is_shield, int& lo, int& hi) {
 		sign = -1;
 		return true;
 	case APPLY_SPELLFAIL: {
-		// Banda 0: -5...-10 -> banda 9: -20...-30 (cap).
+		// B0: 5..10, B9: 15..23, B10: 17..26, B12: 20..30, B13: 21..31, B19: 22..34.
 		static constexpr int kSpellfailAbsMinByBand[PROCAREA_TEMPLATE_BANDS] = {
-			5, 6, 8, 9, 11, 12, 14, 15, 17, 20,
+			5, 6, 7, 8, 9, 11, 12, 13, 14, 15,
+			17, 19, 20, 21, 21, 21, 22, 22, 22, 22,
 		};
 		static constexpr int kSpellfailAbsMaxByBand[PROCAREA_TEMPLATE_BANDS] = {
-			10, 11, 14, 15, 18, 19, 22, 23, 26, 30,
+			10, 11, 13, 14, 16, 17, 19, 20, 22, 23,
+			26, 28, 30, 31, 32, 32, 33, 33, 34, 34,
 		};
 		const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 		lo = kSpellfailAbsMinByBand[b];
@@ -2814,9 +3056,9 @@ static void procarea_roll_reward_bonuses(const ProcAreaInstance& inst, struct ob
 	SET_BIT(obj->obj_flags.extra_flags, ITEM_RESISTANT);
 
 	if(try_ac_upgrade && GET_ITEM_TYPE(obj) == ITEM_ARMOR) {
-		const int ac_upgrade_chance = 30 + band * 10;
+		const int ac_upgrade_chance = 30 + band * 5;
 		if(number(0, 99) < ac_upgrade_chance) {
-			const int ac_jitter_max = band >= 7 ? 2 : band >= 5 ? 1 : 0;
+			const int ac_jitter_max = band >= 9 ? 2 : band >= 5 ? 1 : 0;
 			const int ac_jitter = number(0, ac_jitter_max);
 			obj->obj_flags.value[0] = std::max(3, obj->obj_flags.value[0] + ac_jitter);
 			obj->obj_flags.value[1] = obj->obj_flags.value[0];
@@ -3085,14 +3327,17 @@ static bool procarea_try_grant_treasure_item(char_data* roll_ch, ProcAreaInstanc
 	ProcRewardGearSlot slot = ProcRewardGearSlot::Light;
 	procarea_pick_random_treasure_loot(is_shield, slot, roll_ch);
 
-	/* Fascia premio: base (+1 con 4+ PG) + spostamento cristallo, entro i limiti. */
+	// Fascia premio: base (+1 con 4+ PG) - penalita' scorta, poi cristallo.
 	const int base_band = procarea_reward_band(inst);
+	const int hire_penalty = inst.solo_mode ? hireling_reward_penalty(inst) : 0;
+	const int penalized_band = std::max(0, base_band - hire_penalty);
 	const int band_shift = procarea_crystal_band_shift(inst);
-	const int reward_band = std::clamp(base_band + band_shift, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const int reward_band = std::clamp(penalized_band + band_shift, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	const int inst_id = inst.id;
 	const int crystal_idx = static_cast<int>(inst.crystal_tier);
-	mudlog(LOG_CHECK, "procarea: instance %d treasure room %ld crystal %d band %d shift %d -> %d",
-		   inst_id, room_vnum, crystal_idx, base_band, band_shift, reward_band);
+	mudlog(LOG_CHECK,
+		   "procarea: instance %d treasure room %ld crystal %d band %d hire_pen %d shift %d -> %d",
+		   inst_id, room_vnum, crystal_idx, base_band, hire_penalty, band_shift, reward_band);
 	long vnum = -1;
 	int sub_variant = 0;
 	if(is_shield) {
@@ -3539,6 +3784,370 @@ static struct room_data* procarea_create_room(long vnum, const ProcRoomTemplate&
 	return rp;
 }
 
+
+enum class ProcResistRole { Corridor, Treasure, Boss };
+
+struct ProcResistAnchor {
+	int band;
+	int value;
+};
+
+/** Ancore 0-based (F1 = 0). Le fasce intermedie interpolano linearmente. */
+static constexpr std::array<ProcResistAnchor, 10> kProcPhysBudgetCorridor{{
+	{0, -40}, {2, -15}, {4, 10}, {7, 45}, {9, 65},
+	{11, 85}, {13, 105}, {15, 125}, {17, 145}, {19, 165},
+}};
+static constexpr std::array<ProcResistAnchor, 10> kProcPhysBudgetBoss{{
+	{0, 0}, {2, 20}, {4, 45}, {7, 80}, {9, 105},
+	{11, 130}, {13, 155}, {15, 180}, {17, 205}, {19, 225},
+}};
+static constexpr std::array<ProcResistAnchor, 10> kProcMagicBudgetCorridor{{
+	{0, -120}, {2, -40}, {4, 40}, {7, 140}, {9, 210},
+	{11, 285}, {13, 360}, {15, 435}, {17, 510}, {19, 580},
+}};
+static constexpr std::array<ProcResistAnchor, 10> kProcMagicBudgetBoss{{
+	{0, 0}, {2, 40}, {4, 100}, {7, 220}, {9, 300},
+	{11, 390}, {13, 480}, {15, 560}, {17, 640}, {19, 720},
+}};
+
+static constexpr std::array<unsigned, 3> kProcPhysicalResistBits{{
+	IMM_BLUNT, IMM_PIERCE, IMM_SLASH,
+}};
+static constexpr std::array<unsigned, 10> kProcMagicalResistBits{{
+	IMM_FIRE, IMM_COLD, IMM_ELEC, IMM_ENERGY, IMM_ACID,
+	IMM_POISON, IMM_DRAIN, IMM_RADIANT, IMM_PSYCHIC, IMM_THUNDER,
+}};
+
+[[nodiscard]] static int procarea_resist_index(unsigned bit) {
+	int index = 0;
+	while(bit > 1u) {
+		bit >>= 1u;
+		++index;
+	}
+	return index;
+}
+
+[[nodiscard]] static int procarea_round_div(int num, int den) {
+	if(den <= 0) {
+		return 0;
+	}
+	if(num >= 0) {
+		return (2 * num + den) / (2 * den);
+	}
+	return -((2 * (-num) + den) / (2 * den));
+}
+
+[[nodiscard]] static int procarea_interp_resist_budget(
+	int band, const std::array<ProcResistAnchor, 10>& anchors) {
+	const int clamped = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	for(std::size_t i = 1; i < anchors.size(); ++i) {
+		if(clamped <= anchors[i].band) {
+			const ProcResistAnchor& a = anchors[i - 1];
+			const ProcResistAnchor& b = anchors[i];
+			const int den = b.band - a.band;
+			return a.value + procarea_round_div((b.value - a.value) * (clamped - a.band), den);
+		}
+	}
+	return anchors.back().value;
+}
+
+[[nodiscard]] static int procarea_resist_midpoint(int a, int b) {
+	return procarea_round_div(a + b, 2);
+}
+
+[[nodiscard]] static ProcResistRole procarea_resist_role(ProcMobKind kind, int add_slot,
+														 ProcMobClassContext class_ctx) {
+	if(kind == ProcMobKind::Boss) {
+		return ProcResistRole::Boss;
+	}
+	if(kind == ProcMobKind::Trap || add_slot >= 0 ||
+	   class_ctx == ProcMobClassContext::Treasure || class_ctx == ProcMobClassContext::Trap) {
+		return ProcResistRole::Treasure;
+	}
+	return ProcResistRole::Corridor;
+}
+
+[[nodiscard]] static int procarea_resist_budget(int band, ProcResistRole role, bool magical) {
+	const int corridor = procarea_interp_resist_budget(
+		band, magical ? kProcMagicBudgetCorridor : kProcPhysBudgetCorridor);
+	const int boss = procarea_interp_resist_budget(
+		band, magical ? kProcMagicBudgetBoss : kProcPhysBudgetBoss);
+	switch(role) {
+	case ProcResistRole::Boss:
+		return boss;
+	case ProcResistRole::Treasure:
+		return procarea_resist_midpoint(corridor, boss);
+	case ProcResistRole::Corridor:
+		break;
+	}
+	return corridor;
+}
+
+[[nodiscard]] static int procarea_physical_resist_cap(ProcResistRole role) {
+	switch(role) {
+	case ProcResistRole::Boss:
+		return 95;
+	case ProcResistRole::Treasure:
+		return 90;
+	case ProcResistRole::Corridor:
+		break;
+	}
+	return 85;
+}
+
+[[nodiscard]] static int procarea_magical_resist_cap(int band, ProcResistRole role) {
+	const int clamped = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	switch(role) {
+	case ProcResistRole::Corridor:
+		return clamped >= 14 ? 100 : 85;
+	case ProcResistRole::Treasure:
+		return clamped >= 12 ? 100 : 85;
+	case ProcResistRole::Boss:
+		return clamped >= 10 ? 100 : 85;
+	}
+	return 85;
+}
+
+/**
+ * Distribuisce il budget in modo uniforme su count tipi, ognuno in [lo, hi].
+ * peak_count tipi scelti a caso salgono di peak_bonus; la differenza esce
+ * dagli altri tipi, cosi' la somma resta il budget.
+ */
+static void procarea_distribute_resist_budget(int budget, int count, int lo, int hi,
+											  int peak_count, int peak_bonus, int* out) {
+	if(out == nullptr || count <= 0) {
+		return;
+	}
+	const int target = std::clamp(budget, count * lo, count * hi);
+	const int base = target / count;
+	int rem = target - base * count;
+	for(int i = 0; i < count; ++i) {
+		out[i] = base;
+	}
+	std::array<int, 10> order{};
+	for(int i = 0; i < count; ++i) {
+		order[static_cast<std::size_t>(i)] = i;
+	}
+	for(int i = count - 1; i > 0; --i) {
+		const int j = number(0, i);
+		std::swap(order[static_cast<std::size_t>(i)], order[static_cast<std::size_t>(j)]);
+	}
+	for(int n = 0; rem != 0 && n < count; ++n) {
+		const int i = order[static_cast<std::size_t>(n)];
+		if(rem > 0 && out[i] < hi) {
+			++out[i];
+			--rem;
+		}
+		else if(rem < 0 && out[i] > lo) {
+			--out[i];
+			++rem;
+		}
+	}
+
+	const int peaks = std::clamp(peak_count, 0, count);
+	if(peaks <= 0 || peaks >= count || peak_bonus <= 0) {
+		return;
+	}
+	int gained = 0;
+	for(int p = 0; p < peaks; ++p) {
+		const int peak = order[static_cast<std::size_t>(p)];
+		const int add = std::min(peak_bonus, hi - out[peak]);
+		if(add <= 0) {
+			continue;
+		}
+		out[peak] += add;
+		gained += add;
+	}
+	const int donors = count - peaks;
+	int donor_step = 0;
+	int guard = 0;
+	while(gained > 0 && donors > 0 && guard < gained + count * 4) {
+		const int donor = order[static_cast<std::size_t>(peaks + (donor_step % donors))];
+		++donor_step;
+		++guard;
+		if(out[donor] > lo) {
+			--out[donor];
+			--gained;
+		}
+	}
+	for(int p = 0; p < peaks && gained > 0; ++p) {
+		const int peak = order[static_cast<std::size_t>(p)];
+		while(gained > 0 && out[peak] > base) {
+			--out[peak];
+			--gained;
+		}
+	}
+}
+
+struct ProcHoldRange {
+	int lo;
+	int hi;
+};
+
+/** HOLD per fascia 0-based: intervallo casuale e probabilita' (per mille) di +100. */
+[[nodiscard]] static ProcHoldRange procarea_hold_range(int band) {
+	static constexpr ProcHoldRange kRanges[PROCAREA_TEMPLATE_BANDS] = {
+		{0, 0},   {0, 0},   {0, 0},   {0, 0},
+		{0, 15},  {3, 20},  {5, 25},
+		{10, 35}, {13, 40}, {15, 45},
+		{20, 55}, {20, 55}, {20, 55},
+		{30, 75}, {30, 75}, {30, 75},
+		{45, 85}, {45, 85}, {45, 85}, {45, 85},
+	};
+	return kRanges[std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1)];
+}
+
+[[nodiscard]] static int procarea_hold_immune_permille(int band, ProcResistRole role) {
+	static constexpr int kCorridor[PROCAREA_TEMPLATE_BANDS] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 50, 60, 80, 100, 110, 110, 120,
+	};
+	static constexpr int kBoss[PROCAREA_TEMPLATE_BANDS] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 80, 80, 120, 130, 150, 180, 190, 190, 200,
+	};
+	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	switch(role) {
+	case ProcResistRole::Boss:
+		return kBoss[b];
+	case ProcResistRole::Treasure:
+		return (kCorridor[b] + kBoss[b]) / 2;
+	case ProcResistRole::Corridor:
+		break;
+	}
+	return kCorridor[b];
+}
+
+[[nodiscard]] static int procarea_roll_hold_resist(int band, ProcResistRole role) {
+	if(number(1, 1000) <= procarea_hold_immune_permille(band, role)) {
+		return 100;
+	}
+	const ProcHoldRange range = procarea_hold_range(band);
+	return number(range.lo, range.hi);
+}
+
+/**
+ * Contributo di razza/classe/eq oltre base_resistance, per indice.
+ * Azzera temporaneamente la base, sincronizza e legge resistance[].
+ */
+static void procarea_measure_resist_overlay(char_data* mob,
+											std::array<short, kMaxResistTypes>& overlay) {
+	const std::array<short, kMaxResistTypes> saved = mob->base_resistance;
+	mob->base_resistance.fill(0);
+	SyncImmunities(mob);
+	overlay = mob->resistance;
+	mob->base_resistance = saved;
+}
+
+static void procarea_set_final_resistance(char_data* mob, int index, int desired, int overlay) {
+	const int base = std::clamp(desired - overlay, -100, 100);
+	SetMobBaseResistance(mob, index, static_cast<short>(base));
+}
+
+/**
+ * Se la razza impedisce a un tipo di raggiungere il valore voluto (base
+ * gia' a +/-100), sposta la differenza sugli altri tipi dello stesso
+ * gruppo che hanno margine, cosi' la somma del gruppo resta quella voluta.
+ */
+template <std::size_t N>
+static void procarea_rebalance_resist_group(char_data* mob, const std::array<unsigned, N>& bits,
+											const std::array<short, kMaxResistTypes>& overlay,
+											int target_sum, int lo, int hi) {
+	constexpr int kMaxPasses = 4;
+	for(int pass = 0; pass < kMaxPasses; ++pass) {
+		int sum = 0;
+		for(const unsigned bit : bits) {
+			sum += mob->resistance[static_cast<std::size_t>(procarea_resist_index(bit))];
+		}
+		int diff = target_sum - sum;
+		if(diff == 0) {
+			return;
+		}
+		for(const unsigned bit : bits) {
+			if(diff == 0) {
+				break;
+			}
+			const int index = procarea_resist_index(bit);
+			const int current = mob->resistance[static_cast<std::size_t>(index)];
+			int wanted = current;
+			if(diff > 0) {
+				wanted = std::min(hi, current + diff);
+			}
+			else {
+				wanted = std::max(lo, current + diff);
+			}
+			if(wanted == current) {
+				continue;
+			}
+			procarea_set_final_resistance(mob, index, wanted,
+										  overlay[static_cast<std::size_t>(index)]);
+			const int after = mob->resistance[static_cast<std::size_t>(index)];
+			diff -= after - current;
+		}
+	}
+}
+
+/**
+ * Resistenze Dimensione: budget di fascia diviso in modo uniforme.
+ * Una fisica e tre magiche restano leggermente sopra le altre.
+ * CHARM e SLEEP sempre +100, HOLD per fascia.
+ * Le soglie arma (NONMAG, +1..+4) restano quelle dell'archetipo.
+ * Da chiamare dopo SetRacialStuff, che sincronizza le resistenze di razza.
+ */
+static void procarea_apply_resist_budget(char_data* mob, int template_band, ProcMobKind kind,
+										 int add_slot, ProcMobClassContext class_ctx) {
+	if(mob == nullptr || kind == ProcMobKind::Hireling) {
+		return;
+	}
+	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const ProcResistRole role = procarea_resist_role(kind, add_slot, class_ctx);
+
+	std::array<short, kMaxResistTypes> overlay{};
+	procarea_measure_resist_overlay(mob, overlay);
+
+	constexpr int kResistFloor = -100;
+	const int phys_cap = procarea_physical_resist_cap(role);
+	const int magic_cap = procarea_magical_resist_cap(band, role);
+	const int phys_budget = procarea_resist_budget(band, role, false);
+	const int magic_budget = procarea_resist_budget(band, role, true);
+
+	std::array<int, 3> phys{};
+	std::array<int, 10> magic{};
+	constexpr int kResistPeakBonus = 12;
+	procarea_distribute_resist_budget(phys_budget, static_cast<int>(phys.size()), kResistFloor,
+									  phys_cap, 1, kResistPeakBonus, phys.data());
+	procarea_distribute_resist_budget(magic_budget, static_cast<int>(magic.size()), kResistFloor,
+									  magic_cap, 3, kResistPeakBonus, magic.data());
+
+	for(std::size_t i = 0; i < kProcPhysicalResistBits.size(); ++i) {
+		const int index = procarea_resist_index(kProcPhysicalResistBits[i]);
+		procarea_set_final_resistance(mob, index, phys[i], overlay[static_cast<std::size_t>(index)]);
+	}
+	for(std::size_t i = 0; i < kProcMagicalResistBits.size(); ++i) {
+		const int index = procarea_resist_index(kProcMagicalResistBits[i]);
+		procarea_set_final_resistance(mob, index, magic[i],
+									  overlay[static_cast<std::size_t>(index)]);
+	}
+
+	const int charm_index = procarea_resist_index(IMM_CHARM);
+	procarea_set_final_resistance(mob, charm_index, 100,
+								  overlay[static_cast<std::size_t>(charm_index)]);
+	const int sleep_index = procarea_resist_index(IMM_SLEEP);
+	procarea_set_final_resistance(mob, sleep_index, 100,
+								  overlay[static_cast<std::size_t>(sleep_index)]);
+	const int hold_index = procarea_resist_index(IMM_HOLD);
+	procarea_set_final_resistance(mob, hold_index, procarea_roll_hold_resist(band, role),
+								  overlay[static_cast<std::size_t>(hold_index)]);
+
+	const int phys_target = std::clamp(phys_budget, 3 * kResistFloor, 3 * phys_cap);
+	const int magic_target = std::clamp(magic_budget, 10 * kResistFloor, 10 * magic_cap);
+	procarea_rebalance_resist_group(mob, kProcPhysicalResistBits, overlay, phys_target,
+									kResistFloor, phys_cap);
+	procarea_rebalance_resist_group(mob, kProcMagicalResistBits, overlay, magic_target,
+									kResistFloor, magic_cap);
+	SyncImmunities(mob);
+}
+
 static char_data* procarea_create_mob(int archetype_index, float eq_index, int template_band,
 									  int group_max_level, ProcMobKind kind, ProcAreaInstance* inst,
 									  bool follow_anchor_sentinel, int add_slot,
@@ -3592,7 +4201,13 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 		mob->equipment[i] = nullptr;
 	}
 
-	procarea_apply_band_combat(mob, template_band, archetype_index);
+	const int combat_band = procarea_combat_band(template_band, solo_mode);
+	procarea_apply_band_combat(mob, combat_band, archetype_index);
+	if(combat_band != std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1)) {
+		const int run_band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+		mob->points.gold = kProcBandCombat[run_band][archetype].gold;
+	}
+	mob->mult_att = procarea_band_mult_att(template_band, kind);
 	procarea_apply_hold_defense(mob, kind);
 	/* Prima di equip classe / scaling / SetRacialStuff: tutti chiamano
 	 * SyncImmunities, che rilegge solo base_resistance. */
@@ -3613,7 +4228,7 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 	procarea_scale_mob(mob, eq_index, template_band, group_max_level, kind, class_ctx, solo_mode,
 					   party_power_mult, inst);
 	if(kind == ProcMobKind::Boss) {
-		procarea_apply_boss_class_buffs(mob, template_band, boss_roll);
+		procarea_apply_boss_class_buffs(mob, template_band, boss_roll, combat_band);
 	}
 	procarea_sync_mob_weapon_dice(mob);
 
@@ -3665,6 +4280,8 @@ static char_data* procarea_create_mob(int archetype_index, float eq_index, int t
 	mob->commandp = static_cast<int>(kind);
 	GET_RACE(mob) = text.race;
 	SetRacialStuff(mob);
+	// Budget resistenze fisiche/magiche per fascia: dopo SetRacialStuff (razza gia' sincronizzata).
+	procarea_apply_resist_budget(mob, template_band, kind, add_slot, class_ctx);
 	procarea_clear_npc_grudges(mob);
 	mob->points.mana = mana_limit(mob);
 	mob->points.move = move_limit(mob);
@@ -3713,13 +4330,11 @@ static void procarea_populate_room(ProcAreaInstance& inst, const ProcAreaDifficu
 		break;
 	}
 	case ProcArchetype::Treasure: {
-		const int chance = std::clamp(diff.treasure_spawn_pct + depth_bonus, 0, 98);
-		if(number(0, 99) < chance) {
-			procarea_spawn_scaled_mob(room_vnum, diff.effective_band, diff.eq_index,
-									  diff.group_max_level, ProcMobKind::Normal, theme_id, &inst,
-									  false, -1, ProcMobClassContext::Treasure, diff.solo_mode,
-									  diff.party_power_mult, diff.solo_owner_is_basher);
-		}
+		// Ogni stanza tesoro ha almeno un custode; il secondo resta probabilistico.
+		procarea_spawn_scaled_mob(room_vnum, diff.effective_band, diff.eq_index,
+								  diff.group_max_level, ProcMobKind::Normal, theme_id, &inst,
+								  false, -1, ProcMobClassContext::Treasure, diff.solo_mode,
+								  diff.party_power_mult, diff.solo_owner_is_basher);
 		if(number(0, 99) < std::clamp(sec_tre + depth_bonus, 0, 99)) {
 			procarea_spawn_scaled_mob(room_vnum, diff.effective_band, diff.eq_index,
 									  diff.group_max_level, ProcMobKind::Normal, theme_id, &inst,
@@ -4028,6 +4643,9 @@ static constexpr ProcRoomTemplate kProcCrystalChamberRoom {
 	if(out.empty()) {
 		return "$c0009nessuna$c0007";
 	}
+	if(mask == PROCAREA_HIRELING_ALL_PC_CLASSES) {
+		return "$c0015tutte$c0007";
+	}
 	return std::string("$c0015") + out + "$c0007";
 }
 
@@ -4058,8 +4676,10 @@ static void spawn_entrance_hireling_sign(ProcAreaInstance& inst, struct room_dat
 	desc << "$c0014=== Cartello della Scorta ===$c0007\n\r"
 		 << "Rune $c0011dorate$c0007 e inchiostro di $c0012bruma$c0007 spiegano il patto:\n\r"
 		 << "\n\r"
-		 << "Comando: $c0015assolda$c0007\n\r"
-		 << "Ottieni una $c0014scorta tank$c0007 che ti segue e ti assiste in combattimento.\n\r"
+		 << "Comando: $c0015assolda tank$c0007 oppure $c0015assolda curatore$c0007\n\r"
+		 << "Senza argomento, $c0015assolda$c0007 mostra sintassi, costi e penalita'.\n\r"
+		 << "$c0014Tank$c0007: ti protegge, rescue, e colpisce i nemici.\n\r"
+		 << "$c0014Curatore$c0007: ti segue, sanctuary, heal e cure, senza fare da tank.\n\r"
 		 << "\n\r";
 	if(cfg.allow_multi) {
 		desc << "Chi: $c0010anche multiclasse$c0007, tra le classi ammesse.\n\r";
@@ -4068,26 +4688,33 @@ static void spawn_entrance_hireling_sign(ProcAreaInstance& inst, struct room_dat
 	}
 	desc << "Classi: " << hireling_classes_look_text(cfg.class_mask) << ".\n\r"
 		 << "\n\r"
-		 << "Costo $c0011frammenti$c0007: "
-		 << "$c0015(livello x banda cristallo x " << cfg.frag_num << ") / " << cfg.frag_den
-		 << "$c0007\n\r"
-		 << "Costo $c0011oro$c0007: $c0015livello x " << format_thousands(cfg.gold_per_level) << "$c0007\n\r"
+		 << "Costi per acquisto in questa run (banda = fascia effettiva):\n\r"
+		 << "  1o: solo $c0011frammenti$c0007 $c0015(livello x banda x " << cfg.frag_num
+		 << ") / " << cfg.frag_den << "$c0007\n\r"
+		 << "  2o: solo $c0011oro$c0007 $c0015livello x banda x "
+		 << format_thousands(cfg.gold_per_level) << "$c0007\n\r"
+		 << "  3o: solo oro $c0015x1.5$c0007 rispetto al 2o\n\r"
+		 << "  4o in poi: solo oro $c0015x2$c0007 rispetto al 2o\n\r"
 		 << "Se i frammenti non bastano, spezzi $c0013rune$c0007 intere ("
 		 << procarea_fragments_per_rune() << " frag/runa; il resto resta in frammenti).\n\r"
+		 << "\n\r"
+		 << "Ogni acquisto fino al 3o abbassa di $c00091 fascia$c0007 gli $c0014oggetti$c0007 "
+			"del tesoro del boss.\n\r"
+		 << "Dal 4o acquisto la penalita' resta $c0009-3$c0007. I frammenti di runa non calano.\n\r"
 		 << "\n\r";
 	if(cfg.rebuy) {
 		desc << "Se la scorta $c0009cade$c0007, in questa run $c0010puoi$c0007 riassoldarne un'altra.\n\r";
 	} else {
 		desc << "Se la scorta $c0009cade$c0007, in questa run $c0009non$c0007 puoi riassoldarne un'altra.\n\r";
 	}
-	desc << "Max $c0015una$c0007 scorta alla volta.";
+	desc << "Max $c0015una$c0007 scorta alla volta. La penalita' resta fino a fine run.";
 
 	procarea_add_room_extra(rp, "cartello manifesto scorta assolda tabella", desc.str().c_str());
 	if(append_room_hint) {
 		procarea_append_room_description(
 			rp,
 			"Su un pilastro di rune fluttua un $c0014cartello$c0007 luminoso:\n\r"
-			"spiega come $c0014assoldare$c0007 una scorta tank.\n\r");
+			"spiega come $c0014assoldare$c0007 una scorta tank o curatore.\n\r");
 	}
 }
 
@@ -4539,7 +5166,77 @@ static constexpr ProcRewardShieldTpl kProcRewardShields[PROCAREA_REWARD_SHIELD_C
 		"scudo eclisse disco assorbente",
 		"uno scudo disco assorbente",
 		"Uno scudo e' stato dimenticato in un angolo, la lamiera assorbe la luce come il varco.",
-		12, ITEM_RESISTANT, 0, 7500, 0,
+		10, ITEM_RESISTANT, 0, 7500, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(10),
+		"scudo bruma orlo temperato",
+		"uno scudo dall'orlo temperato",
+		"Uno scudo giace sulla pietra, il bordo temperato riflette bagliori del varco.",
+		11, ITEM_RESISTANT, 0, 2850, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(11),
+		"pavese soglia lastra runica",
+		"un pavese a lastra runica",
+		"Un pavese e' stato lasciato qui, incisioni profonde percorrono l'intera lastra.",
+		11, ITEM_RESISTANT, 0, 3150, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(12),
+		"scudo varco bastione oscuro",
+		"uno scudo del bastione oscuro",
+		"Uno scudo riposa sul pavimento, forgiato con ferro estratto oltre la soglia.",
+		12, ITEM_RESISTANT, 0, 3500, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(13),
+		"scudo custode egida vigile",
+		"un'egida del custode vigile",
+		"Un'egida giace abbandonata qui, il metallo vibra al passaggio della nebbia.",
+		12, ITEM_RESISTANT, 0, 3850, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(14),
+		"pavese custode scaglia astrale",
+		"un pavese di scaglia astrale",
+		"Un pavese e' stato dimenticato in un angolo, scaglie opache ne rinforzano la faccia.",
+		12, ITEM_RESISTANT, 0, 4250, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(15),
+		"scudo abisso lamina spezzata",
+		"uno scudo dalla lamina spezzata",
+		"Uno scudo giace sulla pietra, le crepe luminose lo rendono piu' solido dell'acciaio.",
+		13, ITEM_RESISTANT, 0, 4600, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(16),
+		"egida eclisse corona d'ombra",
+		"un'egida della corona d'ombra",
+		"Un'egida e' stata lasciata cadere, un alone d'ombra ne smorza ogni riflesso.",
+		13, ITEM_RESISTANT, 0, 5000, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(17),
+		"pavese eclisse sigillo eterno",
+		"un pavese dal sigillo eterno",
+		"Un pavese riposa sul pavimento, un sigillo inciso al centro respinge l'aria circostante.",
+		14, ITEM_RESISTANT, 0, 6200, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(18),
+		"egida varco cuore d'eclissi",
+		"un'egida cuore d'eclissi",
+		"Un'egida giace qui, pesante e silenziosa, capace di inghiottire ogni scintilla.",
+		14, ITEM_RESISTANT, 0, 7500, 0,
+	},
+	{
+		procarea_reward_shield_vnum_for_band(19),
+		"scudo assoluto baluardo dimensione",
+		"un baluardo della dimensione effimera",
+		"Un baluardo riposa dimenticato sulla pietra, la sua superficie piega la luce del varco.",
+		14, ITEM_RESISTANT, 0, 9000, 0,
 	},
 };
 
@@ -4582,12 +5279,17 @@ void boot_reward_shields_impl() {
 	}
 }
 
+// AC premio: F1 = lo, F14 = AC che aveva F17, F20 = hi.
 [[nodiscard]] static int procarea_reward_gear_lerp(int lo, int hi, int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
 	if(PROCAREA_TEMPLATE_BANDS <= 1) {
 		return lo;
 	}
-	return lo + (hi - lo) * b / (PROCAREA_TEMPLATE_BANDS - 1);
+	const int mid = lo + (hi - lo) * 16 / 19;
+	if(b <= 13) {
+		return lo + (mid - lo) * b / 13;
+	}
+	return mid + (hi - mid) * (b - 13) / 6;
 }
 
 [[nodiscard]] static const ProcRewardGearSlotDef*
@@ -4638,18 +5340,29 @@ struct ProcRewardWeaponDice {
 	int sides;
 };
 
-/** Media danno ~9 (band 0) → ~18 (band 9). */
+// Media danno ~9 (B0) -> ~18 (B13, F14) -> ~27 (B19, F20).
+// Da F15 sale un dado e ripartono le facce, come 3d9 -> 4d7.
 static constexpr ProcRewardWeaponDice kProcRewardWeaponDiceByBand[PROCAREA_TEMPLATE_BANDS] = {
-	{ 2, 8 },  /* 9.0 */
-	{ 2, 9 },  /* 10.0 */
-	{ 3, 6 },  /* 10.5 */
-	{ 3, 7 },  /* 12.0 */
-	{ 3, 7 },  /* 12.0 */
-	{ 3, 8 },  /* 13.5 */
-	{ 4, 7 },  /* 16.0 */
-	{ 4, 7 },  /* 16.0 */
-	{ 4, 8 },  /* 18.0 */
-	{ 4, 8 },  /* 18.0 */
+	{ 2, 8 }, // B0:  9.0
+	{ 2, 8 }, // B1:  9.0
+	{ 2, 9 }, // B2:  10.0
+	{ 2, 9 }, // B3:  10.0
+	{ 3, 6 }, // B4:  10.5
+	{ 3, 6 }, // B5:  10.5
+	{ 3, 7 }, // B6:  12.0
+	{ 3, 8 }, // B7:  13.5
+	{ 3, 9 }, // B8:  15.0
+	{ 4, 7 }, // B9:  16.0
+	{ 4, 7 }, // B10: 16.0
+	{ 4, 7 }, // B11: 16.0
+	{ 4, 8 }, // B12: 18.0
+	{ 4, 8 }, // B13: 18.0
+	{ 5, 7 }, // B14: 20.0
+	{ 5, 7 }, // B15: 20.0
+	{ 5, 8 }, // B16: 22.5
+	{ 5, 8 }, // B17: 22.5
+	{ 5, 9 }, // B18: 25.0
+	{ 6, 8 }, // B19: 27.0
 };
 
 static constexpr int kProcRewardWeaponDamageValue[] = {
@@ -4660,13 +5373,26 @@ static constexpr int kProcRewardWeaponDamageValue[] = {
 
 [[nodiscard]] static int procarea_weapon_hit_dam_bonus(int band) {
 	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(b >= 7) {
+	if(b >= 11) {
 		return 5;
 	}
-	if(b >= 4) {
+	if(b >= 5) {
 		return 4;
 	}
 	return 3;
+}
+
+[[nodiscard]] static long procarea_reward_gear_vnum_for_variant(const ProcRewardGearSlotDef& def,
+																int legacy_slot_offset,
+																int variant) {
+	const int per_band = std::max(1, def.variant_count / PROCAREA_TEMPLATE_BANDS);
+	const int band = variant / per_band;
+	const int sub = variant % per_band;
+	if(band < PROCAREA_REWARD_LEGACY_BANDS) {
+		return PROCAREA_REWARD_GEAR_VNUM_BASE + legacy_slot_offset + band * per_band + sub;
+	}
+	const int ext_band = band - PROCAREA_REWARD_LEGACY_BANDS;
+	return PROCAREA_REWARD_GEAR_HIGH_VNUM_BASE + legacy_slot_offset + ext_band * per_band + sub;
 }
 
 long reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant) {
@@ -4679,12 +5405,13 @@ long reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant) {
 		return -1;
 	}
 
-	int offset = 0;
+	int legacy_offset = 0;
 	for(const ProcRewardGearSlotDef& entry : kProcRewardGearSlots) {
 		if(entry.slot == slot) {
-			return PROCAREA_REWARD_GEAR_VNUM_BASE + offset + variant;
+			return procarea_reward_gear_vnum_for_variant(entry, legacy_offset, variant);
 		}
-		offset += entry.variant_count;
+		const int per_band = std::max(1, entry.variant_count / PROCAREA_TEMPLATE_BANDS);
+		legacy_offset += per_band * PROCAREA_REWARD_LEGACY_BANDS;
 	}
 	return -1;
 }
@@ -4769,17 +5496,18 @@ static bool procarea_write_reward_gear_file(long vnum, const ProcRewardGearSlotD
 }
 
 void boot_reward_gear_impl() {
-	int offset = 0;
+	int legacy_offset = 0;
 	for(const ProcRewardGearSlotDef& def : kProcRewardGearSlots) {
 		for(int variant = 0; variant < def.variant_count; ++variant) {
-			const long vnum = PROCAREA_REWARD_GEAR_VNUM_BASE + offset + variant;
+			const long vnum = procarea_reward_gear_vnum_for_variant(def, legacy_offset, variant);
 			const int band = procarea_reward_gear_band_from_variant(def, variant);
 			if(procarea_write_reward_gear_file(vnum, def, band, variant)) {
 				mudlog(LOG_CHECK, "procarea: wrote reward gear %ld (%s band %d)", vnum,
 					   def.keyword, band);
 			}
 		}
-		offset += def.variant_count;
+		const int per_band = std::max(1, def.variant_count / PROCAREA_TEMPLATE_BANDS);
+		legacy_offset += per_band * PROCAREA_REWARD_LEGACY_BANDS;
 	}
 }
 
@@ -4858,7 +5586,7 @@ void roll_reward_weapon_impl(struct obj_data* obj, int template_band,
 	}
 
 	const int band = std::clamp(template_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
-	if(band < 7) {
+	if(band < 9) {
 		return;
 	}
 
@@ -4873,10 +5601,76 @@ void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst)
 	roll_reward_weapon_impl(obj, procarea_reward_band(inst), procarea_instance_has_ranger(inst));
 }
 
-/* Nome generico "della Gilda dei Mercenari" per lo slot: il premio quest non usa
- * il naming a tema delle dimensioni (keywords, short description, long a terra). */
+/* Armi della Gilda. Il danno medio dipende solo dal livello: 18 ai principi e a
+ * scendere a ogni banda di livello (0-19). La tabella tiene il doppio della media,
+ * cioe' dadi * (facce + 1): fra le composizioni da 2 a 6 dadi (almeno 3 facce) con
+ * quella media se ne tira una, es. 18 = 2d17, 3d11, 4d8 o 6d5.
+ * Hitroll/damroll: massimo +2 sotto il livello 50, +3 al 50, +4 ai principi (+5 col
+ * patto con la preda). Il template (condiviso con le Dimensioni Effimere) non
+ * cambia: si abbassa solo l'istanza. */
+static constexpr int kQuestWeaponMinDice = 2;
+static constexpr int kQuestWeaponMaxDice = 6;
+static constexpr int kQuestWeaponDoubleAvg[PROCAREA_TEMPLATE_BANDS] = {
+    10, 12, 14, 15, 16, 18, 20, 21, 22, 24,
+    25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
+};
+
+/** true se num dadi possono dare esattamente quella media (con almeno 3 facce). */
+[[nodiscard]] static constexpr bool quest_weapon_dice_fit(int double_avg, int num) {
+    return double_avg % num == 0 && double_avg / num >= 4;
+}
+
+[[nodiscard]] static constexpr int quest_weapon_dice_options(int double_avg) {
+    int count = 0;
+    for(int num = kQuestWeaponMinDice; num <= kQuestWeaponMaxDice; ++num) {
+        count += quest_weapon_dice_fit(double_avg, num) ? 1 : 0;
+    }
+    return count;
+}
+
+[[nodiscard]] static constexpr bool quest_weapon_table_ok() {
+    for(int b = 0; b < PROCAREA_TEMPLATE_BANDS; ++b) {
+        if(quest_weapon_dice_options(kQuestWeaponDoubleAvg[b]) == 0 ||
+           (b > 0 && kQuestWeaponDoubleAvg[b] <= kQuestWeaponDoubleAvg[b - 1])) {
+            return false;
+        }
+    }
+    return kQuestWeaponDoubleAvg[PROCAREA_TEMPLATE_BANDS - 1] == 36;
+}
+static_assert(quest_weapon_table_ok(), "armi della Gilda: media crescente per banda, 18 ai principi");
+
+static void tune_quest_weapon(struct obj_data* item, int level, bool from_parley) {
+    const int level_band = std::clamp(((level - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0,
+                                      PROCAREA_TEMPLATE_BANDS - 1);
+    const int double_avg = kQuestWeaponDoubleAvg[level_band];
+    int pick = number(0, quest_weapon_dice_options(double_avg) - 1);
+    for(int num = kQuestWeaponMinDice; num <= kQuestWeaponMaxDice; ++num) {
+        if(quest_weapon_dice_fit(double_avg, num) && pick-- == 0) {
+            item->obj_flags.value[1] = num;
+            item->obj_flags.value[2] = double_avg / num - 1;
+            break;
+        }
+    }
+    int max_bonus = 2;
+    if(level >= PROCAREA_PC_MAX_LEVEL) {
+        max_bonus = from_parley ? 5 : 4;
+    } else if(level >= 50) {
+        max_bonus = 3;
+    }
+    for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
+        obj_affected_type& aff = item->affected[i];
+        if(aff.location == APPLY_HITROLL || aff.location == APPLY_DAMROLL) {
+            aff.modifier = std::min(static_cast<int>(aff.modifier), max_bonus);
+        }
+    }
+}
+
+/* Nome "della Gilda dei Mercenari" per lo slot: il premio quest non usa il naming
+ * a tema delle dimensioni (keywords, short description, long a terra). Per le armi
+ * il nome (spada, pugnale, mazza...) e' quello scelto insieme al tipo di danno. */
 static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot slot,
-                                       bool is_shield, const char* owner_name = nullptr) {
+                                       bool is_shield, const char* owner_name,
+                                       const ProcComposeNoun* weapon_noun) {
     if(item == nullptr) {
         return;
     }
@@ -4912,6 +5706,16 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
         }
         nm = &kBySlot[idx];
     }
+    std::string base_kw = nm->kw;
+    std::string base_sht = nm->sht;
+    std::string base_lng = nm->lng;
+    if(weapon_noun != nullptr) {
+        base_kw = std::string(weapon_noun->kw) + " arma gilda mercenari";
+        base_sht = compose_with_article(ProcComposeArt::Indefinite, weapon_noun->gn, weapon_noun->text) +
+                   " della Gilda dei Mercenari";
+        base_lng = base_sht + (compose_is_plural(weapon_noun->gn) ? " giacciono qui." : " giace qui.");
+        base_lng[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(base_lng[0])));
+    }
     const auto assign = [](char*& field, const char* text) {
         if(char* copy = strdup(text)) {
             free(field);
@@ -4919,9 +5723,9 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
         }
     };
     if(owner_name == nullptr || owner_name[0] == '\0') {
-        assign(item->name, nm->kw);
-        assign(item->short_description, nm->sht);
-        assign(item->description, nm->lng);
+        assign(item->name, base_kw.c_str());
+        assign(item->short_description, base_sht.c_str());
+        assign(item->description, base_lng.c_str());
         return;
     }
     /* variante parley: stesso sostantivo/articolo, 'della Gilda dei Mercenari'
@@ -4934,9 +5738,9 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
         if(p != std::string::npos) { in.replace(p, from.size(), to); }
         return in;
     };
-    const std::string kw  = subst(nm->kw,  "gilda mercenari", owner_lc);
-    const std::string sht = subst(nm->sht, "della Gilda dei Mercenari", "di " + owner);
-    const std::string lng = subst(nm->lng, "della Gilda dei Mercenari", "di " + owner);
+    const std::string kw  = subst(base_kw,  "gilda mercenari", owner_lc);
+    const std::string sht = subst(base_sht, "della Gilda dei Mercenari", "di " + owner);
+    const std::string lng = subst(base_lng, "della Gilda dei Mercenari", "di " + owner);
     assign(item->name, kw.c_str());
     assign(item->short_description, sht.c_str());
     assign(item->description, lng.c_str());
@@ -4946,7 +5750,8 @@ static void mint_quest_reward_restring(struct obj_data* item, ProcRewardGearSlot
  * qtype 0 (caccia): banda dal potere del PG, cristallo arancione (come il mob,
  * scalato sul potere). qtype 1/2 (salvataggio/ricerca): il potere non conta, la
  * banda la da' il livello, colore verde->fucsia. Riusa il tiro statistiche reale
- * del drop; il naming e' generico della Gilda. nullptr se fallisce. */
+ * del drop; il naming e' della Gilda, per le armi secondo il tipo di danno.
+ * reward_name != nullptr = patto con la preda. nullptr se fallisce. */
 struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_malus, const char* reward_name) {
     ch = procarea_real_pc(ch);
     if(ch == nullptr) {
@@ -4954,18 +5759,17 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     }
     const int lvl = GetMaxLevel(ch);
 
-    /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 6-7, max banda 7);
-     * ricerca (qtype 2) arriva fino a fucsia (banda 9). */
-    const int max_band = (qtype == 1) ? 7 : (PROCAREA_TEMPLATE_BANDS - 1);
-    int base_band;
-    int crystal_idx;
-    if(qtype == 0) {
-        base_band = effective_band_from_power(ProcAreaPowerIndex(ch));
-        crystal_idx = static_cast<int>(ProcCrystalTier::Orange);
-    } else {
-        base_band = std::clamp(((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0, max_band);
-        crystal_idx = std::clamp(base_band / 2, 0, PROCAREA_CRYSTAL_COUNT - 1);
-    }
+    /* salvataggio (qtype 1): tetto alla fascia ARANCIONE (bande 12-15, max banda 15);
+     * ricerca (qtype 2) arriva fino a fucsia (banda 19). */
+    const int max_band = (qtype == 1) ? 15 : (PROCAREA_TEMPLATE_BANDS - 1);
+    /* Tutti i tipi: banda dal livello, con i tetti per effetto
+     * (procarea_quest_reward_cap_band). La potenza non sposta la banda, alza i
+     * tetti e solo ai principi (sotto). */
+    const int base_band = std::clamp(((lvl - 1) * (PROCAREA_TEMPLATE_BANDS - 1)) / 50, 0, max_band);
+    /* caccia: sempre cristallo arancione. Salvataggio e ricerca: dalla banda. */
+    const int crystal_idx = (qtype == 0)
+        ? static_cast<int>(ProcCrystalTier::Orange)
+        : std::clamp(base_band / 4, 0, PROCAREA_CRYSTAL_COUNT - 1);
 
     int band_shift = 0;
     {
@@ -4978,6 +5782,13 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
         }
     }
     const int band = std::clamp(base_band + band_shift - band_malus, 0, max_band);
+
+    /* Principi: la potenza alza i tetti, con lo stesso tiro e la stessa fascia di
+     * zona della banda. Sotto il livello 51 vale la sola tabella. */
+    const int cap_power_band = (lvl >= PROCAREA_PC_MAX_LEVEL)
+        ? std::clamp(effective_band_from_power(ProcAreaPowerIndex(ch)) + band_shift - band_malus, 0, max_band)
+        : -1;
+    const ProcQuestRewardCapScope quest_caps(lvl, cap_power_band);
 
     bool is_shield = false;
     ProcRewardGearSlot slot = ProcRewardGearSlot::Light;
@@ -5014,12 +5825,18 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     stub.crystal_tier = static_cast<ProcCrystalTier>(crystal_idx);
     stub.crystal_resolved = true;
 
+    const ProcComposeNoun* weapon_noun = nullptr;
     if(is_shield) {
         procarea_roll_reward_shield(stub, item, ch, band);
     } else if(slot == ProcRewardGearSlot::Wield) {
         SET_BIT(item->obj_flags.extra_flags, ITEM_RESISTANT);
         roll_reward_weapon_impl(item, band, HasClass(ch, CLASS_RANGER));
-        item->obj_flags.value[3] = std::clamp(sub_variant, 0, 2);
+        tune_quest_weapon(item, lvl, reward_name != nullptr);
+        /* sub_variant e' la famiglia (taglio, punta, botta), non il tipo di danno:
+         * nome e value[3] escono insieme, come nelle Dimensioni Effimere. */
+        const ProcComposeWeaponNoun& weapon = procarea_pick_weapon_noun(sub_variant);
+        item->obj_flags.value[3] = weapon.damage_type;
+        weapon_noun = &weapon.noun;
     } else {
         procarea_roll_reward_bonuses(stub, item, ch, slot == ProcRewardGearSlot::Body,
                                      GET_ITEM_TYPE(item) == ITEM_ARMOR, false, band);
@@ -5030,7 +5847,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
      * (e diventano off-limits una volta Principe, in linea con le effimere). */
     procarea_apply_reward_prince_flags(item, lvl);
 
-    mint_quest_reward_restring(item, slot, is_shield, reward_name);
+    mint_quest_reward_restring(item, slot, is_shield, reward_name, weapon_noun);
     return item;
 }
 
@@ -5060,6 +5877,51 @@ void release_hireling(ProcAreaInstance& inst, bool mark_dead) {
 		die_follower(mob);
 	}
 	extract_char(mob);
+}
+
+int hireling_cost_band(const ProcAreaInstance& inst) {
+	return std::clamp(inst.effective_band, 0, PROCAREA_TEMPLATE_BANDS - 1) + 1;
+}
+
+int hireling_reward_penalty(const ProcAreaInstance& inst) {
+	return std::min(std::max(0, inst.hireling_hires), 3);
+}
+
+ProcHirelingCost hireling_next_cost(const ProcAreaInstance& inst, int level) {
+	const ProcHirelingConfig& cfg = procarea_hireling_config();
+	const int lvl = std::clamp(level, PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
+	const int band = hireling_cost_band(inst);
+	ProcHirelingCost cost;
+	if(inst.hireling_hires <= 0) {
+		cost.fragments =
+			std::max(1, (lvl * band * cfg.frag_num) / std::max(1, cfg.frag_den));
+		cost.gold = 0;
+		return cost;
+	}
+	const long long base =
+		static_cast<long long>(lvl) * static_cast<long long>(band) *
+		static_cast<long long>(cfg.gold_per_level);
+	long long gold = base;
+	if(inst.hireling_hires == 2) {
+		gold = (base * 3LL) / 2LL;
+	} else if(inst.hireling_hires >= 3) {
+		gold = base * 2LL;
+	}
+	cost.fragments = 0;
+	cost.gold = static_cast<int>(std::clamp(gold, 0LL, static_cast<long long>(INT_MAX)));
+	return cost;
+}
+
+const char* hireling_role_label(ProcHirelingRole role) {
+	switch(role) {
+	case ProcHirelingRole::Tank:
+		return "tank";
+	case ProcHirelingRole::Curator:
+		return "curatore";
+	case ProcHirelingRole::None:
+		break;
+	}
+	return "nessuna";
 }
 
 namespace {
@@ -5257,32 +6119,285 @@ struct HirelingForm {
 	return kFallback[a];
 }
 
+[[nodiscard]] HirelingForm hire_curator_form(HireAlignBucket align) {
+	const int a = static_cast<int>(align);
+	static constexpr HirelingForm kHealer[3] = {
+		{ RACE_ELEMENT, "curatore luce spirito scorta",
+		  "un curatore di luce",
+		  "Un curatore di luce ti segue, pronto a chiudere le ferite.\n" },
+		{ RACE_PLANAR, "curatore bruma spirito scorta",
+		  "un curatore della bruma",
+		  "Un curatore della bruma ti resta vicino, attento al respiro.\n" },
+		{ RACE_ELEMENT, "curatore ombra spirito scorta",
+		  "un curatore d'ombra",
+		  "Un curatore d'ombra ti segue, le mani gia' tese a medicare.\n" },
+	};
+	return kHealer[a];
+}
+
+void hireling_set_resist(char_data* mob, unsigned bit, short value) {
+	SetMobBaseResistance(mob, procarea_resist_index(bit), value);
+}
+
+void hireling_apply_resistances(char_data* mob, int band, ProcHirelingRole role) {
+	if(mob == nullptr) {
+		return;
+	}
+	const int b = std::clamp(band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	const short phys = static_cast<short>(std::clamp(35 + b * 2, 35, 75));
+	const short mag = static_cast<short>(std::clamp(25 + b * 2, 25, 65));
+	const short hold = role == ProcHirelingRole::Tank
+						   ? static_cast<short>(std::clamp(50 + b * 2, 50, 100))
+						   : static_cast<short>(std::clamp(20 + b * 2, 20, 70));
+	hireling_set_resist(mob, IMM_BLUNT, phys);
+	hireling_set_resist(mob, IMM_PIERCE, phys);
+	hireling_set_resist(mob, IMM_SLASH, phys);
+	hireling_set_resist(mob, IMM_FIRE, role == ProcHirelingRole::Tank ? 100 : mag);
+	hireling_set_resist(mob, IMM_COLD, mag);
+	hireling_set_resist(mob, IMM_ELEC, mag);
+	hireling_set_resist(mob, IMM_ENERGY, mag);
+	hireling_set_resist(mob, IMM_ACID, mag);
+	hireling_set_resist(mob, IMM_POISON, mag);
+	hireling_set_resist(mob, IMM_DRAIN, mag);
+	hireling_set_resist(mob, IMM_SLEEP, 50);
+	hireling_set_resist(mob, IMM_CHARM, 50);
+	hireling_set_resist(mob, IMM_HOLD, hold);
+}
+
+[[nodiscard]] bool hireling_try_remove(char_data* healer, char_data* patient) {
+	if(healer == nullptr || patient == nullptr) {
+		return false;
+	}
+	const byte level = static_cast<byte>(GetMaxLevel(healer));
+	if(affected_by_spell(patient, SPELL_POISON) || IS_AFFECTED(patient, AFF_POISON)) {
+		act("$n pronuncia le parole, '$c0015Via il veleno$c0007'.", FALSE, healer, nullptr, nullptr,
+			TO_ROOM);
+		cast_remove_poison(level, healer, "", SPELL_TYPE_SPELL, patient, nullptr);
+		return true;
+	}
+	if(affected_by_spell(patient, SPELL_BLINDNESS) || IS_AFFECTED(patient, AFF_BLIND)) {
+		act("$n pronuncia le parole, '$c0015Torna a vedere$c0007'.", FALSE, healer, nullptr, nullptr,
+			TO_ROOM);
+		cast_cure_blind(level, healer, "", SPELL_TYPE_SPELL, patient, nullptr);
+		return true;
+	}
+	if(affected_by_spell(patient, SPELL_PARALYSIS)) {
+		act("$n pronuncia le parole, '$c0015Sciogli i muscoli$c0007'.", FALSE, healer, nullptr,
+			nullptr, TO_ROOM);
+		cast_remove_paralysis(level, healer, "", SPELL_TYPE_SPELL, patient, nullptr);
+		return true;
+	}
+	if(affected_by_spell(patient, SPELL_CURSE)) {
+		act("$n pronuncia le parole, '$c0015Spezza la maledizione$c0007'.", FALSE, healer, nullptr,
+			nullptr, TO_ROOM);
+		cast_remove_curse(level, healer, "", SPELL_TYPE_SPELL, patient, nullptr);
+		return true;
+	}
+	return false;
+}
+
+[[nodiscard]] bool hireling_try_heal(char_data* healer, char_data* patient) {
+	if(healer == nullptr || patient == nullptr) {
+		return false;
+	}
+	const int max_hit = std::max(1, GET_MAX_HIT(patient));
+	const int hit = GET_HIT(patient);
+	const int missing = max_hit - hit;
+	if(missing <= 0) {
+		return false;
+	}
+	const byte level = static_cast<byte>(GetMaxLevel(healer));
+	// Meno di 40 HP mancanti: solo cure piccole. Altrimenti heal o minor heal.
+	if(missing < 40) {
+		if(missing >= 25 && level >= 12) {
+			act("$n pronuncia le parole, '$c0015Le ferite si chiudono$c0007'.", TRUE, healer,
+				nullptr, nullptr, TO_ROOM);
+			CastClericHeal(level, healer, patient, ClericEnergyPower::Critic);
+			return true;
+		}
+		if(missing >= 12 && level >= 8) {
+			act("$n pronuncia le parole, '$c0015Tieni duro$c0007'.", TRUE, healer, nullptr, nullptr,
+				TO_ROOM);
+			CastClericHeal(level, healer, patient, ClericEnergyPower::Serious);
+			return true;
+		}
+		act("$n pronuncia le parole, '$c0015Va meglio$c0007'.", TRUE, healer, nullptr, nullptr,
+			TO_ROOM);
+		CastClericHeal(level, healer, patient, ClericEnergyPower::Light);
+		return true;
+	}
+	if(hit * 2 <= max_hit || missing >= 100) {
+		act("$n pronuncia le parole, '$c0015Rialzati, ora$c0007'.", TRUE, healer, nullptr, nullptr,
+			TO_ROOM);
+		cast_heal(level, healer, "", SPELL_TYPE_SPELL, patient, nullptr);
+		return true;
+	}
+	act("$n pronuncia le parole, '$c0015Torna in piedi$c0007'.", TRUE, healer, nullptr, nullptr,
+		TO_ROOM);
+	cast_minor_heal(level, healer, "", SPELL_TYPE_SPELL, patient, nullptr);
+	return true;
+}
+
+[[nodiscard]] bool hireling_try_sanctuary(char_data* healer, char_data* patient) {
+	if(healer == nullptr || patient == nullptr || HasActiveSanctuary(patient)) {
+		return false;
+	}
+	act("$n pronuncia le parole, '$c0015Luce, proteggilo$c0007'.", TRUE, healer, nullptr, nullptr,
+		TO_ROOM);
+	cast_sanctuary(static_cast<byte>(GetMaxLevel(healer)), healer, "", SPELL_TYPE_SPELL, patient,
+				   nullptr);
+	return true;
+}
+
+void hireling_ready_fighter_skills(char_data* ch) {
+	if(ch == nullptr) {
+		return;
+	}
+	if(ch->skills == nullptr) {
+		SpaceForSkills(ch);
+	}
+	if(ch->skills == nullptr) {
+		return;
+	}
+	const int level = std::max(1, GetMaxLevel(ch));
+	ch->skills[SKILL_RESCUE].learned =
+		static_cast<ubyte>(std::clamp(level * 3 + 30, 40, 95));
+	ch->skills[SKILL_BASH].learned = static_cast<ubyte>(std::clamp(10 + level * 4, 20, 90));
+}
+
+[[nodiscard]] char_data* hireling_master_threat(char_data* ch, char_data* master) {
+	if(ch == nullptr || master == nullptr || ch->in_room != master->in_room) {
+		return nullptr;
+	}
+	if(char_data* attacker = FindAnAttacker(master);
+	   attacker != nullptr && attacker != ch && attacker->in_room == ch->in_room &&
+	   CAN_SEE(ch, attacker)) {
+		return attacker;
+	}
+	char_data* foe = master->specials.fighting;
+	if(foe != nullptr && foe != ch && foe->in_room == ch->in_room && CAN_SEE(ch, foe) &&
+	   foe->nMagicNumber == CHAR_VALID_MAGIC) {
+		return foe;
+	}
+	return nullptr;
+}
+
+void hireling_engage(char_data* ch, char_data* threat) {
+	if(ch == nullptr || threat == nullptr || threat == ch) {
+		return;
+	}
+	if(ch->specials.fighting != nullptr && ch->specials.fighting != threat) {
+		stop_fighting(ch);
+	}
+	if(ch->specials.fighting == nullptr) {
+		hit(ch, threat, 0);
+	}
+}
+
+[[nodiscard]] bool hireling_tank_activity(char_data* ch) {
+	if(StandUp(ch)) {
+		return true;
+	}
+	hireling_ready_fighter_skills(ch);
+	char_data* master = ch->master;
+	if(master == nullptr || master->in_room != ch->in_room ||
+	   master->nMagicNumber != CHAR_VALID_MAGIC) {
+		return false;
+	}
+
+	char_data* threat = hireling_master_threat(ch, master);
+	if(threat == nullptr) {
+		threat = ch->specials.fighting;
+	}
+	if(threat == nullptr || threat == ch || threat == master) {
+		return false;
+	}
+
+	// Rescue solo se il nemico sta menando il padrone, non se il tank lo tiene gia'.
+	if(threat->specials.fighting == master && ch->skills != nullptr) {
+		do_rescue(ch, GET_NAME(master), 0);
+		if(ch->specials.fighting == threat) {
+			return true;
+		}
+	}
+
+	hireling_engage(ch, threat);
+	if(ch->specials.fighting == threat && GET_POS(ch) == POSITION_FIGHTING &&
+	   ch->skills != nullptr && number(1, 4) == 1) {
+		do_bash(ch, GET_NAME(threat), 0);
+		return true;
+	}
+	return ch->specials.fighting != nullptr;
+}
+
+[[nodiscard]] int hireling_pc_bonus(const char_data* pc) {
+	if(pc == nullptr) {
+		return 0;
+	}
+	return std::max(0, std::max(static_cast<int>(GET_DAMROLL(pc)), SpellpowerTotal(pc)));
+}
+
+[[nodiscard]] int hireling_pc_damage_ref(char_data* pc) {
+	if(pc == nullptr) {
+		return 1;
+	}
+	const int str_dam = str_app[STRENGTH_APPLY_INDEX(pc)].todam;
+	const int damroll = static_cast<int>(GET_DAMROLL(pc));
+	int dice_avg = 1;
+	const struct obj_data* wield = pc->equipment[WIELD];
+	if(wield != nullptr && GET_ITEM_TYPE(wield) == ITEM_WEAPON) {
+		const int nd = wield->obj_flags.value[1];
+		const int sd = wield->obj_flags.value[2];
+		if(nd > 0 && sd > 0) {
+			dice_avg = nd * (sd + 1) / 2;
+		}
+	} else if(HasClass(pc, CLASS_MONK)) {
+		dice_avg = 8;
+	}
+	const int melee = std::max(1, str_dam + damroll + dice_avg);
+
+	const int sp = std::max(0, SpellpowerTotal(pc));
+	const int ncls = std::max(1, HowManyClasses(pc));
+	const int sp_mult = ncls == 1 ? 4 : (ncls == 2 ? 3 : 2);
+	int spell = 0;
+	if(HasClass(pc, CLASS_MAGIC_USER) || HasClass(pc, CLASS_SORCERER)) {
+		spell = 4 * GetMaxLevel(pc) + sp * sp_mult;
+	} else if(HasClass(pc, CLASS_CLERIC) || HasClass(pc, CLASS_DRUID)) {
+		spell = 27 + sp * sp_mult;
+	}
+	return std::max(melee, spell);
+}
+
 } // namespace
 
-char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner) {
+char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner, ProcHirelingRole role) {
 	if(owner == nullptr || owner->in_room == NOWHERE) {
+		return nullptr;
+	}
+	if(role != ProcHirelingRole::Tank && role != ProcHirelingRole::Curator) {
 		return nullptr;
 	}
 	char_data* real_pc = procarea_real_pc(owner);
 	if(real_pc == nullptr) {
 		real_pc = owner;
 	}
+	const bool curator = role == ProcHirelingRole::Curator;
 	const ProcHirelingConfig& cfg = procarea_hireling_config();
-	/* Immortali: forma da qualsiasi classe PG, non solo h_classes. */
+	// Immortali: forma da qualsiasi classe PG, non solo h_classes.
 	const unsigned long form_mask =
-		IS_IMMORTALE(real_pc)
-			? (CLASS_MAGIC_USER | CLASS_SORCERER | CLASS_PSI | CLASS_DRUID | CLASS_CLERIC |
-			   CLASS_WARRIOR | CLASS_THIEF | CLASS_MONK | CLASS_BARBARIAN | CLASS_PALADIN |
-			   CLASS_RANGER)
-			: cfg.class_mask;
+		IS_IMMORTALE(real_pc) ? PROCAREA_HIRELING_ALL_PC_CLASSES : cfg.class_mask;
 	const unsigned long class_bit = hire_pick_class_bit(real_pc, form_mask);
-	const HirelingForm form = hire_form_for(class_bit, hire_align_bucket(real_pc));
+	const HireAlignBucket align = hire_align_bucket(real_pc);
+	const HirelingForm form =
+		curator ? hire_curator_form(align) : hire_form_for(class_bit, align);
 	const int level = std::clamp(GetMaxLevel(real_pc), PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
-	/* HP scorta: 1.6x max hit PG all'ingresso. */
-	const int hp = std::max(1, (inst.entry_max_hit * 8) / 5);
+	const int band = std::clamp(inst.effective_band, 0, PROCAREA_TEMPLATE_BANDS - 1);
+	// HP: tank 1.6x, curatore 1.2x del max hit d'ingresso, +2.5% per fascia 0-based.
+	const int hp_base = std::max(1, (inst.entry_max_hit * (curator ? 6 : 8)) / 5);
+	const int hp = std::clamp(hp_base + (hp_base * band) / 40, 1, 32000);
 	const int master_ac = GET_AC(real_pc);
-	/* AC 30% migliore del master (in Diku: numero piu' basso). */
-	const int hire_ac = master_ac - (std::abs(master_ac) * 30) / 100;
+	const int ac_pct = curator ? 15 : 30;
+	const int hire_ac = master_ac - (std::abs(master_ac) * ac_pct) / 100;
 
 	char_data* mob = nullptr;
 	CREATE(mob, char_data, 1);
@@ -5291,26 +6406,34 @@ char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner) {
 	}
 	clear_char(mob);
 	mob->specials.last_direction = -1;
-	mob->mult_att = 2.0f;
-	mob->specials.spellfail = 101;
+	// Tank: 3 attacchi in fascia 0, 4 in fascia 19. Curatore: 2, senza tankare.
+	mob->mult_att = curator ? 2.0f : 3.0f + static_cast<float>(band) / 19.0f;
+	mob->specials.spellfail = curator ? 0 : 101;
 	mob->specials.mobtype = 'L';
 
 	mob->player.name = strdup(form.keywords);
 	mob->player.short_descr = strdup(form.short_descr);
 	mob->player.long_descr = strdup(form.long_descr);
-	mob->player.description = strdup("Una scorta della Dimensione Effimera, fedele al suo padrone.\n");
+	mob->player.description =
+		strdup(curator ? "Un curatore della Dimensione Effimera, fedele al suo padrone.\n"
+					   : "Una scorta della Dimensione Effimera, fedele al suo padrone.\n");
 	mob->player.sounds = nullptr;
 	mob->player.distant_snds = nullptr;
 	mob->player.title = nullptr;
 
-	SET_BIT(mob->specials.act, ACT_ISNPC | ACT_WARRIOR);
+	SET_BIT(mob->specials.act, ACT_ISNPC);
+	if(curator) {
+		SET_BIT(mob->specials.act, ACT_CLERIC);
+	} else {
+		SET_BIT(mob->specials.act, ACT_WARRIOR);
+	}
 	REMOVE_BIT(mob->specials.act, ACT_AGGRESSIVE);
-	mob->player.iClass = 0;
+	mob->player.iClass = curator ? CLASS_CLERIC : CLASS_WARRIOR;
 	mob->player.time.birth = time(nullptr);
 	mob->player.time.played = 0;
 	mob->player.time.logon = time(nullptr);
-	mob->player.weight = 400;
-	mob->player.height = 200;
+	mob->player.weight = curator ? 180 : 400;
+	mob->player.height = curator ? 170 : 200;
 	for(int i = 0; i < 3; ++i) {
 		GET_COND(mob, i) = -1;
 	}
@@ -5318,26 +6441,51 @@ char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner) {
 		mob->equipment[i] = nullptr;
 	}
 
-	GET_LEVEL(mob, WARRIOR_LEVEL_IND) = level;
-	mob->points.max_hit = hp;
-	mob->points.hit = hp;
+	GET_LEVEL(mob, WARRIOR_LEVEL_IND) = static_cast<short>(level);
+	if(curator) {
+		GET_LEVEL(mob, CLERIC_LEVEL_IND) = static_cast<short>(level);
+	}
+	mob->points.max_hit = static_cast<sh_int>(hp);
+	mob->points.hit = static_cast<sh_int>(hp);
 	GET_AC(mob) = hire_ac;
-	mob->points.hitroll = static_cast<sbyte>(std::max(1, level / 10));
-	mob->points.damroll = static_cast<sbyte>(std::max(1, level / 12));
-	mob->specials.damnodice = 2;
-	mob->specials.damsizedice = 8;
+	mob->points.hitroll = static_cast<sbyte>(
+		std::clamp(std::max(1, level / (curator ? 10 : 8)) + band / (curator ? 6 : 3), 1, 40));
+	const int pc_bonus = hireling_pc_bonus(real_pc);
+	const int band_damroll =
+		std::max(1, level / (curator ? 14 : 10)) + band / (curator ? 6 : 3);
+	const int scaled_damroll = curator ? band_damroll : band_damroll + pc_bonus / 2;
+	mob->points.damroll =
+		static_cast<sbyte>(std::clamp(scaled_damroll, 1, curator ? 30 : 80));
+	mob->specials.damnodice = curator ? 1 : 2;
+	mob->specials.damsizedice =
+		static_cast<ubyte>(std::clamp((curator ? 7 : 10) + band / 5, 4, 16));
 	GET_EXP(mob) = 0;
 	mob->points.gold = 0;
 	GET_ALIGNMENT(mob) = GET_ALIGNMENT(real_pc);
 
-	mob->abilities.str = 16;
-	mob->abilities.intel = 8;
-	mob->abilities.wis = 8;
-	mob->abilities.dex = 12;
-	mob->abilities.con = 18;
-	mob->abilities.chr = 8;
+	if(curator) {
+		mob->abilities.str = static_cast<sbyte>(std::clamp(11 + band / 8, 11, 16));
+		mob->abilities.intel = static_cast<sbyte>(std::clamp(14 + band / 5, 14, 18));
+		mob->abilities.wis = static_cast<sbyte>(std::clamp(16 + band / 4, 16, 20));
+		mob->abilities.dex = static_cast<sbyte>(std::clamp(12 + band / 8, 12, 16));
+		mob->abilities.con = static_cast<sbyte>(std::clamp(13 + band / 6, 13, 17));
+		mob->abilities.chr = 12;
+		// Spellpower fino a meta' del danno di riferimento del PG.
+		GET_BASE_SPELLPOWER(mob) = static_cast<sbyte>(
+			std::clamp(hireling_pc_damage_ref(real_pc) / 2, 0, 127));
+		// mana_limit NPC usa max_mana solo se > 999.
+		mob->points.max_mana =
+			static_cast<sh_int>(std::clamp(1000 + level * 4 + band * 10, 1000, 3000));
+	} else {
+		mob->abilities.str = static_cast<sbyte>(std::clamp(16 + band / 4, 16, 20));
+		mob->abilities.intel = 8;
+		mob->abilities.wis = 8;
+		mob->abilities.dex = static_cast<sbyte>(std::clamp(12 + band / 8, 12, 16));
+		mob->abilities.con = static_cast<sbyte>(std::clamp(18 + band / 5, 18, 20));
+		mob->abilities.chr = 8;
+		mob->points.max_mana = 10;
+	}
 	mob->tmpabilities = mob->abilities;
-	mob->points.max_mana = 10;
 	for(int i = 0; i < 5; ++i) {
 		mob->specials.apply_saving_throw[i] = static_cast<sbyte>(MAX(20 - level, 2));
 	}
@@ -5347,17 +6495,12 @@ char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner) {
 	mob->commandp = static_cast<int>(ProcMobKind::Hireling);
 	GET_RACE(mob) = form.race;
 	SetRacialStuff(mob);
-
-	/* Resist (immune) fisiche + magiche; meta: hold e fuoco. Dopo SetRacialStuff. */
-	mob->immune |= IMM_BLUNT | IMM_PIERCE | IMM_SLASH | IMM_FIRE | IMM_COLD | IMM_ELEC |
-				   IMM_ENERGY | IMM_ACID | IMM_POISON | IMM_DRAIN | IMM_SLEEP | IMM_CHARM;
-	SET_BIT(mob->M_immune, IMM_HOLD | IMM_FIRE);
-	mob->immune &= ~IMM_HOLD;
 	CaptureImmunityBase(mob);
+	hireling_apply_resistances(mob, band, role);
 
-	/* Volo obbligatorio scorta (non dipende dalla razza). */
-	SET_BIT(mob->specials.affected_by, AFF_FLYING);
-	/* Move generoso (NewMobMov): deve seguire ovunque senza restare a corto. */
+	// Volo e sanctuary obbligatori per tank e curatore.
+	SET_BIT(mob->specials.affected_by, AFF_FLYING | AFF_SANCTUARY);
+	// Move generoso (NewMobMov): deve seguire ovunque senza restare a corto.
 	mob->points.max_move = 0;
 	mob->points.max_move = NewMobMov(mob);
 	mob->points.mana = mana_limit(mob);
@@ -5375,13 +6518,66 @@ char_data* spawn_hireling(ProcAreaInstance& inst, char_data* owner) {
 	add_follower(mob, owner);
 	SET_BIT(mob->specials.affected_by, AFF_CHARM | AFF_TRUE_SIGHT);
 	REMOVE_BIT(mob->specials.affected_by, AFF_GROUP);
-	/* SENTINEL: no wander (evita pianti RawMove); GUARDIAN: auto-assist master. */
+	// SENTINEL: no wander. GUARDIAN: auto-assist. Tank: rescue e bash dedicati.
 	SET_BIT(mob->specials.act, ACT_SENTINEL | ACT_GUARDIAN);
+	if(!curator) {
+		hireling_ready_fighter_skills(mob);
+	}
 
 	inst.hireling = mob;
 	inst.hireling_dead = false;
+	inst.hireling_role = role;
 	return mob;
 }
 
+bool hireling_activity(char_data* ch) {
+	if(!is_hireling_mob(ch) || !AWAKE(ch) || IS_WAITING(ch)) {
+		return false;
+	}
+	if(!IS_SET(ch->specials.act, ACT_CLERIC)) {
+		return hireling_tank_activity(ch);
+	}
+	if(StandUp(ch)) {
+		return true;
+	}
+	if(check_soundproof(ch) || check_nomagic(ch, nullptr, nullptr)) {
+		return false;
+	}
+	char_data* master = ch->master;
+	if(master == nullptr || master->in_room != ch->in_room ||
+	   master->nMagicNumber != CHAR_VALID_MAGIC) {
+		return false;
+	}
+
+	if(hireling_try_remove(ch, master) || hireling_try_remove(ch, ch)) {
+		WAIT_STATE(ch, PULSE_VIOLENCE);
+		return true;
+	}
+	if(hireling_try_sanctuary(ch, master)) {
+		WAIT_STATE(ch, PULSE_VIOLENCE);
+		return true;
+	}
+	const int self_max = std::max(1, GET_MAX_HIT(ch));
+	const bool self_critical = GET_HIT(ch) * 5 < self_max;
+	if(self_critical && hireling_try_heal(ch, ch)) {
+		WAIT_STATE(ch, PULSE_VIOLENCE);
+		return true;
+	}
+	if(hireling_try_heal(ch, master) || hireling_try_heal(ch, ch)) {
+		WAIT_STATE(ch, PULSE_VIOLENCE);
+		return true;
+	}
+	return false;
+}
+
 } // namespace procarea_internal
+
+bool procarea_hireling_activity(char_data* ch) {
+	return procarea_internal::hireling_activity(ch);
+}
+
+bool procarea_is_hireling_mob(const char_data* ch) {
+	return procarea_internal::is_hireling_mob(ch);
+}
+
 } // namespace Alarmud

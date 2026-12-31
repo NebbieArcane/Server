@@ -77,6 +77,9 @@
 #include "vt100c.hpp"
 #include "mud_color.hpp"
 
+/* REQUIEM: STATUS_QUEST a missione completata e' solo cooldown (spec_procs3). */
+namespace Alarmud { bool QuestIsCompleted(struct char_data* ch); }
+
 namespace Alarmud {
 
 int attrefzone=0;
@@ -1086,7 +1089,11 @@ void show_char_to_char(struct char_data* i, struct char_data* ch, int mode) {
                     {
                         if(aff->type != otype)
                         {
-                            act(spell_desc[ aff->type ], FALSE, i, nullptr, ch, TO_VICT);
+                            const char* adesc = spell_desc[ aff->type ];
+                            if(aff->type == STATUS_QUEST && QuestIsCompleted(i)) {
+                                adesc = "$n ha l'aria soddisfatta di chi ha appena concluso un incarico.";
+                            }
+                            act(adesc, FALSE, i, nullptr, ch, TO_VICT);
                             otype = aff->type;
                         }
                     }
@@ -5367,9 +5374,11 @@ ACTION_FUNC(do_attribute) {
 	}
 
 	/* Immortali: sempre numeri. Principi: set show new. */
+	// Da polimorfati il titolo e' quello del PG originale.
+	struct char_data* const who = real_pc(ch);
 	const bool attr_numeric =
-		IS_IMMORTAL(ch) ||
-		(IS_PRINCE(ch) && IS_SET(ch->player.user_flags, SHOW_ATTR_NEW));
+		IS_IMMORTAL(who) ||
+		(IS_PRINCE(who) && IS_SET(ch->player.user_flags, SHOW_ATTR_NEW));
 
 	{
 		std::string msg = "$c0005Tu sei$c0014 ";

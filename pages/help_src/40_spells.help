@@ -356,7 +356,9 @@ $c0013Vedi anche:$c0007 DETECT EVIL
 |  Altrimenti, per ogni singolo effetto si eseguono fino a due tiri:
 |  1) Tiro 1d100 basato sul tiro salvezza Incantesimi del bersaglio,
 |     piu' l'eventuale Bonus dispel (acquistabile via editpool) meno 2%
-|     per ogni livello di differenza (minimo 0%).
+|     per ogni livello di differenza (minimo 0%). Nella Dimensione
+|     Effimera, sui custodi, si aggiunge anche il bonus del cristallo:
+|     +10% verde, +5% blu, +2% rosso.
 |  2) Se il primo tiro fallisce, i caster puri ottengono un secondo tiro
 |     basato sullo Spellpower.
 |
@@ -661,17 +663,23 @@ $c0013Vedi anche:$c0007 BASH
 |
 |  Se la vittima non e' un giocatore questo spell dara' al caster
 |  informazioni sulle statistiche della vittima. Quali statistiche
-|  saranno rivelate dipende dal livello del caster.
+|  saranno rivelate dipende dal livello della classe magica migliore.
 |
-|  Livello-> Informazioni
+|  Dal livello  Informazioni
 |
-|  1-5 -> Razza 6-10 -> Livello approssimativo 11-15 -> Valore
-|  approssimativo in punti esperienza 16-20 -> Razze odiate dalla
-|  vittima 21-25 -> Punti vita approssimati 26-30 -> Suscettibilita'
-|  della vittima 31-35 -> Resistenza della vittima 36-40 -> Immunita'
-|  della vittima 41-45 -> Numero approssimativo di attacchi della
-|  vittima 46-50 -> Quantita' di danno per attacco approssimativo 51 ->
-|  Non puoi usare questo spell a questo livello 52+ ->
+|  1   Razza
+|  6   Punti esperienza approssimati
+|  11  Livello approssimativo
+|  16  Razze e classi odiate
+|  21  Punti vita approssimati
+|  26  Suscettibilita' con i punti (valori negativi)
+|  31  Resistenze con i punti, da +1 a +99
+|  36  Immunita' con i punti, a +100
+|  41  Numero approssimativo di attacchi
+|  46  Danno approssimativo per attacco
+|
+|  I punti di resistenza sono quelli effettivi del bersaglio.
+|  Compaiono anche i valori parziali, da -49 a +49.
 |
 |______________________________________________________________________
 
@@ -5261,6 +5269,12 @@ $c0013Vedi anche:$c0007 MONSUM ONE, MONSUM TWO, MONSUM THREE, MONSUM FOUR, MONSU
 |  Per ritornare nella tua forma naturale scrivi RETURN. Se ti
 |  trasformi in un mostro umanoide puoi anche pronunciare spell e
 |  perfino rubare se sei un ladro.
+|
+|  La forma conserva i tuoi bonus editpool (punti ferita, mana,
+|  movimento, rigenerazione, spellfail, bonus dispel e resistenze),
+|  con gli stessi limiti di resistenza del personaggio. La classe di
+|  armatura parte da quella naturale della forma, a cui si aggiungono
+|  equipaggiamento e incantesimi.
 |
 |  Ecco la lista:
 |

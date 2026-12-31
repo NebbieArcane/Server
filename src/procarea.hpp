@@ -33,7 +33,7 @@ constexpr float PROCAREA_EQ_SCALE_MAX = 12000.0f;
 
 /** Curva difficolta' procarea da ProcAreaPowerIndex() in ingresso. */
 constexpr float PROCAREA_POWER_SCALE_MIN = 200.0f;
-constexpr float PROCAREA_POWER_SCALE_MAX = 9500.0f;
+constexpr float PROCAREA_POWER_SCALE_MAX = 20000.0f;
 constexpr int PROCAREA_POWER_IMMUNE_CAP = 350;
 constexpr float PROCAREA_GROUP_POWER_AVG_WEIGHT = 0.70f;
 constexpr float PROCAREA_GROUP_POWER_MAX_WEIGHT = 0.30f;
@@ -52,7 +52,9 @@ constexpr int PROCAREA_MOB_POOL_SIZE = 150;
 constexpr int PROCAREA_TRAP_POOL_SIZE = 20;
 constexpr int PROCAREA_ARCHETYPE_COUNT = 225;
 constexpr int PROCAREA_THEME_COUNT = 50;
-constexpr int PROCAREA_TEMPLATE_BANDS = 10;
+constexpr int PROCAREA_TEMPLATE_BANDS = 20;
+/** Fasce storiche (0-9) con vnum premio fissi 65100-65329 (compatibilita' DB). */
+constexpr int PROCAREA_REWARD_LEGACY_BANDS = 10;
 /** Margine potenza ai confini fascia: evita scalino netto tra bande adiacenti. */
 constexpr float PROCAREA_BAND_EDGE_MARGIN = 50.0f;
 /** XP al kill se la potenza impressa all'ingresso e' molto sotto il livello (es. nudo). */
@@ -73,7 +75,7 @@ constexpr float PROCAREA_PARTY_DENSITY_FLOOR = 0.50f;
 /** Vnum logico runtime oggetto procarea (65000+; puo' coincidere con mob/stanze). */
 constexpr int PROCAREA_TREASURE_HOARD_OBJ = PROCAREA_MOB_VNUM_BASE + 1;
 constexpr int PROCAREA_MOB_WEAPON_OBJ = PROCAREA_MOB_VNUM_BASE + 2;
-/** Vnum logico runtime scorta tank (assolda). */
+/** Vnum logico runtime scorta (assolda tank/curatore). */
 constexpr int PROCAREA_HIRELING_VNUM = PROCAREA_MOB_VNUM_BASE + 3;
 /** Cristalli sintonia ingresso dimensione (5 colori). */
 constexpr int PROCAREA_CRYSTAL_OBJ_BASE = PROCAREA_MOB_VNUM_BASE + 10;
@@ -86,10 +88,10 @@ constexpr int PROCAREA_STALE_IDLE_SEC = 600;
 constexpr int PROCAREA_REENTRY_GRACE_SEC = 60 * 60;
 
 /** Premi istanza: scudi indossabili su shield e back.
- *  Fasce 0-5 su 65100-65105, fasce 6-9 dopo il gear (65326-65329): 65106+ e' del gear
- *  (prima gli scudi 6-9 finivano su 65106-65109 e venivano sovrascritti dalle luci). */
+ *  Fasce 0-5 su 65100-65105, fasce 6-9 su 65326-65329 (storici invariati),
+ *  fasce 10-19 su 65550-65559 (dopo il gear esteso 65330-65549). */
 constexpr int PROCAREA_REWARD_SHIELD_VNUM_BASE = 65100;
-constexpr int PROCAREA_REWARD_SHIELD_COUNT = 10;
+constexpr int PROCAREA_REWARD_SHIELD_COUNT = PROCAREA_TEMPLATE_BANDS;
 constexpr int PROCAREA_REWARD_SHIELD_LOW_COUNT = 6;
 /** Bonus scudo premio per livello max gruppo/solitario: 1-10→1 … 51→5 slot. */
 constexpr int PROCAREA_REWARD_BONUS_MAX = 5;
@@ -97,35 +99,51 @@ constexpr int PROCAREA_REWARD_BONUS_MAX = 5;
 /** Cooldown pray DarkStar aiuto per uscire dalla dimensione → tempio (secondi). */
 constexpr int PROCAREA_DARKSTAR_EXIT_COOLDOWN_SEC = 30 * 60;
 
-/** Premi equip istanza (65106+): un prototipo per slot/banda (12 se slot doppio). */
+/** Premi equip istanza: fasce 0-9 su 65106-65325 (220 vnum invariati),
+ *  fasce 10-19 su 65330-65549 (220 nuovi vnum). */
 constexpr int PROCAREA_REWARD_GEAR_VNUM_BASE = 65106;
-constexpr int PROCAREA_REWARD_GEAR_COUNT = 220;
-/** Scudi premio fasce 6-9: subito dopo l'ultimo gear (65326-65329). */
+constexpr int PROCAREA_REWARD_GEAR_LEGACY_COUNT = 220;
+constexpr int PROCAREA_REWARD_GEAR_COUNT = 440;
+/** Scudi premio fasce 6-9: subito dopo il gear storico (65326-65329). */
 constexpr int PROCAREA_REWARD_SHIELD_HIGH_VNUM_BASE =
-	PROCAREA_REWARD_GEAR_VNUM_BASE + PROCAREA_REWARD_GEAR_COUNT;
+	PROCAREA_REWARD_GEAR_VNUM_BASE + PROCAREA_REWARD_GEAR_LEGACY_COUNT;
+/** Gear premio fasce 10-19: subito dopo gli scudi 6-9 (65330-65549). */
+constexpr int PROCAREA_REWARD_GEAR_HIGH_VNUM_BASE =
+	PROCAREA_REWARD_SHIELD_HIGH_VNUM_BASE +
+	(PROCAREA_REWARD_LEGACY_BANDS - PROCAREA_REWARD_SHIELD_LOW_COUNT);
+/** Scudi premio fasce 10-19: subito dopo il gear esteso (65550-65559). */
+constexpr int PROCAREA_REWARD_SHIELD_EXT_VNUM_BASE =
+	PROCAREA_REWARD_GEAR_HIGH_VNUM_BASE +
+	(PROCAREA_REWARD_GEAR_COUNT - PROCAREA_REWARD_GEAR_LEGACY_COUNT);
 /** Ultimo vnum premio procarea (scudi + gear; range condiviso boot). */
 constexpr int PROCAREA_REWARD_VNUM_LAST =
-	PROCAREA_REWARD_SHIELD_HIGH_VNUM_BASE +
-	(PROCAREA_REWARD_SHIELD_COUNT - PROCAREA_REWARD_SHIELD_LOW_COUNT) - 1;
+	PROCAREA_REWARD_SHIELD_EXT_VNUM_BASE +
+	(PROCAREA_REWARD_SHIELD_COUNT - PROCAREA_REWARD_LEGACY_BANDS) - 1;
 static_assert(PROCAREA_REWARD_SHIELD_VNUM_BASE + PROCAREA_REWARD_SHIELD_LOW_COUNT ==
 				  PROCAREA_REWARD_GEAR_VNUM_BASE,
 			  "scudi premio bassi e gear premio non devono sovrapporsi");
-static_assert(PROCAREA_REWARD_VNUM_LAST == 65329, "range premi procarea atteso 65100-65329");
+static_assert(PROCAREA_REWARD_GEAR_HIGH_VNUM_BASE == 65330,
+			  "gear premio esteso atteso da 65330");
+static_assert(PROCAREA_REWARD_VNUM_LAST == 65559, "range premi procarea atteso 65100-65559");
 
-/** Vnum prototipo scudo premio per fascia (0-9). */
-[[nodiscard]] constexpr int procarea_reward_shield_vnum_for_band(int band) noexcept {
-	return band < PROCAREA_REWARD_SHIELD_LOW_COUNT
-			   ? PROCAREA_REWARD_SHIELD_VNUM_BASE + band
-			   : PROCAREA_REWARD_SHIELD_HIGH_VNUM_BASE + (band - PROCAREA_REWARD_SHIELD_LOW_COUNT);
+/** Vnum prototipo scudo premio per fascia (0-19). */
+[[nodiscard]] constexpr int procarea_reward_shield_vnum_for_band(int band) {
+	if(band < PROCAREA_REWARD_SHIELD_LOW_COUNT) {
+		return PROCAREA_REWARD_SHIELD_VNUM_BASE + band;
+	}
+	if(band < PROCAREA_REWARD_LEGACY_BANDS) {
+		return PROCAREA_REWARD_SHIELD_HIGH_VNUM_BASE + (band - PROCAREA_REWARD_SHIELD_LOW_COUNT);
+	}
+	return PROCAREA_REWARD_SHIELD_EXT_VNUM_BASE + (band - PROCAREA_REWARD_LEGACY_BANDS);
 }
 
-/** true se vnum e' un prototipo premio Dimensione Effimera (65100–65329). */
-[[nodiscard]] inline bool procarea_is_reward_vnum(int vnum) noexcept {
+/** true se vnum e' un prototipo premio Dimensione Effimera (65100–65559). */
+[[nodiscard]] inline bool procarea_is_reward_vnum(int vnum) {
 	return vnum >= PROCAREA_REWARD_SHIELD_VNUM_BASE &&
 		   vnum <= PROCAREA_REWARD_VNUM_LAST;
 }
 
-/** Runtime: flag ITEM2_PROCAREA_REWARD o vnum prototipo premio (65100–65329). */
+/** Runtime: flag ITEM2_PROCAREA_REWARD o vnum prototipo premio (65100–65559). */
 [[nodiscard]] bool procarea_obj_is_reward(const struct obj_data* obj);
 
 enum class ProcRewardWeaponDamage : int {
@@ -160,14 +178,14 @@ enum class ProcRewardGearSlot : int {
 /** Come get_char(name), ma se il match e' un poly restituisce desc->original. */
 [[nodiscard]] char_data* procarea_get_pc_by_name(const char* name);
 
-/** Vnum prototipo premio gear per slot, banda (0-9) e sotto-variante (lato doppio o tipo danno). */
+/** Vnum prototipo premio gear per slot, banda (0-19) e sotto-variante (lato doppio o tipo danno). */
 long procarea_reward_gear_vnum(ProcRewardGearSlot slot, int band, int sub_variant = 0);
 
 /** Premio equip "come una dimensione effimera solo" per le quest fisse (vedi
  *  procarea_internal::mint_quest_reward). nullptr se non riesce. */
 struct obj_data* procarea_mint_quest_reward(struct char_data* ch, int qtype, int band_malus = 0, const char* reward_name = nullptr);
 
-/** Roll bonus/proc su copia runtime di un'arma premio (band effettiva >= 7: slay e cause). */
+/** Roll bonus/proc su copia runtime di un'arma premio (band effettiva >= 14: slay e cause). */
 void procarea_roll_reward_weapon(struct obj_data* obj, int template_band,
 								 bool instance_has_ranger = false);
 
@@ -189,13 +207,23 @@ void procarea_abort_pending_crystal(int instance_id);
 
 long procarea_vnum_to_instance(long vnum);
 bool procarea_is_generated_room(long vnum);
+/** Bonus % al primo tiro dispel magic sui custodi, dal cristallo dell'istanza.
+ *  0 fuori istanza, a cristallo in attesa, sui PG e sulle scorte. */
+[[nodiscard]] int procarea_dispel_chance_bonus(const char_data* victim);
 /** Aggiorna last_activity (e timer clear) per l'istanza che contiene vnum. */
 void procarea_touch_instance_activity(long vnum);
-/** In istanza: wear libero su ogni slot se, messo obj in pos, la potenza del PG
- *  non supera di oltre 75 punti quella impressa al suo primo ingresso.
+/** In istanza: wear libero su ogni slot se, messo obj in pos, l'equip del PG non
+ *  vale oltre 75 punti piu' di quello del suo primo ingresso (entrambi misurati
+ *  sul PG reale, con gli edit e senza spell).
  *  Se nega, manda il messaggio al PG. Fuori istanza ritorna sempre true. */
 bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos);
+/** Da chiamare prima che il poly sposti l'equip del PG nell'inventario della forma. */
+void procarea_note_pre_poly_gear(char_data* pc);
 void procarea_on_mob_death(struct char_data* victim);
+/** Tick AI scorta solitaria. true se ha consumato il pulse. */
+bool procarea_hireling_activity(char_data* ch);
+/** true se ch e' una scorta runtime della Dimensione Effimera. */
+[[nodiscard]] bool procarea_is_hireling_mob(const char_data* ch);
 /** Achievement: morte PG in stanza procarea generata. */
 void procarea_achievement_on_pc_death(struct char_data* victim);
 /** Achievement: kill procarea al death blow (killer PG; commandp = ProcMobKind). */

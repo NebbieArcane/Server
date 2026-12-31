@@ -261,12 +261,9 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 	}
 
 
-	/* REQUIEM 2026: durante una caccia, finche' sei nella zona della preda non
-	 * puoi cambiare equipaggiamento (il mob e' tarato sui tuoi valori d'ingresso). */
-	if(QuestHuntGearLocked(ch)) {
-		send_to_char("Non puoi cambiare equipaggiamento mentre dai la caccia alla tua preda!\n\r", ch);
-		return;
-	}
+	/* REQUIEM 2026: durante la caccia il tetto di potenza e' applicato per-slot da
+	 * procarea_instance_wear_slot_allowed (come le dimensioni effimere): consente
+	 * ri-impugnare/rimettere la borsa, nega solo gli aumenti netti di potenziale. */
 
 	switch(keyword) {
 	case 0:  /* LIGHT SOURCE */

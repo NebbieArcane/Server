@@ -5106,15 +5106,30 @@ void preview_transfer(struct char_data* ch, struct char_data* mob, const Transfe
 	else {
 		edit = AnalyzeObjEdit(obj);
 	}
+	/*
+	 * Senza affect trasferibili: guscio ARTIFACT EDIT PERSONAL.
+	 * RARO: rimborso 0. Non RARO: 25% del listino ARTIFACT (100M/150M/200M).
+	 * Con affect ancora sul pezzo resta il rimborso del listino residuo.
+	 */
+	long listino_valore = edit.diff.valore;
+	if(collect_transferable_delta_picks(obj, ch).empty() &&
+	   IS_OBJ_STAT(obj, ITEM_IMMUNE)) {
+		if(IS_RARE(obj)) {
+			listino_valore = 0;
+		}
+		else {
+			listino_valore = EditArtifactFlagListinoCost(obj);
+		}
+	}
 	const int nclass = HowManyClasses(ch);
 	const int classes = nclass > 0 ? nclass : 1;
-	const long fee = percent_of_listino(edit.diff.valore);
+	const long fee = percent_of_listino(listino_valore);
 	const long refund = toon_xp_share(ch, fee); /* fee listino / classi */
 
 	out.obj = obj;
 	out.inst = obj->db_instance_id;
 	out.shortn = obj_shortn(obj);
-	out.listino_diff = edit.diff.valore;
+	out.listino_diff = listino_valore;
 	out.fee = fee;
 	out.refund = refund;
 	out.classes = classes;

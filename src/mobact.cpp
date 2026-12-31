@@ -40,6 +40,7 @@
 #include "spell_parser.hpp"
 #include "spells.hpp"
 #include "trap.hpp"
+#include "procarea.hpp"
 
 namespace Alarmud {
 
@@ -401,6 +402,9 @@ void mobile_activity(struct char_data* ch) {
 			   "Invalid char in mobile_activity (%s).", __FILE__);
 		return;
 	}
+	if(char_pending_extract(ch)) {
+		return;
+	}
 
 	SetStatus("mobile_activity started", ch->player.short_descr);
 
@@ -444,7 +448,8 @@ void mobile_activity(struct char_data* ch) {
 			nRetVal = (*mob_index[ ch->nr ].func)(ch, 0, "", ch, EVENT_TICK);
 			PopStatus();
 			SetStatus(STATUS_ENDSPEC, nullptr);
-			if(nRetVal) {
+			/* lo special puo' aver messo ch in coda di estrazione anche tornando FALSE */
+			if(nRetVal || char_pending_extract(ch)) {
 				return;
 			}
 		}
@@ -454,6 +459,11 @@ void mobile_activity(struct char_data* ch) {
 		}
 #endif
 		SetStatus("Calling ACT routines", nullptr);
+		if(!IS_PC(ch) && procarea_hireling_activity(ch)) {
+			return;
+		}
+		const bool hireling = procarea_is_hireling_mob(ch);
+		if(!hireling) {
 		if(IS_SET(ch->specials.act, ACT_ARCHER))
 			if(archer(ch, 0, "", ch, EVENT_TICK)) {
 				return;
@@ -546,6 +556,7 @@ void mobile_activity(struct char_data* ch) {
 			if(Psionist(ch,0,"",ch,EVENT_TICK)) {
 				return;
 			}
+		}
 	} /* !no_special */
 
 	/* check to see if the monster is possessed */

@@ -42,13 +42,16 @@ enum class RuneFragmentDropKind {
 };
 
 static constexpr int kProcRuneFragBaseFixed[PROCAREA_TEMPLATE_BANDS] = {
-	3, 4, 5, 6, 7, 8, 10, 12, 14, 16,
+	3, 3, 4, 4, 5, 5, 6, 6, 7, 7,
+	8, 9, 10, 11, 12, 13, 14, 15, 16, 18,
 };
 static constexpr int kProcRuneFragBaseDie[PROCAREA_TEMPLATE_BANDS] = {
-	4, 4, 5, 5, 6, 6, 7, 8, 9, 10,
+	4, 4, 4, 4, 5, 5, 5, 5, 6, 6,
+	6, 6, 7, 7, 8, 8, 9, 9, 10, 10,
 };
 static constexpr int kProcRuneFragBaseDice[PROCAREA_TEMPLATE_BANDS] = {
-	1, 1, 1, 1, 1, 2, 2, 2, 2, 2,
+	1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+	2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
 };
 
 void procarea_rune_fragments_persist(char_data* ch, int value) {

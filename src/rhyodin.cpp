@@ -1025,6 +1025,7 @@ MOBSPECIAL_FUNC(golgar) {
 				act("$n sparisce lentamente nel vuoto etereo.",
 					FALSE, ch, 0, 0, TO_ROOM);
 				extract_char(ch);
+				return TRUE; /* ch liberato: il chiamante non deve piu' usarlo */
 			}
 		}
 		else {

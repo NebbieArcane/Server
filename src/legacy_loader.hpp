@@ -62,6 +62,13 @@ bool legacy_load_rent_file_path(const char* path, obj_file_u& out,
 								LegacyRentFormat* detected_format = nullptr);
 
 /**
+ * Da chiamare dopo ogni fread di un obj_file_elem. Nei rent scritti con il vnum
+ * a 16 bit i 2 byte alti erano padding: se il valore intero non e' un vnum noto
+ * vale solo la parte bassa. Richiede l'indice oggetti gia' caricato.
+ */
+void legacy_fix_rent_vnum(obj_file_elem& elem);
+
+/**
  * Heuristic: inventory looks like a successful decode (not 600-byte misread of
  * 592-byte records). Used by ReadObjs fallback as well.
  */

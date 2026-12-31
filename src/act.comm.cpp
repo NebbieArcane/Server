@@ -1250,7 +1250,12 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	/* Zona del giocatore vs zona bersaglio del descrittore. */
 	const int tzone = QuestTargetZoneIndex(ch);
 	const struct room_data* const here = real_roomp(ch->in_room);
-	const bool in_target_zone = (here != nullptr && tzone >= 0 && here->zone == tzone);
+	const int tarea = QuestTargetAreaKey(ch);  /* zona + sotto-area: nome e rotta giusti */
+	/* "in zona" = nella stessa meta del contratto. Chi e' nella zona tecnica ma in
+	 * un'altra sotto-area (es. sulla Pista con la preda nel Rio Negro) riceve la
+	 * mappa come chi e' lontano. */
+	const bool in_target_zone = (here != nullptr && tzone >= 0 && here->zone == tzone
+	                             && QuestSameArea(QuestAreaKeyByVnum(ch->in_room), tarea));
 
 	/* In zona col bersaglio gia' istanziato (caccia/salvataggio): il mercante
 	 * conferma solo che e' nei paraggi - gratis e senza contare come indizio.
@@ -1268,7 +1273,7 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	/* Un solo indizio (la mappa) per incarico, e nessuno a quest conclusa (cooldown
 	 * di STATUS_QUEST): il flag e' marcato all'uso e al completamento, azzerato al
 	 * nuovo ingaggio. */
-	if(QuestHintAlreadyGiven(ch)) {
+	if(QuestHintAlreadyGiven(ch) || QuestIsCompleted(ch)) {  /* conclusa: vale anche dopo un rientro */
 		/* narrazione neutra (non un tell del mercante, che potrebbe non averti mai
 		 * parlato): vale per qualunque venditore di indizi. */
 		std::string done = "\n\r$c0014";
@@ -1283,9 +1288,9 @@ bool ask_quest_try_hint_response(struct char_data* ch, struct char_data* vict, c
 	std::string hint;
 	bool        give_atlas = false;
 	int         atlas_zone = -1;
-	if(tzone >= 0 && QuestAtlasRoute(tzone) != nullptr) {
+	if(tarea >= 0 && QuestAtlasRoute(tarea) != nullptr) {
 		give_atlas = true;
-		atlas_zone = tzone;
+		atlas_zone = tarea;
 		hint = ask_quest_prefixed_line(ch,
 		    "E' lontano da qui. Tieni, una pagina dell'atlante delle nebbie: "
 		    "seguila dal Crocevia e lo troverai.");

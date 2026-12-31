@@ -1132,6 +1132,50 @@ void apply_strings(struct obj_data* obj, const std::string& name, const std::str
 
 } // namespace
 
+
+std::string object_instance_history_detail(const struct obj_data* obj, int base_vnum,
+										   unsigned long long instance_id) {
+	if(!obj || base_vnum <= 0) {
+		return {};
+	}
+	object_instance row {};
+	fill_instance_from_obj(row, obj, base_vnum, nullptr, instance_id == 0, "edit_portal");
+	if(instance_id == 0) {
+		return build_instance_diff(nullptr, row, nullptr, nullptr, obj);
+	}
+	DB* db = Sql::getMysql();
+	if(!db) {
+		return build_instance_diff(nullptr, row, nullptr, nullptr, obj);
+	}
+	object_instance before {};
+	short before_loc[MAX_OBJ_AFFECT] {};
+	int before_mod[MAX_OBJ_AFFECT] {};
+	bool have_before = false;
+	try {
+		with_odb_tx(db, [&]() {
+			db->load<object_instance>(instance_id, before);
+			using AffQ = odb::query<object_instance_affect>;
+			for(const auto& af :
+				db->query<object_instance_affect>(AffQ::key.instance_id == instance_id)) {
+				if(af.key.affect_slot >= MAX_OBJ_AFFECT) {
+					continue;
+				}
+				before_loc[af.key.affect_slot] = af.location;
+				before_mod[af.key.affect_slot] = af.modifier;
+			}
+			have_before = true;
+			return true;
+		});
+	}
+	catch(const odb::exception&) {
+		have_before = false;
+	}
+	if(!have_before) {
+		return build_instance_diff(nullptr, row, nullptr, nullptr, obj);
+	}
+	return build_instance_diff(&before, row, before_loc, before_mod, obj);
+}
+
 int object_instance_resolve_base_vnum(const struct obj_data* obj) {
 	if(!obj) {
 		return 0;
@@ -5108,8 +5152,8 @@ bool rewrite_rent_edit_to_base(const std::string& name, unsigned edit_vnum,
 	}
 	bool changed = false;
 	for(int i = 0; i < st.number && i < MAX_OBJ_SAVE; ++i) {
-		if(st.objects[i].item_number == edit_vnum) {
-			st.objects[i].item_number = static_cast<ush_int>(base_vnum);
+		if(st.objects[i].item_number == static_cast<int>(edit_vnum)) {
+			st.objects[i].item_number = static_cast<int>(base_vnum);
 			changed = true;
 		}
 	}

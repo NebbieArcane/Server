@@ -4,7 +4,8 @@
  *ALARMUD*/
 /* Slot premio effimero: 6 varianti per band (12 se doppio). Esclusi shield, back, loaded_weapon. */
 static constexpr int kProcRewardGearCosts[PROCAREA_TEMPLATE_BANDS] = {
-	500, 950, 1200, 1700, 2200, 2850, 3500, 4250, 5000, 7500,
+	500, 700, 950, 1080, 1200, 1450, 1700, 1950, 2200, 2500,
+	2850, 3150, 3500, 3850, 4250, 4600, 5000, 6200, 7500, 9000,
 };
 
 struct ProcRewardGearSlotDef {

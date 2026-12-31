@@ -397,7 +397,8 @@ void game_loop(int s) {
   fd_set input_set, output_set, exc_set;
 
   char comm[MAX_INPUT_LENGTH];
-  char promptbuf[255];
+  std::string promptbuf;
+  promptbuf.reserve(512);
   struct descriptor_data *point, *next_point;
   for (uint i = 0; i < sizeof(aTimeCheck) / sizeof(aTimeCheck[0]); i++) {
     aTimeCheck[i] = OPT_USEC;
@@ -621,10 +622,12 @@ void game_loop(int s) {
                                 ? "[Batti INVIO per continuare/Q per uscire] "
                                 : "[Batti INVIO] ");
       else if (point->connected == CON_PLYNG) {
-        if (point->character->term == VT100) {
+        const struct char_data* const term_ch =
+            point->original != nullptr ? point->original : point->character;
+        if (term_ch->term == VT100) {
           /* statusbar in fondo: ridisegna solo le righe cambiate */
           vt_status_update(point);
-          sprintf(promptbuf, "> ");
+          promptbuf = "> ";
         } else {
           construct_prompt(promptbuf, point->character);
         }
@@ -632,7 +635,7 @@ void game_loop(int s) {
             point->descriptor,
             ParseAnsiColors(
                 IS_SET(point->character->player.user_flags, USE_ANSI),
-                promptbuf));
+                promptbuf.c_str()));
       }
       /*
        * Telnet Go Ahead dopo il prompt: segnala al client (Mudlet, ecc.) che
@@ -703,6 +706,9 @@ void game_loop(int s) {
   if (!(pulse % PULSE_EQ)) { /* ogni 5 minuti registra il valore dell'eq */
     buglog(LOG_CHECK, "Valore medio eq in gioco: %f", AverageEqIndex(-1));
   }
+
+  /* Qui nessun ciclo su char o stanze e' aperto: si liberano gli NPC in coda. */
+  flush_deferred_extractions();
 
   tics = tics + 1; /* tics since last checkpoint signal */
   process_pending_signals();
@@ -2657,10 +2663,10 @@ int _affected_by_s(struct char_data *ch, int skill) {
   }
 }
 
-void construct_prompt(char *outbuf, struct char_data *ch) {
+void construct_prompt(std::string &outbuf, struct char_data *ch) {
   struct room_data *rm;
   struct char_data *tmp = 0;
-  char tbuf[255];
+  std::string tbuf;
   const char *pr_scan;
   const char *mask;
   long l, exp, texp;
@@ -2668,16 +2674,12 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
   int IsSupporting = 0;
   struct char_data *victim = NULL;
 
+  outbuf.clear();
+
   if (ch == NULL) {
     mudlog(LOG_SYSERR, "ch == NULL in construct_prompt");
     return;
   }
-  if (outbuf == NULL) {
-    mudlog(LOG_SYSERR, "output == NULL in construct_prompt");
-    return;
-  }
-
-  *outbuf = 0;
 
   if (ch->desc && ch->desc->original) {
     mask = ch->desc->original->specials.prompt;
@@ -2702,43 +2704,48 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
   }
 
   for (pr_scan = mask; *pr_scan; pr_scan++) {
+    tbuf.clear();
     if (*pr_scan == '%') {
-      if (*(++pr_scan) == '%') {
-        tbuf[0] = '%';
-        tbuf[1] = 0;
+      if (*(++pr_scan) == '\0') {
+        break;
+      }
+      if (*pr_scan == '%') {
+        tbuf = "%";
       } else {
         switch (*pr_scan) {
         /* stats for character */
         case 'N':
         case 'n':
-          sprintf(tbuf, "%s", ch->player.name);
+          if (ch->player.name != nullptr) {
+            tbuf = ch->player.name;
+          }
           break;
         case 'H':
-          sprintf(tbuf, "%d", GET_MAX_HIT(ch));
+          tbuf = std::to_string(GET_MAX_HIT(ch));
           break;
         case 'h':
-          sprintf(tbuf, "%d", GET_HIT(ch));
+          tbuf = std::to_string(GET_HIT(ch));
           break;
         case 'M':
-          sprintf(tbuf, "%d", GET_MAX_MANA(ch));
+          tbuf = std::to_string(GET_MAX_MANA(ch));
           break;
         case 'm':
-          sprintf(tbuf, "%d", GET_MANA(ch));
+          tbuf = std::to_string(GET_MANA(ch));
           break;
         case 'V':
-          sprintf(tbuf, "%d", GET_MAX_MOVE(ch));
+          tbuf = std::to_string(GET_MAX_MOVE(ch));
           break;
         case 'v':
-          sprintf(tbuf, "%d", GET_MOVE(ch));
+          tbuf = std::to_string(GET_MOVE(ch));
           break;
         case 'G':
-          std::snprintf(tbuf, sizeof(tbuf), "%s", format_thousands(GET_BANK(ch)).c_str());
+          tbuf = format_thousands(GET_BANK(ch));
           break;
         case 'g':
-          std::snprintf(tbuf, sizeof(tbuf), "%s", format_thousands(GET_GOLD(ch)).c_str());
+          tbuf = format_thousands(GET_GOLD(ch));
           break;
         case 'X': /* xp stuff */
-          std::snprintf(tbuf, sizeof(tbuf), "%s", format_thousands(GET_EXP(ch)).c_str());
+          tbuf = format_thousands(GET_EXP(ch));
           break;
         case 'x': /* xp left to level (any level, btw..) */
           if IS_SET (ch->specials.act, ACT_POLYSELF)
@@ -2765,41 +2772,41 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
           if (exp == DUMMYVALUE) {
             exp = (PRINCEEXP - GET_EXP(ch));
           }
-          std::snprintf(tbuf, sizeof(tbuf), "%s", format_thousands(exp).c_str());
+          tbuf = format_thousands(exp);
           break;
         case 'C': /* mob condition */
           if (ch->specials.fighting) {
             i = (100 * GET_HIT(ch->specials.fighting)) /
                 GET_MAX_HIT(ch->specials.fighting);
             if (i >= 100) {
-              strcpy(tbuf, "$c0010eccellente$c0007");
+              tbuf = "$c0010eccellente$c0007";
             } else if (i >= 80) {
               if (GET_SEX(ch->specials.fighting) == SEX_FEMALE)
-                strcpy(tbuf, "$c0002graffiata$c0007");
+                tbuf = "$c0002graffiata$c0007";
               else
-                strcpy(tbuf, "$c0002graffiato$c0007");
+                tbuf = "$c0002graffiato$c0007";
             } else if (i >= 60) {
               if (GET_SEX(ch->specials.fighting) == SEX_FEMALE)
-                strcpy(tbuf, "$c0011tagliata$c0007");
+                tbuf = "$c0011tagliata$c0007";
               else
-                strcpy(tbuf, "$c0011tagliato$c0007");
+                tbuf = "$c0011tagliato$c0007";
             } else if (i >= 40) {
               if (GET_SEX(ch->specials.fighting) == SEX_FEMALE)
-                strcpy(tbuf, "$c0013ferita$c0007");
+                tbuf = "$c0013ferita$c0007";
               else
-                strcpy(tbuf, "$c0013ferito$c0007");
+                tbuf = "$c0013ferito$c0007";
             } else if (i >= 20) {
-              strcpy(tbuf, "$c0009sanguinante$c0007");
+              tbuf = "$c0009sanguinante$c0007";
             } else if (i >= 0) {
               if (GET_SEX(ch->specials.fighting) == SEX_FEMALE)
-                strcpy(tbuf, "$c0001squarciata$c0007");
+                tbuf = "$c0001squarciata$c0007";
               else
-                strcpy(tbuf, "$c0001squarciato$c0007");
+                tbuf = "$c0001squarciato$c0007";
             } else {
-              strcpy(tbuf, "$c0008morente$c0007");
+              tbuf = "$c0008morente$c0007";
             }
           } else {
-            strcpy(tbuf, "*");
+            tbuf = "*";
           }
           break;
         case 'c': /* tank condition */
@@ -2808,108 +2815,114 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
             i = (100 * GET_HIT(ch->specials.fighting->specials.fighting)) /
                 GET_MAX_HIT(ch->specials.fighting->specials.fighting);
             if (i >= 100) {
-              strcpy(tbuf, "eccellente");
+              tbuf = "eccellente";
             } else if (i >= 80) {
               if (GET_SEX(ch->specials.fighting->specials.fighting) ==
                   SEX_FEMALE)
-                strcpy(tbuf, "$c0002graffiata$c0007");
+                tbuf = "$c0002graffiata$c0007";
               else
-                strcpy(tbuf, "$c0002graffiato$c0007");
+                tbuf = "$c0002graffiato$c0007";
             } else if (i >= 60) {
               if (GET_SEX(ch->specials.fighting->specials.fighting) ==
                   SEX_FEMALE)
-                strcpy(tbuf, "$c0011tagliata$c0007");
+                tbuf = "$c0011tagliata$c0007";
               else
-                strcpy(tbuf, "$c0011tagliato$c0007");
+                tbuf = "$c0011tagliato$c0007";
             } else if (i >= 40) {
               if (GET_SEX(ch->specials.fighting->specials.fighting) ==
                   SEX_FEMALE)
-                strcpy(tbuf, "$c0013ferita$c0007");
+                tbuf = "$c0013ferita$c0007";
               else
-                strcpy(tbuf, "$c0013ferito$c0007");
+                tbuf = "$c0013ferito$c0007";
             } else if (i >= 20) {
-              strcpy(tbuf, "$c0009sanguinante$c0007");
+              tbuf = "$c0009sanguinante$c0007";
             } else if (i >= 0) {
               if (GET_SEX(ch->specials.fighting->specials.fighting) ==
                   SEX_FEMALE)
-                strcpy(tbuf, "$c0001squarciata$c0007");
+                tbuf = "$c0001squarciata$c0007";
               else
-                strcpy(tbuf, "$c0001squarciato$c0007");
+                tbuf = "$c0001squarciato$c0007";
             } else {
-              strcpy(tbuf, "$c0008morente$c0007");
+              tbuf = "$c0008morente$c0007";
             }
           } else {
-            strcpy(tbuf, "*");
+            tbuf = "*";
           }
-          break;
           break;
         case 'T': /* mob name */
           if (ch->specials.fighting) {
-            one_argument(GET_NAME(ch->specials.fighting), tbuf);
+            const char *mob_name = GET_NAME(ch->specials.fighting);
+            if (mob_name != nullptr) {
+              std::string first_word(std::strlen(mob_name) + 1, '\0');
+              one_argument(mob_name, first_word.data());
+              first_word.resize(std::strlen(first_word.c_str()));
+              tbuf = std::move(first_word);
+            }
           } else {
-            strcpy(tbuf, "*");
+            tbuf = "*";
           }
           break;
         case 't': /* tank name */
           if (ch->specials.fighting &&
               ch->specials.fighting->specials.fighting) {
-            strcpy(tbuf, GET_NAME(ch->specials.fighting->specials.fighting));
+            const char *tank_name = GET_NAME(ch->specials.fighting->specials.fighting);
+            if (tank_name != nullptr) {
+              tbuf = tank_name;
+            }
           } else {
-            strcpy(tbuf, "*");
+            tbuf = "*";
           }
           break;
         case 's':
           s_flag = 1;
           /* FALLTHRU */
         case 'S': /* affected spells */
-          *tbuf = 0;
-
           // Parentesi affette da darkness
           if ((i = _affected_by_s(ch, SPELL_GLOBE_DARKNESS)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0008[$c0007" : "$c5008[$c0007");
+            tbuf += (i > 1) ? "$c0008[$c0007" : "$c5008[$c0007";
           } else {
-            strcat(tbuf, "[");
+            tbuf += "[";
           }
 
           if ((i = _affected_by_s(ch, SPELL_POLY_SELF)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0013P$c0007" : "$c0005p$c0007");
+            tbuf += (i > 1) ? "$c0013P$c0007" : "$c0005p$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_CHANGE_FORM)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0010P$c0007" : "$c0002p$c0007");
+            tbuf += (i > 1) ? "$c0010P$c0007" : "$c0002p$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_TREE)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0011P$c0007" : "$c0003p$c0007");
+            tbuf += (i > 1) ? "$c0011P$c0007" : "$c0003p$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_FIRESHIELD)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0009F$c0007" : "$c0001f$c0007");
+            tbuf += (i > 1) ? "$c0009F$c0007" : "$c0001f$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_SANCTUARY)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0015S$c0007" : "s");
+            tbuf += (i > 1) ? "$c0015S$c0007" : "s";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_INVISIBLE)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0011I$c0007" : "$c0003i$c0007");
+            tbuf += (i > 1) ? "$c0011I$c0007" : "$c0003i$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_TRUE_SIGHT)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0014T$c0007" : "$c0006t$c0007");
+            tbuf += (i > 1) ? "$c0014T$c0007" : "$c0006t$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, SPELL_MIRROR_IMAGES)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0013M$c0007" : "$c0005m$c0007");
+            tbuf += (i > 1) ? "$c0013M$c0007" : "$c0005m$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           {
             /* Necrotico: colore in base alla resistenza effettiva
@@ -2917,32 +2930,32 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
             const int drain_r = GetEffectiveResistance(ch, IMM_DRAIN);
             if (_affected_by_s(ch, SPELL_PROT_ENERGY_DRAIN) != -1 || drain_r > 0) {
               if (drain_r >= 100) {
-                strcat(tbuf, "$c0010D$c0007");
+                tbuf += "$c0010D$c0007";
               } else if (drain_r >= 50) {
-                strcat(tbuf, "$c0002d$c0007");
+                tbuf += "$c0002d$c0007";
               } else {
-                strcat(tbuf, "$c0008d$c0007");
+                tbuf += "$c0008d$c0007";
               }
             } else if (s_flag) {
-              strcat(tbuf, "-");
+              tbuf += "-";
             }
           }
           if ((i = _affected_by_s(ch, SPELL_ANTI_MAGIC_SHELL)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0012A$c0007" : "$c0004a$c0007");
+            tbuf += (i > 1) ? "$c0012A$c0007" : "$c0004a$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
           if ((i = _affected_by_s(ch, STATUS_QUEST)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0010Q$c0007" : "$c0002q$c0007");
+            tbuf += (i > 1) ? "$c0010Q$c0007" : "$c0002q$c0007";
           } else if (s_flag) {
-            strcat(tbuf, "-");
+            tbuf += "-";
           }
 
           // Parentesi affette da darkness
           if ((i = _affected_by_s(ch, SPELL_GLOBE_DARKNESS)) != -1) {
-            strcat(tbuf, (i > 1) ? "$c0008]$c0007" : "$c5008]$c0007");
+            tbuf += (i > 1) ? "$c0008]$c0007" : "$c5008]$c0007";
           } else {
-            strcat(tbuf, "]");
+            tbuf += "]";
           }
 
           break;
@@ -2954,46 +2967,41 @@ void construct_prompt(char *outbuf, struct char_data *ch) {
               char_to_room(ch, 0);
               rm = real_roomp(ch->in_room);
             }
-            sprintf(tbuf, "%ld", rm->number);
-          } else {
-            *tbuf = 0;
+            tbuf = std::to_string(rm->number);
           }
           break;
         case 'i': /* immortal stuff going */
-          pr_scan++;
+          if (*(++pr_scan) == '\0') {
+            break;
+          }
           if (!IS_DIO(ch)) {
-            *tbuf = 0;
             break;
           }
           switch (*pr_scan) {
           case 'I': /* invisible status */
-            sprintf(tbuf, "%d", ch->invis_level);
+            tbuf = std::to_string(ch->invis_level);
             break;
           case 'S': /* stealth mode */
-            strcpy(tbuf, IS_SET(ch->specials.act, PLR_STEALTH) ? "On" : "Off");
+            tbuf = IS_SET(ch->specials.act, PLR_STEALTH) ? "On" : "Off";
             break;
           case 'N': /* snoop name */
-            if (ch->desc->snoop.snooping) {
-              strcpy(tbuf, ch->desc->snoop.snooping->player.name);
-            } else {
-              *tbuf = 0;
+            if (ch->desc && ch->desc->snoop.snooping &&
+                ch->desc->snoop.snooping->player.name != nullptr) {
+              tbuf = ch->desc->snoop.snooping->player.name;
             }
             break;
           default:
-            *tbuf = 0;
             break;
           }
           break;
         default:
-          *tbuf = 0;
           break;
         }
       }
     } else { /* end of if ch=='%'  */
-      tbuf[0] = *pr_scan;
-      tbuf[1] = 0;
+      tbuf.push_back(*pr_scan);
     }
-    strcat(outbuf, tbuf);
+    outbuf += tbuf;
   } /* fine del for */
   if (IsSupporting) {
     /* se questo flag e' attivo ch->specials.fighting e' stato impostato

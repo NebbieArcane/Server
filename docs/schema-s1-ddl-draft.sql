@@ -234,7 +234,7 @@ CREATE TABLE IF NOT EXISTS `character_inventory` (
   `toon_id`         BIGINT UNSIGNED NOT NULL,
   `list_index`      SMALLINT UNSIGNED NOT NULL COMMENT 'ordine in obj_file_u.objects[]',
 
-  `item_number`     SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `item_number`     INT UNSIGNED NOT NULL DEFAULT 0,
   `value0`          INT NOT NULL DEFAULT 0,
   `value1`          INT NOT NULL DEFAULT 0,
   `value2`          INT NOT NULL DEFAULT 0,

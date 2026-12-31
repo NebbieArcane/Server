@@ -19,6 +19,7 @@
 #include "comm.hpp"
 #include "editor_term.hpp"
 #include "interpreter.hpp"
+#include "spec_procs3.hpp"
 #include "procarea.hpp"
 #include "procarea_balance.hpp"
 #include "procarea_internal.hpp"
@@ -396,6 +397,51 @@ static constexpr int kSoloVortexLifetimeSec = 45;
 
 [[nodiscard]] static char_data* procarea_group_leader(char_data* ch);
 
+/** Equip indossato prima dell'ultimo poly, per nome del PG. Molte forme non
+ *  possono indossare nulla: senza, chi entra cosi' perderebbe il diritto
+ *  all'equip che porta con se'. */
+static std::unordered_map<std::string, std::shared_ptr<const ProcGearSnapshot>> g_pre_poly_gear {};
+
+using ProcGearSets = std::vector<std::shared_ptr<const ProcGearSnapshot>>;
+
+/** Equip con cui body si presenta: quello indossato e, da poly, anche quello
+ *  che aveva addosso prima di trasformarsi. */
+[[nodiscard]] static ProcGearSets procarea_gear_sets(char_data* body) {
+	ProcGearSets sets;
+	char_data* pc = procarea_real_pc(body);
+	if(pc == nullptr || GET_NAME(pc) == nullptr) {
+		return sets;
+	}
+	sets.push_back(ProcAreaSnapshotGear(body, pc));
+	if(pc != body) {
+		const auto it = g_pre_poly_gear.find(GET_NAME(pc));
+		if(it != g_pre_poly_gear.end()) {
+			sets.push_back(it->second);
+		}
+	}
+	return sets;
+}
+
+/** Potenza del PG reale con il migliore fra questi equip. */
+[[nodiscard]] static float procarea_gear_sets_power(char_data* pc, const ProcGearSets& sets) {
+	float best = 0.0f;
+	for(const std::shared_ptr<const ProcGearSnapshot>& set : sets) {
+		best = std::max(best, ProcAreaSnapshotPower(pc, *set));
+	}
+	return best;
+}
+
+/** Potenza che decide la difficolta'. Da poly vale almeno quella del PG reale
+ *  con il suo equip, altrimenti trasformarsi abbasserebbe la dimensione. */
+[[nodiscard]] static float procarea_difficulty_power(char_data* member) {
+	float power = ProcAreaPowerIndex(member);
+	char_data* pc = procarea_real_pc(member);
+	if(pc != nullptr && pc != member) {
+		power = std::max(power, procarea_gear_sets_power(pc, procarea_gear_sets(member)));
+	}
+	return power;
+}
+
 /** PG melee/basher: boss e trappole in solitaria possono avere ACT_MAGIC_USER.
  *  Cleric e' caster (non basher): in solo prende boss/trap/adds come gli altri non-basher. */
 [[nodiscard]] static bool procarea_solo_owner_is_basher(char_data* ch) {
@@ -465,7 +511,7 @@ static constexpr int kSoloVortexLifetimeSec = 45;
 	if(GetMaxLevel(ch) < PROCAREA_MIN_LEVEL) {
 		return false;
 	}
-	eq_index = ProcAreaPowerIndex(ch);
+	eq_index = procarea_difficulty_power(ch);
 	max_level = std::min(GetMaxLevel(ch), PROCAREA_PC_MAX_LEVEL);
 	return true;
 }
@@ -543,7 +589,7 @@ static void procarea_party_add_unique(std::vector<char_data*>& party, char_data*
 	float sum = 0.0f;
 	float peak = 0.0f;
 	for(char_data* member : group) {
-		const float power = ProcAreaPowerIndex(member);
+		const float power = procarea_difficulty_power(member);
 		sum += power;
 		peak = std::max(peak, power);
 	}
@@ -795,17 +841,17 @@ static void procarea_touch_instance(int instance_id) {
 	return std::string(name);
 }
 
-/** Registra la potenza d'ingresso del PG solo la prima volta: rientri o pezzi
+/** Registra l'equip d'ingresso del PG solo la prima volta: rientri o pezzi
  *  tolti dentro non cambiano la base del tetto wear. */
-static void procarea_record_entry_power(ProcAreaInstance& inst, char_data* member) {
+static void procarea_record_entry_gear(ProcAreaInstance& inst, char_data* member) {
 	if(member == nullptr || !IS_PC(member)) {
 		return;
 	}
 	const std::string key = procarea_entry_power_key(member);
-	if(key.empty() || inst.entry_power_by_pc.find(key) != inst.entry_power_by_pc.end()) {
+	if(key.empty() || inst.entry_gear_by_pc.find(key) != inst.entry_gear_by_pc.end()) {
 		return;
 	}
-	inst.entry_power_by_pc.emplace(key, ProcAreaPowerIndex(member));
+	inst.entry_gear_by_pc.emplace(key, procarea_gear_sets(member));
 }
 
 static void procarea_record_instance_members(ProcAreaInstance& inst,
@@ -821,7 +867,7 @@ static void procarea_record_instance_members(ProcAreaInstance& inst,
 		if(!procarea_instance_has_member(inst, name)) {
 			inst.member_names.emplace_back(name);
 		}
-		procarea_record_entry_power(inst, member);
+		procarea_record_entry_gear(inst, member);
 	}
 }
 
@@ -854,44 +900,51 @@ static void procarea_record_instance_members(ProcAreaInstance& inst,
 }
 
 
-/** Margine sulla potenza impressa all'apertura (buff minori, arrotondamenti). */
-static constexpr float kProcSoloEntryPowerSlack = 75.0f;
+/** Margine sull'equip d'ingresso, in punti potenza. */
+static constexpr float kProcEntryGearSlack = 75.0f;
 
-[[nodiscard]] static bool procarea_solo_entry_power_allowed(const ProcAreaInstance& inst,
-															float current_power) {
-	if(!inst.solo_mode) {
+/** Vero se l'equip indossato da body (con obj nello slot slot; slot < 0 = equip
+ *  attuale) vale al massimo quanto quello d'ingresso + margine. I due equip sono
+ *  misurati ora, sullo stesso PG reale: edit compresi, spell e forma esclusi.
+ *  Senza record d'ingresso passa. value e limit servono per il messaggio. */
+[[nodiscard]] static bool procarea_entry_gear_allows(const ProcAreaInstance& inst, char_data* body,
+													 int slot, struct obj_data* obj, float& value,
+													 float& limit) {
+	char_data* pc = procarea_real_pc(body);
+	if(pc == nullptr) {
 		return true;
 	}
-	return current_power <= inst.group_eq_index + kProcSoloEntryPowerSlack;
-}
-
-static void procarea_send_solo_entry_form_denied(char_data* ch, float current_power,
-												 float entry_power) {
-	if(ch == nullptr) {
-		return;
+	const auto it = inst.entry_gear_by_pc.find(procarea_entry_power_key(body));
+	if(it == inst.entry_gear_by_pc.end()) {
+		return true;
 	}
-	std::ostringstream os;
-	os << "Il vortice rifiuta il passaggio: all'apertura aveva impresso potenza "
-	   << static_cast<int>(entry_power) << ", ora ne misura " << static_cast<int>(current_power)
-	   << ".\n\r"
-	   << "Ripristina in piazza la stessa forma con cui hai aperto il sentiero solitario.\n\r";
-	send_to_char(os.str().c_str(), ch);
+	limit = procarea_gear_sets_power(pc, it->second) + kProcEntryGearSlack;
+	value = ProcAreaWornPower(pc, body, slot, obj);
+	return value <= limit;
 }
 
-[[nodiscard]] static bool procarea_guard_solo_instance_entry(char_data* ch, long dest) {
+/** Controllo al rientro nella dimensione, in solitaria e in gruppo. */
+[[nodiscard]] static bool procarea_guard_instance_entry(char_data* ch, long dest) {
 	if(ch == nullptr || !IS_PC(ch) || real_roomp(dest) == nullptr) {
 		return true;
 	}
 	const ProcAreaInstance* inst = procarea_internal::find_instance_by_vnum(dest);
-	if(inst == nullptr || !inst->solo_mode) {
+	if(inst == nullptr || procarea_internal::find_instance_by_vnum(ch->in_room) == inst) {
 		return true;
 	}
-	const float current_power = ProcAreaPowerIndex(ch);
-	if(procarea_solo_entry_power_allowed(*inst, current_power)) {
+	float value = 0.0f;
+	float limit = 0.0f;
+	if(procarea_entry_gear_allows(*inst, ch, -1, nullptr, value, limit)) {
 		return true;
 	}
-	procarea_send_solo_entry_form_denied(ch, current_power, inst->group_eq_index);
-	procarea_log_instance_action(ch, "solo entry form denied", inst, "power above imprint");
+	std::ostringstream os;
+	os << "La dimensione rifiuta il passaggio: quello che indossi supera l'equipaggiamento "
+		  "d'ingresso ("
+	   << static_cast<int>(std::lround(value)) << " / " << static_cast<int>(std::lround(limit))
+	   << ").\n\r"
+	   << "Cambiati e riprova.\n\r";
+	send_to_char(os.str().c_str(), ch);
+	procarea_log_instance_action(ch, "entry gear denied", inst, "gear above entry");
 	return false;
 }
 
@@ -901,7 +954,7 @@ static void procarea_send_solo_entry_form_denied(char_data* ch, float current_po
 		return false;
 	}
 
-	if(!procarea_guard_solo_instance_entry(ch, dest)) {
+	if(!procarea_guard_instance_entry(ch, dest)) {
 		return false;
 	}
 
@@ -938,7 +991,7 @@ static bool procarea_teleport_solo(char_data* ch, long dest) {
 	if(ch == nullptr || real_roomp(dest) == nullptr) {
 		return false;
 	}
-	if(!procarea_guard_solo_instance_entry(ch, dest)) {
+	if(!procarea_guard_instance_entry(ch, dest)) {
 		return false;
 	}
 	act("$n viene risucchiat$b da un vortice effimero sopra la fontana.", TRUE, ch, nullptr, nullptr,
@@ -1312,7 +1365,7 @@ static void procarea_enter_via_solo_vortex(struct char_data* ch) {
 			return;
 		}
 		procarea_record_instance_members(*existing, { ch });
-		if(!procarea_guard_solo_instance_entry(ch, existing->entrance_vnum)) {
+		if(!procarea_guard_instance_entry(ch, existing->entrance_vnum)) {
 			return;
 		}
 		procarea_log_instance_action(ch, "solo vortex re-entry", existing, nullptr);
@@ -1481,22 +1534,31 @@ static void procarea_enter_via_veil(struct char_data* ch) {
 			return;
 		}
 		procarea_record_instance_members(*existing, party);
-		procarea_log_instance_action(ch, "nebbia re-entry", existing, nullptr);
+		/* Chi indossa piu' di quanto aveva all'ingresso resta fuori; se restano
+		 * fuori tutti il velo non si consuma. */
+		std::vector<char_data*> admitted;
 		for(char_data* member : party) {
+			if(procarea_guard_instance_entry(member, existing->entrance_vnum)) {
+				admitted.push_back(member);
+			}
+		}
+		if(admitted.empty()) {
+			return;
+		}
+		procarea_log_instance_action(ch, "nebbia re-entry", existing, nullptr);
+		for(char_data* member : admitted) {
 			send_to_char(
 				"La nebbia si riapre sul sentiero gia' aperto dal tuo gruppo:\n\r"
 				"ti richiama dentro la Dimensione Effimera.\n\r",
 				member);
 		}
-		if(!party.empty()) {
-			act("$n ed il suo gruppo vengono risucchiati di nuovo nel vortice di nebbia.", TRUE,
-				party[0], nullptr, nullptr, TO_ROOM);
-		}
+		act("$n ed il suo gruppo vengono risucchiati di nuovo nel vortice di nebbia.", TRUE,
+			admitted[0], nullptr, nullptr, TO_ROOM);
 		procarea_dissolve_fountain_veil(true);
-		procarea_teleport_party(party, existing->entrance_vnum);
-		procarea_restore_pc_reentries(party);
+		procarea_teleport_party(admitted, existing->entrance_vnum);
+		procarea_restore_pc_reentries(admitted);
 		if(!existing->crystal_resolved) {
-			for(char_data* member : party) {
+			for(char_data* member : admitted) {
 				procarea_send_crystal_entrance_brief(member);
 			}
 		}
@@ -1876,7 +1938,7 @@ static bool procarea_darkstar_aid_impl(struct char_data* ch, const char* prayer)
 				if(member == nullptr) {
 					continue;
 				}
-				if(!procarea_guard_solo_instance_entry(member, return_inst->entrance_vnum)) {
+				if(!procarea_guard_instance_entry(member, return_inst->entrance_vnum)) {
 					return true;
 				}
 			}
@@ -2239,6 +2301,19 @@ bool procarea_is_generated_room(long vnum) {
 	return procarea_internal::find_instance_by_vnum(vnum) != nullptr;
 }
 
+int procarea_dispel_chance_bonus(const char_data* victim) {
+	if(victim == nullptr || !IS_NPC(victim) || IS_POLY(victim) ||
+	   procarea_is_hireling_mob(victim)) {
+		return 0;
+	}
+	const ProcAreaInstance* inst =
+		procarea_internal::find_instance_by_vnum(victim->in_room);
+	if(inst == nullptr || !inst->crystal_resolved) {
+		return 0;
+	}
+	return procarea_crystal_balance(static_cast<int>(inst->crystal_tier)).dispel_pct;
+}
+
 void procarea_touch_instance_activity(long vnum) {
 	if(!procarea_is_generated_room(vnum)) {
 		return;
@@ -2251,12 +2326,22 @@ void procarea_touch_instance_activity(long vnum) {
 	procarea_clear_timer_sync(*inst);
 }
 
-/** Margine sul tetto wear dentro l'istanza: potenza d'ingresso del PG + 75. */
-static constexpr float kProcInstanceWearPowerSlack = kProcSoloEntryPowerSlack;
+void procarea_note_pre_poly_gear(char_data* pc) {
+	if(pc == nullptr || IS_NPC(pc) || GET_NAME(pc) == nullptr) {
+		return;
+	}
+	g_pre_poly_gear[GET_NAME(pc)] = ProcAreaSnapshotGear(pc, pc);
+}
 
 bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, int pos) {
-	if(ch == nullptr || obj == nullptr || !IS_PC(ch) || ch->in_room < 0 ||
-	   !procarea_is_generated_room(ch->in_room)) {
+	if(ch == nullptr || obj == nullptr || !IS_PC(ch)) {
+		return true;
+	}
+	/* Gate caccia (quest fisse): stesso tetto di potenza, ma in zone normali. */
+	if(QuestHuntWearSlotDenied(ch, obj, pos)) {
+		return false;
+	}
+	if(ch->in_room < 0 || !procarea_is_generated_room(ch->in_room)) {
 		return true;
 	}
 	ProcAreaInstance* inst = procarea_internal::find_instance_by_vnum(ch->in_room);
@@ -2264,27 +2349,19 @@ bool procarea_instance_wear_slot_allowed(char_data* ch, struct obj_data* obj, in
 		return true;
 	}
 
-	const std::string key = procarea_entry_power_key(ch);
-	auto it = key.empty() ? inst->entry_power_by_pc.end() : inst->entry_power_by_pc.find(key);
-	if(it == inst->entry_power_by_pc.end()) {
-		/* PG senza record (es. immortale entrato con goto): fissa la base adesso. */
-		if(key.empty()) {
-			return true;
-		}
-		it = inst->entry_power_by_pc.emplace(key, ProcAreaPowerIndex(ch)).first;
-	}
-
-	const float limit = it->second + kProcInstanceWearPowerSlack;
-	const float simulated = ProcAreaPowerIndexWithSlot(ch, pos, obj);
-	if(simulated <= limit) {
+	/* PG senza record (es. immortale entrato con goto): fissa la base adesso. */
+	procarea_record_entry_gear(*inst, ch);
+	float value = 0.0f;
+	float limit = 0.0f;
+	if(procarea_entry_gear_allows(*inst, ch, pos, obj, value, limit)) {
 		return true;
 	}
 
 	const char* const desc = obj->short_description != nullptr ? obj->short_description : "questo oggetto";
 	std::ostringstream os;
 	os << "Nella Dimensione Effimera " << desc
-	   << " supera il limite di potenza impresso all'ingresso ("
-	   << static_cast<int>(std::lround(simulated)) << " / "
+	   << " porterebbe il tuo equipaggiamento oltre quello d'ingresso ("
+	   << static_cast<int>(std::lround(value)) << " / "
 	   << static_cast<int>(std::lround(limit)) << ").\n\r";
 	send_to_char(os.str().c_str(), ch);
 	return false;
@@ -2795,6 +2872,9 @@ static void procarea_append_treasure_status(std::ostringstream& info,
 	}
 }
 
+static void procarea_append_hireling_status(std::ostringstream& info,
+											const ProcAreaInstance& inst, char_data* ch);
+
 static void procarea_send_dimension_info(char_data* ch, const ProcAreaInstance& inst) {
 	if(ch == nullptr) {
 		return;
@@ -2836,7 +2916,8 @@ static void procarea_send_dimension_info(char_data* ch, const ProcAreaInstance& 
 								kCrystalLabels[tier_idx] :
 								"?";
 		info << "Cristallo: " << label << " (mob x" << std::setprecision(2) << inst.crystal_mob_mult
-			 << ", frammenti x" << inst.crystal_frag_mult << ")\n\r";
+			 << ", frammenti x" << inst.crystal_frag_mult
+			 << ", dispel +" << procarea_crystal_balance(tier_idx).dispel_pct << "%)\n\r";
 	}
 	if(inst.solo_mode) {
 		info << "Modalita': solitaria | esploratore: " << inst.owner_name << " | stanze: "
@@ -2873,6 +2954,9 @@ static void procarea_send_dimension_info(char_data* ch, const ProcAreaInstance& 
 				"$c0009rosso$c0007, $c0011arancione$c0007 e $c1013fucsia$c0007.\n\r"
 			 << "Restano " << left << " secondi, poi i cristalli si spengono e la nebbia "
 			 << (inst.solo_mode ? "ti riporta" : "vi riporta") << " in piazza.\n\r";
+		if(inst.solo_mode && procarea_hireling_config().enabled) {
+			procarea_append_hireling_status(info, inst, ch);
+		}
 		send_to_char(info.str().c_str(), ch);
 		return;
 	}
@@ -2907,12 +2991,117 @@ static void procarea_send_dimension_info(char_data* ch, const ProcAreaInstance& 
 
 	info << "Ripiego: $c0014pray darkstar aiuto$c0007 (tempio o rientro).\n\r";
 	if(inst.solo_mode && procarea_hireling_config().enabled) {
-		info << "Scorta: $c0014assolda$c0007 un alleato tank (frammenti+oro; spezza rune se serve).\n\r";
+		procarea_append_hireling_status(info, inst, ch);
 	}
 	send_to_char(info.str().c_str(), ch);
 }
 
-static void procarea_try_assolda(char_data* ch) {
+[[nodiscard]] static int procarea_hireling_owner_level(const ProcAreaInstance& inst,
+													   char_data* fallback) {
+	if(!inst.owner_name.empty()) {
+		if(char_data* owner = procarea_get_pc_by_name(inst.owner_name.c_str());
+		   owner != nullptr) {
+			return std::clamp(GetMaxLevel(owner), PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
+		}
+	}
+	if(fallback != nullptr) {
+		char_data* real = procarea_real_pc(fallback);
+		if(real == nullptr) {
+			real = fallback;
+		}
+		return std::clamp(GetMaxLevel(real), PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
+	}
+	return std::clamp(inst.group_max_level, PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
+}
+
+static void procarea_append_hireling_cost_line(std::ostringstream& os,
+											   const procarea_internal::ProcHirelingCost& cost) {
+	if(cost.fragments > 0) {
+		os << "$c0014" << cost.fragments << "$c0007 frammenti";
+		if(cost.gold > 0) {
+			os << " e ";
+		}
+	}
+	if(cost.gold > 0 || cost.fragments <= 0) {
+		os << "$c0014" << cost.gold << "$c0007 monete";
+	}
+}
+
+static void procarea_append_hireling_status(std::ostringstream& info,
+											const ProcAreaInstance& inst, char_data* ch) {
+	const int next_n = inst.hireling_hires + 1;
+	const int penalty = procarea_internal::hireling_reward_penalty(inst);
+	const int level = procarea_hireling_owner_level(inst, ch);
+	const procarea_internal::ProcHirelingCost cost =
+		procarea_internal::hireling_next_cost(inst, level);
+	info << "Scorta: $c0014assolda tank$c0007 | $c0014assolda curatore$c0007"
+			" (senza argomento: costi e penalita').\n\r";
+	if(inst.hireling != nullptr && inst.hireling->nMagicNumber == CHAR_VALID_MAGIC &&
+	   procarea_internal::is_hireling_mob(inst.hireling)) {
+		info << "Scorta attiva: $c0010"
+			 << procarea_internal::hireling_role_label(inst.hireling_role) << "$c0007.\n\r";
+	} else if(inst.hireling_dead) {
+		info << "Scorta caduta";
+		if(procarea_hireling_config().rebuy) {
+			info << ": puoi riassoldarne un'altra";
+		}
+		info << ".\n\r";
+	}
+	info << "Acquisti scorta: " << inst.hireling_hires
+		 << " | prossimo (#" << next_n << "): ";
+	procarea_append_hireling_cost_line(info, cost);
+	info << ".\n\r";
+	info << "Penalita' fascia oggetti tesoro: ";
+	if(penalty > 0) {
+		info << "$c0009-" << penalty << "$c0007";
+	} else {
+		info << "0";
+	}
+	info << " (frammenti invariati; cap -3).\n\r";
+}
+
+[[nodiscard]] static procarea_internal::ProcHirelingRole
+procarea_parse_hireling_role(std::string_view token) {
+	if(procarea_internal::cmd_is(token, { "tank" })) {
+		return procarea_internal::ProcHirelingRole::Tank;
+	}
+	if(procarea_internal::cmd_is(token, { "curatore", "healer", "chierico", "cleric" })) {
+		return procarea_internal::ProcHirelingRole::Curator;
+	}
+	return procarea_internal::ProcHirelingRole::None;
+}
+
+static void procarea_send_assolda_syntax(char_data* ch, const ProcAreaInstance& inst,
+										 char_data* real) {
+	const int level = procarea_hireling_owner_level(inst, real);
+	const procarea_internal::ProcHirelingCost cost =
+		procarea_internal::hireling_next_cost(inst, level);
+	const int penalty = procarea_internal::hireling_reward_penalty(inst);
+	const int next_n = inst.hireling_hires + 1;
+	std::ostringstream os;
+	os << "Sintassi: $c0014assolda tank$c0007 oppure $c0014assolda curatore$c0007.\n\r"
+	   << "Tank: ti protegge, rescue, e colpisce. Curatore: sanctuary, heal, cure e rimozioni, senza tankare.\n\r"
+	   << "Prossimo acquisto (#" << next_n << "): ";
+	procarea_append_hireling_cost_line(os, cost);
+	os << ".\n\r"
+	   << "Penalita' attuale fascia oggetti tesoro: ";
+	if(penalty > 0) {
+		os << "$c0009-" << penalty << "$c0007";
+	} else {
+		os << "0";
+	}
+	os << " (dopo questo acquisto: $c0009-"
+	   << std::min(inst.hireling_hires + 1, 3)
+	   << "$c0007). I frammenti di runa non subiscono la penalita'.\n\r";
+	if(cost.fragments > 0) {
+		os << "Se i frammenti non bastano, spezzi rune intere ("
+		   << procarea_fragments_per_rune()
+		   << " frammenti ciascuna; il resto resta nei frammenti).\n\r";
+	}
+	send_to_char(os.str().c_str(), ch);
+}
+
+static void procarea_try_assolda(char_data* ch, std::string_view role_arg) {
 	if(ch == nullptr || !IS_PC(ch)) {
 		return;
 	}
@@ -2939,6 +3128,28 @@ static void procarea_try_assolda(char_data* ch) {
 		return;
 	}
 
+	if(!IS_IMMORTALE(real)) {
+		if(!cfg.allow_multi && HowManyClasses(real) != 1) {
+			send_to_char("Solo i monoclasse possono assoldare una scorta.\n\r", ch);
+			return;
+		}
+		if(!HasClass(real, static_cast<int>(cfg.class_mask))) {
+			send_to_char("La tua classe non e' ammessa ad assoldare una scorta.\n\r", ch);
+			return;
+		}
+	}
+
+	if(role_arg.empty()) {
+		procarea_send_assolda_syntax(ch, *inst, real);
+		return;
+	}
+
+	const procarea_internal::ProcHirelingRole role = procarea_parse_hireling_role(role_arg);
+	if(role == procarea_internal::ProcHirelingRole::None) {
+		procarea_send_assolda_syntax(ch, *inst, real);
+		return;
+	}
+
 	if(inst->hireling != nullptr &&
 	   inst->hireling->nMagicNumber == CHAR_VALID_MAGIC &&
 	   procarea_internal::is_hireling_mob(inst->hireling)) {
@@ -2952,41 +3163,31 @@ static void procarea_try_assolda(char_data* ch) {
 		return;
 	}
 
-	if(!IS_IMMORTALE(real)) {
-		if(!cfg.allow_multi && HowManyClasses(real) != 1) {
-			send_to_char("Solo i monoclasse possono assoldare una scorta.\n\r", ch);
-			return;
-		}
-		if(!HasClass(real, static_cast<int>(cfg.class_mask))) {
-			send_to_char("La tua classe non e' ammessa ad assoldare una scorta.\n\r", ch);
-			return;
-		}
-	}
-
 	const int level = std::clamp(GetMaxLevel(real), PROCAREA_MIN_LEVEL, PROCAREA_PC_MAX_LEVEL);
-	const int band = std::max(1, inst->effective_band);
-	const int cost_frag =
-		std::max(1, (level * band * cfg.frag_num) / std::max(1, cfg.frag_den));
-	const int cost_gold = level * cfg.gold_per_level;
+	const procarea_internal::ProcHirelingCost cost =
+		procarea_internal::hireling_next_cost(*inst, level);
+	const int cost_frag = cost.fragments;
+	const int cost_gold = cost.gold;
 
 	const int have_frag = procarea_rune_fragments_get(real);
 	const int have_gold = GET_GOLD(real);
 	const int have_runes = static_cast<int>(GET_RUNEDEI(real));
 	const int per_rune = std::max(1, procarea_fragments_per_rune());
 
-	/* Se i frammenti non bastano, spezza rune intere (resto = frammenti in eccesso). */
+	// Se i frammenti non bastano, spezza rune intere (resto = frammenti in eccesso).
 	int runes_to_break = 0;
-	if(have_frag < cost_frag) {
+	if(cost_frag > 0 && have_frag < cost_frag) {
 		const int need = cost_frag - have_frag;
 		runes_to_break = (need + per_rune - 1) / per_rune;
 	}
 
 	if(have_gold < cost_gold || have_runes < runes_to_break) {
 		std::ostringstream os;
-		os << "Ti servono $c0014" << cost_frag << "$c0007 frammenti e $c0014" << cost_gold
-		   << "$c0007 monete (hai " << have_frag << " frammenti, " << have_runes
-		   << " rune e " << have_gold << " monete).\n\r";
-		if(have_frag < cost_frag && have_runes < runes_to_break) {
+		os << "Ti servono ";
+		procarea_append_hireling_cost_line(os, cost);
+		os << " (hai " << have_frag << " frammenti, " << have_runes << " rune e " << have_gold
+		   << " monete).\n\r";
+		if(cost_frag > 0 && have_frag < cost_frag && have_runes < runes_to_break) {
 			os << "Puoi spezzare rune intere in " << per_rune
 			   << " frammenti ciascuna (il resto resta nei frammenti).\n\r";
 		}
@@ -2998,7 +3199,7 @@ static void procarea_try_assolda(char_data* ch) {
 		inst->entry_max_hit = std::max(1, GET_MAX_HIT(real));
 	}
 
-	char_data* mob = procarea_internal::spawn_hireling(*inst, ch);
+	char_data* mob = procarea_internal::spawn_hireling(*inst, ch, role);
 	if(mob == nullptr) {
 		send_to_char("La Dimensione rifiuta la chiamata: riprova piu' tardi.\n\r", ch);
 		return;
@@ -3009,12 +3210,28 @@ static void procarea_try_assolda(char_data* ch) {
 			static_cast<ush_int>(static_cast<int>(GET_RUNEDEI(real)) - runes_to_break);
 		(void)procarea_rune_fragments_add(real, runes_to_break * per_rune);
 	}
-	const int frag_left = procarea_rune_fragments_add(real, -cost_frag);
-	GET_GOLD(real) -= cost_gold;
+	int frag_left = have_frag;
+	if(cost_frag > 0) {
+		frag_left = procarea_rune_fragments_add(real, -cost_frag);
+	}
+	if(cost_gold > 0) {
+		GET_GOLD(real) -= cost_gold;
+	}
+	++inst->hireling_hires;
+	const int penalty = procarea_internal::hireling_reward_penalty(*inst);
 
 	std::ostringstream ok;
 	ok << "$c0010Assoldi " << (mob->player.short_descr != nullptr ? mob->player.short_descr : "una scorta")
-	   << "$c0007 per " << cost_frag << " frammenti e " << cost_gold << " monete.\n\r";
+	   << "$c0007 come $c0014" << procarea_internal::hireling_role_label(role) << "$c0007 per ";
+	procarea_append_hireling_cost_line(ok, cost);
+	ok << ".\n\r"
+	   << "Penalita' fascia oggetti tesoro: ";
+	if(penalty > 0) {
+		ok << "$c0009-" << penalty << "$c0007";
+	} else {
+		ok << "0";
+	}
+	ok << " (i frammenti di runa restano invariati).\n\r";
 	if(runes_to_break > 0) {
 		ok << "Spezzi " << runes_to_break
 		   << (runes_to_break == 1 ? " runa" : " rune")
@@ -3024,15 +3241,19 @@ static void procarea_try_assolda(char_data* ch) {
 	send_to_char(ok.str().c_str(), ch);
 	act("$n assolda $N come scorta.", TRUE, ch, nullptr, mob, TO_ROOM);
 	mudlog(LOG_CHECK,
-		   "procarea: %s assolda hireling instance %d frag=%d gold=%d runes_broken=%d frag_left=%d",
-		   GET_NAME(real), inst->id, cost_frag, cost_gold, runes_to_break, frag_left);
+		   "procarea: %s assolda hireling instance %d role=%s hires=%d frag=%d gold=%d "
+		   "runes_broken=%d frag_left=%d penalty=%d",
+		   GET_NAME(real), inst->id, procarea_internal::hireling_role_label(role),
+		   inst->hireling_hires, cost_frag, cost_gold, runes_to_break, frag_left, penalty);
 }
 
 ACTION_FUNC(do_assolda) {
 	if(!IS_PC(ch)) {
 		return;
 	}
-	procarea_try_assolda(ch);
+	std::array<char, MAX_INPUT_LENGTH> buf{};
+	one_argument(arg != nullptr ? arg : "", buf.data());
+	procarea_try_assolda(ch, buf.data());
 }
 
 ACTION_FUNC(do_antro) {
@@ -3063,7 +3284,8 @@ ACTION_FUNC(do_antro) {
 			"superare di oltre 75 punti quella impressa al tuo primo ingresso.\n\r"
 			"Dentro o con istanza attiva:\n\r"
 			"  $c0014dimensione info$c0007 - stato, nemici, tesori, portale\n\r"
-			"  $c0014assolda$c0007 - in solitaria: scorta tank (frammenti+oro; spezza rune se serve)\n\r"
+			"  $c0014assolda$c0007 - in solitaria: $c0014assolda tank$c0007 o $c0014assolda curatore$c0007\n\r"
+			"               (senza argomento: costi e penalita' fascia premi)\n\r"
 			"  $c0014topinstances$c0007 - classifiche (today/monthly/lifetime/record)\n\r"
 			"  $c0014dimensione record$c0007 - i tuoi record personali\n\r"
 			"  $c0014enter fontana$c0007 - al tempio dalla piazza (anche con istanza attiva)\n\r"

@@ -7,6 +7,10 @@
 */
 /***************************  System  include ************************************/
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <vector>
 #include <cstdlib>
 #include <cstdio>
 #include <unistd.h>
@@ -30,6 +34,7 @@
 #include "snew.hpp"
 #include "procarea.hpp"
 #include "utility.hpp"
+#include "spells.hpp"
 #include "act.obj_wear.hpp"
 #include "clan_symbol.hpp"
 #include "multiclass.hpp"
@@ -886,23 +891,6 @@ namespace {
 
 enum class ProcPowerProfile { Fighter, Caster, Hybrid };
 
-struct ProcPowerWeights {
-	float hitndam;
-	float damroll;
-	float spellpower;
-	float hitroll;
-	float hit;
-	float mana;
-	float ac;
-	float save_all;
-	float save_single;
-	float spellfail;
-	float mana_regen;
-	float hit_regen;
-	float move_regen;
-	float stat;
-};
-
 [[nodiscard]] ProcPowerProfile procarea_power_profile(struct char_data* ch) {
 	if(IS_CASTER_N(ch)) {
 		return ProcPowerProfile::Caster;
@@ -922,120 +910,6 @@ struct ProcPowerWeights {
 	return ProcPowerProfile::Hybrid;
 }
 
-[[nodiscard]] ProcPowerWeights procarea_power_weights(ProcPowerProfile profile) {
-	switch(profile) {
-	case ProcPowerProfile::Fighter:
-		return { 22.0f, 18.0f, 14.0f, 8.0f, 5.0f, 2.0f, 6.0f, 8.0f, 3.0f, 0.0f,
-				 6.0f, 6.5f, 2.0f, 3.0f };
-	case ProcPowerProfile::Caster:
-		return { 18.0f, 14.0f, 18.0f, 8.0f, 4.0f, 4.0f, 6.0f, 8.0f, 3.0f, 6.0f,
-				 8.0f, 6.0f, 2.0f, 3.0f };
-	case ProcPowerProfile::Hybrid:
-		return { 20.0f, 16.0f, 16.0f, 8.0f, 4.5f, 3.0f, 6.0f, 8.0f, 3.0f, 5.0f,
-				 7.0f, 6.5f, 2.0f, 3.0f };
-	}
-	return { 20.0f, 16.0f, 16.0f, 8.0f, 4.5f, 3.0f, 6.0f, 8.0f, 3.0f, 5.0f,
-			 7.0f, 6.5f, 2.0f, 3.0f };
-}
-
-[[nodiscard]] float procarea_power_contrib(int location, int mod, const ProcPowerWeights& w,
-										   bool caster_n) {
-	switch(location) {
-	case APPLY_NONE:
-	case APPLY_CHAR_WEIGHT:
-	case APPLY_CHAR_HEIGHT:
-	case APPLY_AFF2:
-	case APPLY_RIDE:
-	case APPLY_MOD_THIRST:
-	case APPLY_MOD_HUNGER:
-	case APPLY_MOD_DRUNK:
-	case APPLY_T_STR:
-	case APPLY_T_INT:
-	case APPLY_T_DEX:
-	case APPLY_T_WIS:
-	case APPLY_T_CON:
-	case APPLY_T_CHR:
-	case APPLY_T_HPS:
-	case APPLY_T_MOVE:
-	case APPLY_T_MANA:
-	case APPLY_GOLD:
-	case APPLY_EXP:
-	case APPLY_SEX:
-	case APPLY_LEVEL:
-	case APPLY_AGE:
-	case APPLY_SUSC:
-	case APPLY_SPELL:
-	case APPLY_EAT_SPELL:
-	case APPLY_FIND_TRAPS:
-	case APPLY_BACKSTAB:
-	case APPLY_PICK:
-	case APPLY_STEAL:
-	case APPLY_KICK:
-	case APPLY_BASH:
-	case APPLY_SNEAK:
-	case APPLY_HIDE:
-	case APPLY_TRACK:
-	case APPLY_ATTACKS:
-	case APPLY_HASTE:
-	case APPLY_SLOW:
-	case APPLY_SKIP:
-		return 0.0f;
-	case APPLY_STR:
-	case APPLY_CON:
-	case APPLY_DEX:
-	case APPLY_INT:
-	case APPLY_WIS:
-	case APPLY_CHR:
-		return static_cast<float>(mod) * w.stat;
-	case APPLY_MANA:
-		return static_cast<float>(mod) * w.mana;
-	case APPLY_HIT:
-		return static_cast<float>(mod) * w.hit;
-	case APPLY_MOVE:
-		return static_cast<float>(mod);
-	case APPLY_AC:
-		return std::abs(mod) * w.ac;
-	case APPLY_HITROLL:
-		return static_cast<float>(mod) * w.hitroll;
-	case APPLY_DAMROLL:
-		return static_cast<float>(mod) * w.damroll;
-	case APPLY_SPELLPOWER:
-		return static_cast<float>(mod) * w.spellpower;
-	case APPLY_HITNSP:
-	case APPLY_HITNDAM:
-		return static_cast<float>(mod) * w.hitndam;
-	case APPLY_SAVING_PARA:
-	case APPLY_SAVING_ROD:
-	case APPLY_SAVING_PETRI:
-	case APPLY_SAVING_BREATH:
-	case APPLY_SAVING_SPELL:
-		return std::abs(mod) * w.save_single;
-	case APPLY_SAVE_ALL:
-		return std::abs(mod) * w.save_all;
-	case APPLY_IMMUNE:
-		return 12.0f;
-	case APPLY_M_IMMUNE:
-		return 20.0f;
-	case APPLY_WEAPON_SPELL:
-		return 20.0f;
-	case APPLY_RACE_SLAYER:
-	case APPLY_ALIGN_SLAYER:
-		return 35.0f;
-	case APPLY_SPELLFAIL:
-		if(!caster_n || w.spellfail <= 0.0f) {
-			return 0.0f;
-		}
-		return std::abs(mod) * w.spellfail;
-	case APPLY_MANA_REGEN:
-		return static_cast<float>(mod) * w.mana_regen;
-	case APPLY_HIT_REGEN:
-		return static_cast<float>(mod) * w.hit_regen;
-	case APPLY_MOVE_REGEN:
-		return static_cast<float>(mod) * w.move_regen;
-	default:
-		return 0.0f;
-	}
-}
 
 [[nodiscard]] float procarea_racial_factor(struct char_data* ch) {
 	if(ch == nullptr || IS_NPC(ch)) {
@@ -1100,81 +974,688 @@ float ProcAreaRacialFactor(struct char_data* ch) {
 	return procarea_racial_factor(ch);
 }
 
+/** Slot equipaggiato visto dal calcolo: override_obj sostituisce lo slot
+ *  override_slot (nullptr = slot vuoto). override_slot < 0 = equip attuale. */
+[[nodiscard]] struct obj_data* procarea_slot_item(struct char_data* ch, int slot,
+												 int override_slot,
+												 struct obj_data* override_obj) {
+	if(slot == override_slot) {
+		return override_obj;
+	}
+	return ch->equipment[slot];
+}
+
+[[nodiscard]] bool procarea_item_is_weapon(const struct obj_data* obj) {
+	return obj != nullptr && obj->obj_flags.type_flag == ITEM_WEAPON;
+}
+
+/** Differenza di un apply fra la vista slot e l'equip attuale. */
+[[nodiscard]] int procarea_eq_apply_delta(struct char_data* ch, int location,
+										  int override_slot, struct obj_data* override_obj) {
+	if(override_slot < 0 || override_slot >= MAX_WEAR) {
+		return 0;
+	}
+	int delta = 0;
+	if(override_obj != nullptr) {
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(override_obj->affected[j].location == location) {
+				delta += override_obj->affected[j].modifier;
+			}
+		}
+	}
+	const struct obj_data* cur = ch->equipment[override_slot];
+	if(cur != nullptr) {
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(cur->affected[j].location == location) {
+				delta -= cur->affected[j].modifier;
+			}
+		}
+	}
+	return delta;
+}
+
+/** Punti resistenza dati da un apply di oggetto/affect. */
+void procarea_resist_add_apply(std::array<int, kMaxResistTypes>& pts, int location, int mod) {
+	int add = 0;
+	if(location == APPLY_IMMUNE) {
+		add = 50;
+	}
+	else if(location == APPLY_M_IMMUNE) {
+		add = 100;
+	}
+	else if(location == APPLY_SUSC) {
+		add = -100;
+	}
+	else if(IsApplyResLocation(location)) {
+		const int idx = ApplyResIndexFromLocation(location);
+		if(idx >= 0 && idx < kMaxResistTypes) {
+			pts[static_cast<std::size_t>(idx)] += std::clamp(mod, -100, 100);
+		}
+		return;
+	}
+	else {
+		return;
+	}
+	const unsigned bits = static_cast<unsigned>(mod);
+	for(std::size_t i = 0; i < pts.size(); i++) {
+		if((bits & (1u << static_cast<unsigned>(i))) != 0u) {
+			pts[i] += add;
+		}
+	}
+}
+
+[[nodiscard]] bool procarea_legacy_protection(const affected_type& af) {
+	if(af.location != APPLY_IMMUNE) {
+		return false;
+	}
+	switch(af.type) {
+	case SPELL_STONE_SKIN:
+	case SPELL_BARKSKIN:
+	case SPELL_PROT_FIRE:
+	case SPELL_PROT_COLD:
+	case SPELL_PROT_ENERGY:
+	case SPELL_PROT_ELEC:
+	case SPELL_PROT_ENERGY_DRAIN:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/** Resistenza innata di razza sui bit usati dalla formula (fisici, magici, hold). */
+[[nodiscard]] int procarea_race_resist(int race, unsigned bit) {
+	switch(race) {
+	case RACE_DEMON:
+		return bit == IMM_FIRE ? 100 : 0;
+	case RACE_GIANT_FROST:
+	case RACE_DRAGON_WHITE:
+		if(bit == IMM_COLD) {
+			return 100;
+		}
+		return bit == IMM_FIRE ? -100 : 0;
+	case RACE_GIANT_FIRE:
+	case RACE_DRAGON_RED:
+		if(bit == IMM_FIRE) {
+			return 100;
+		}
+		return bit == IMM_COLD ? -100 : 0;
+	case RACE_GIANT_CLOUD:
+		return bit == IMM_ACID ? -100 : 0;
+	case RACE_GIANT_STORM:
+	case RACE_DRAGON_BLUE:
+	case RACE_DRAGON_BRASS:
+		return bit == IMM_ELEC ? 100 : 0;
+	case RACE_GIANT_STONE:
+		return bit == IMM_PIERCE ? 100 : 0;
+	case RACE_DRAGON_BLACK:
+		return bit == IMM_ACID ? 100 : 0;
+	case RACE_DRAGON_SILVER:
+	case RACE_DRAGON_GOLD:
+		return bit == IMM_ENERGY ? 100 : 0;
+	case RACE_DRAGON_BRONZE:
+		if(bit == IMM_COLD) {
+			return 100;
+		}
+		return bit == IMM_ACID ? 100 : 0;
+	case RACE_DRAGON_COPPER:
+		return bit == IMM_FIRE ? 100 : 0;
+	default:
+		return 0;
+	}
+}
+
+/** Equip visto dal calcolo di potenza: un puntatore per slot, nullptr = vuoto. */
+using ProcGear = std::array<const struct obj_data*, MAX_WEAR>;
+
+[[nodiscard]] ProcGear procarea_slot_gear(struct char_data* ch, int override_slot,
+										  struct obj_data* override_obj) {
+	ProcGear gear {};
+	for(int i = 0; i < MAX_WEAR; i++) {
+		gear[i] = procarea_slot_item(ch, i, override_slot, override_obj);
+	}
+	return gear;
+}
+
+/** Resistenza per un bit prima di buff/debuff temporanei: razza, classe,
+ *  eq/affect (gia' sommati in eq), editpool e cap PG. hi = cap superiore. */
+[[nodiscard]] int procarea_base_resistance(struct char_data* ch, unsigned bit,
+										   const ProcGear& gear,
+										   const struct affected_type* affects, int& hi) {
+	hi = 100;
+	std::size_t index = 0;
+	for(unsigned b = bit; b > 1u; b >>= 1) {
+		index++;
+	}
+	if(bit == 0u || index >= static_cast<std::size_t>(kMaxResistTypes)) {
+		return 0;
+	}
+
+	const int race_v = procarea_race_resist(GET_RACE(ch), bit);
+	int class_v = 0;
+	if(HasClass(ch, CLASS_MONK) && bit == IMM_HOLD && GET_LEVEL(ch, MONK_LEVEL_IND) >= 11) {
+		class_v = 100;
+	}
+
+	std::array<int, kMaxResistTypes> eq {};
+	for(const struct obj_data* item : gear) {
+		if(item == nullptr) {
+			continue;
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			procarea_resist_add_apply(eq, item->affected[j].location, item->affected[j].modifier);
+		}
+	}
+	for(const affected_type* af = affects; af != nullptr; af = af->next) {
+		if(procarea_legacy_protection(*af)) {
+			continue;
+		}
+		procarea_resist_add_apply(eq, af->location, af->modifier);
+	}
+
+	int edits = 0;
+	if(IS_PC(ch)) {
+		edits = static_cast<int>(ch->edit_resistance[index]) +
+				static_cast<int>(ch->overedit_resistance[index]);
+	}
+	const int proto = (IS_NPC(ch) && !IS_SET(ch->specials.act, ACT_POLYSELF))
+		? static_cast<int>(ch->base_resistance[index]) : 0;
+	const int sum = race_v + class_v + proto + eq[index] + edits;
+
+	if(IS_PC(ch)) {
+		hi = 50;
+		if(race_v == 100) {
+			hi = 80;
+		}
+		if(class_v >= 100) {
+			hi = 100;
+		}
+	}
+	return std::clamp(sum, -100, hi);
+}
+
+/**
+ * Resistenza effettiva (-100..+100) per un bit, con la stessa somma a strati di
+ * SyncImmunities (razza, classe, eq/affect, editpool, cap PG, buff/debuff),
+ * ma sulla vista slot. Senza sostituzione usa GetEffectiveResistance.
+ */
+[[nodiscard]] int procarea_slot_resistance(struct char_data* ch, unsigned bit,
+										   int override_slot, struct obj_data* override_obj) {
+	if(override_slot < 0 || override_slot >= MAX_WEAR) {
+		return GetEffectiveResistance(ch, bit);
+	}
+
+	int hi = 100;
+	const int base = procarea_base_resistance(
+		ch, bit, procarea_slot_gear(ch, override_slot, override_obj), ch->affected, hi);
+
+	int best = base;
+	int debuff = 0;
+	for(const affected_type* af = ch->affected; af != nullptr; af = af->next) {
+		int points = 0;
+		int cap = 0;
+		if(af->location == APPLY_RESISTANCE) {
+			if((static_cast<unsigned>(af->bitvector) & bit) == 0u) {
+				continue;
+			}
+			if(af->modifier < 0) {
+				debuff += af->modifier;
+				continue;
+			}
+			points = ResistAffectPoints(af->modifier);
+			cap = ResistAffectCap(af->modifier);
+			if(cap <= 0) {
+				cap = hi;
+			}
+		}
+		else if(procarea_legacy_protection(*af)) {
+			if((static_cast<unsigned>(af->modifier) & bit) == 0u) {
+				continue;
+			}
+			points = kProtectionResistBase;
+			cap = kProtectionResistCapMulti;
+		}
+		else {
+			continue;
+		}
+		cap = std::min(cap, 100);
+		const int r = base < 0 ? std::min(base + points, cap)
+							   : std::max(base, std::min(points, cap));
+		best = std::max(best, r);
+	}
+	return std::clamp(best + debuff, -100, 100);
+}
+
+/** Attacchi base per round come reset_original_numattacks, haste (lancio MU/SO
+ *  >= 40 o eq) se non immune a hold, e penalita' del monaco che impugna. */
+[[nodiscard]] double procarea_attacks_per_round(struct char_data* ch, const ProcGear& gear,
+											  bool immune_hold) {
+	double attacks = 1.0;
+	if(HasClass(ch, CLASS_WARRIOR) || HasClass(ch, CLASS_MONK) ||
+			HasClass(ch, CLASS_BARBARIAN) || HasClass(ch, CLASS_PALADIN) ||
+			HasClass(ch, CLASS_RANGER)) {
+		if(HasClass(ch, CLASS_BARBARIAN)) {
+			attacks += static_cast<double>(GET_LEVEL(ch, BARBARIAN_LEVEL_IND)) * 0.05;
+		}
+		else if(HasClass(ch, CLASS_RANGER)) {
+			attacks += static_cast<double>(GET_LEVEL(ch, RANGER_LEVEL_IND)) * 0.05;
+		}
+		else if(HasClass(ch, CLASS_PALADIN)) {
+			attacks += static_cast<double>(GET_LEVEL(ch, PALADIN_LEVEL_IND)) * 0.05;
+		}
+		else if(HasClass(ch, CLASS_WARRIOR)) {
+			attacks += static_cast<double>(GET_LEVEL(ch, WARRIOR_LEVEL_IND)) * 0.05;
+		}
+		else {
+			attacks += static_cast<double>(GET_LEVEL(ch, MONK_LEVEL_IND)) / 16.0;
+		}
+	}
+	else {
+		attacks += static_cast<double>(GetMaxLevel(ch)) * 0.01;
+		if(HasClass(ch, CLASS_CLERIC)) {
+			attacks += 0.5;
+		}
+		if(HasClass(ch, CLASS_DRUID)) {
+			attacks += 0.6;
+		}
+	}
+
+	const struct obj_data* wield = gear[WIELD];
+	const struct obj_data* hold = gear[HOLD];
+
+	if(HasClass(ch, CLASS_MONK)) {
+		if(wield != nullptr || gear[LOADED_WEAPON] != nullptr) {
+			return 1.0;
+		}
+		if(procarea_item_is_weapon(hold)) {
+			return 1.01;
+		}
+	}
+
+	bool haste = false;
+	for(int i = 0; i < MAX_WEAR && !haste; i++) {
+		const struct obj_data* item = gear[i];
+		if(item == nullptr) {
+			continue;
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(item->affected[j].location == APPLY_HASTE && item->affected[j].modifier > 0) {
+				haste = true;
+				break;
+			}
+		}
+	}
+	if((HasClass(ch, CLASS_MAGIC_USER) && GET_LEVEL(ch, MAGE_LEVEL_IND) >= 40) ||
+			(HasClass(ch, CLASS_SORCERER) && GET_LEVEL(ch, SORCERER_LEVEL_IND) >= 40)) {
+		haste = true;
+	}
+	if(haste && !immune_hold) {
+		attacks *= 2.0;
+	}
+	return attacks;
+}
+
+/** Danno medio dei dadi a mani nude del monaco (tabella di reset_original_numattacks). */
+[[nodiscard]] double procarea_monk_dice_avg(struct char_data* ch) {
+	int mklev = GET_LEVEL(ch, MONK_LEVEL_IND);
+	if(HowManyClasses(ch) == 1) {
+		mklev++;
+	}
+	int nd = 1;
+	int sd = 2;
+	if(mklev >= 1 && mklev <= 3) {
+		sd = 3;
+	}
+	else if(mklev >= 4 && mklev <= 5) {
+		sd = 4;
+	}
+	else if(mklev >= 6 && mklev <= 11) {
+		sd = 6;
+	}
+	else if(mklev >= 12 && mklev <= 14) {
+		nd = 2;
+		sd = 3;
+	}
+	else if(mklev >= 15 && mklev <= 19) {
+		nd = 2;
+		sd = 4;
+	}
+	else if(mklev >= 20 && mklev <= 21) {
+		nd = 3;
+		sd = 3;
+	}
+	else if(mklev >= 22 && mklev <= 26) {
+		nd = 3;
+		sd = 4;
+	}
+	else if(mklev >= 27 && mklev <= 29) {
+		nd = 4;
+		sd = 3;
+	}
+	else if(mklev >= 30 && mklev <= 34) {
+		nd = 4;
+		sd = 4;
+	}
+	else if(mklev >= 35 && mklev <= 36) {
+		nd = 4;
+		sd = 5;
+	}
+	else if(mklev >= 37 && mklev <= 41) {
+		nd = 5;
+		sd = 4;
+	}
+	else if(mklev >= 42 && mklev <= 44) {
+		nd = 6;
+		sd = 4;
+	}
+	else if(mklev >= 45 && mklev <= 49) {
+		nd = 6;
+		sd = 5;
+	}
+	else if(mklev == 50) {
+		nd = 8;
+		sd = 4;
+	}
+	else if(mklev == 51) {
+		nd = 7;
+		sd = 5;
+	}
+	else if(mklev >= 52) {
+		nd = 8;
+		sd = 5;
+	}
+	return static_cast<double>(nd) * static_cast<double>(sd + 1) * 0.5;
+}
+
+[[nodiscard]] double procarea_weapon_dice_avg(const struct obj_data* obj) {
+	if(!procarea_item_is_weapon(obj)) {
+		return 0.0;
+	}
+	const int nd = obj->obj_flags.value[1];
+	const int sd = obj->obj_flags.value[2];
+	if(nd <= 0 || sd <= 0) {
+		return 0.0;
+	}
+	return static_cast<double>(nd) * static_cast<double>(sd + 1) * 0.5;
+}
+
+/** AC come affect_total: base 100 (poly: CA della forma), bonus monaco, armature
+ *  (apply_ac), APPLY_AC di eq e affect, difesa da destrezza se non monaco. */
+[[nodiscard]] double procarea_gear_ac(struct char_data* ch, const ProcGear& gear,
+									  const struct affected_type* affects, int dexterity) {
+	double ac = IS_POLY(ch) ? static_cast<double>(ch->poly_base_ac) : 100.0;
+	const bool monk = HasClass(ch, CLASS_MONK);
+	if(monk) {
+		ac -= static_cast<double>(std::min(150, GET_LEVEL(ch, MONK_LEVEL_IND) * 5));
+	}
+	for(int i = 0; i < MAX_WEAR; i++) {
+		const struct obj_data* item = gear[i];
+		if(item == nullptr) {
+			continue;
+		}
+		if(item->obj_flags.type_flag == ITEM_ARMOR) {
+			const double v = static_cast<double>(item->obj_flags.value[0]);
+			switch(i) {
+			case WEAR_BODY:
+			case WEAR_ABOUT:
+				ac -= 3.0 * v;
+				break;
+			case WEAR_HEAD:
+			case WEAR_LEGS:
+			case WEAR_BACK:
+				ac -= 2.0 * v;
+				break;
+			case WEAR_FEET:
+			case WEAR_HANDS:
+			case WEAR_ARMS:
+			case WEAR_SHIELD:
+				ac -= v;
+				break;
+			default:
+				break;
+			}
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(item->affected[j].location == APPLY_AC) {
+				ac += static_cast<double>(item->affected[j].modifier);
+			}
+		}
+	}
+	for(const affected_type* af = affects; af != nullptr; af = af->next) {
+		if(af->location == APPLY_AC) {
+			ac += static_cast<double>(af->modifier);
+		}
+	}
+	if(!monk) {
+		const int dex = std::clamp(dexterity, 0, 25);
+		ac += static_cast<double>(dex_app[dex].defensive);
+	}
+	return ac;
+}
+
+/** Riferimenti fissi della simulazione approvata: Tenuta di Pandora e danno
+ *  al round di Vaevictis, calcolati con questa stessa formula sul dump. */
+constexpr double kProcPowerRefTenuta = 2889.9701242509755;
+constexpr double kProcPowerRefDamage = 576.0;
+
+/** Potenza di combattimento reale del PG (Dimensione Effimera), formula
+ *  della simulazione approvata.
+ *  Danno al round: max(mischia, magia), fireshield +20%.
+ *  Tenuta: HP / frazione di danno subito (resistenze fisiche e magiche,
+ *  magiche al 40% per i basher WA/BA/PA/RA/MK, 13% per gli altri), dodge del
+ *  monaco, sanctuary (CL >= 26) +18%, AC.
+ *  Sustain da bonus mana, regen mana, regen HP e spellfail, peso max +12%.
+ *  score = (60 * Tenuta / kProcPowerRefTenuta + 40 * Danno / kProcPowerRefDamage)
+ *          * (1 + 0.12 * sustain) * 150.
+ *  in = valori del PG con l'equip da valutare; resist(bit) = resistenza. */
+struct ProcPowerInput {
+	ProcGear gear {};
+	int str_index = 0;
+	int damroll = 0;
+	int spellpower = 0;
+	double ac = 100.0;
+	int max_hit = 1;
+	int mana_bonus = 0;
+	int mana_regen = 0;
+	int hp_regen = 0;
+	int spellfail = 0;
+};
+
+template<typename Resist>
+[[nodiscard]] float procarea_power_score(struct char_data* ch, const ProcPowerInput& in,
+										 const Resist& resist) {
+	const bool monk = HasClass(ch, CLASS_MONK);
+	const struct obj_data* wield = in.gear[WIELD];
+	const struct obj_data* hold = in.gear[HOLD];
+
+	const double attacks = procarea_attacks_per_round(ch, in.gear, resist(IMM_HOLD) >= 100);
+
+	const double flat = static_cast<double>(str_app[in.str_index].todam) +
+		static_cast<double>(in.damroll);
+
+	double melee = 0.0;
+	if(monk && wield == nullptr) {
+		melee = attacks * (procarea_monk_dice_avg(ch) + flat);
+	}
+	else {
+		const double dph = (procarea_item_is_weapon(wield) ? procarea_weapon_dice_avg(wield) : 1.0) + flat;
+		const double dual = (procarea_item_is_weapon(hold) && !monk) ? 0.85 : 0.0;
+		melee = attacks * dph + dual * (procarea_weapon_dice_avg(hold) + flat);
+	}
+
+	const double sp = static_cast<double>(in.spellpower);
+	const int ncls = HowManyClasses(ch);
+	const double off = sp * (ncls == 1 ? 4.5 : (ncls == 2 ? 3.0 : 2.0));
+	double spell = 0.0;
+	if(HasClass(ch, CLASS_MAGIC_USER) || HasClass(ch, CLASS_SORCERER)) {
+		/* Danno magia al round: lag medio MU/SO ~2 round (meteor swarm 24 beats, fireball 36). */
+		spell = (4.0 * static_cast<double>(GetMaxLevel(ch)) + off) / 2.0;
+	}
+	else if(HasClass(ch, CLASS_CLERIC) || HasClass(ch, CLASS_DRUID)) {
+		/* Danno magia al round: lag medio CL/DR ~2.5 round (harm/flamestrike 36 beats, sunray 12). */
+		spell = (27.0 + off) / 2.5;
+	}
+
+	double dmg = std::max(melee, spell);
+	const bool fireshield =
+		(HasClass(ch, CLASS_MAGIC_USER) && GET_LEVEL(ch, MAGE_LEVEL_IND) >= 40) ||
+		(HasClass(ch, CLASS_SORCERER) && GET_LEVEL(ch, SORCERER_LEVEL_IND) >= 40) ||
+		(HasClass(ch, CLASS_CLERIC) && GET_LEVEL(ch, CLERIC_LEVEL_IND) >= 45) ||
+		(HasClass(ch, CLASS_DRUID) && GET_LEVEL(ch, DRUID_LEVEL_IND) >= 48);
+	if(fireshield) {
+		dmg *= 1.20;
+	}
+
+	const auto taken_one = [](int res) {
+		return std::max(0.0, 1.0 - static_cast<double>(res) / 100.0);
+	};
+	const double ptaken = (taken_one(resist(IMM_BLUNT)) + taken_one(resist(IMM_SLASH)) +
+		taken_one(resist(IMM_PIERCE))) / 3.0;
+	const double mtaken = (taken_one(resist(IMM_FIRE)) + taken_one(resist(IMM_COLD)) +
+		taken_one(resist(IMM_ELEC)) + taken_one(resist(IMM_ENERGY)) +
+		taken_one(resist(IMM_ACID))) / 5.0;
+	const bool basher = HasClass(ch, CLASS_WARRIOR) || HasClass(ch, CLASS_BARBARIAN) ||
+		HasClass(ch, CLASS_PALADIN) || HasClass(ch, CLASS_RANGER) || monk;
+	const double share = basher ? 0.40 : 0.13;
+	const double taken = std::max(0.05, (1.0 - share) * ptaken + share * mtaken);
+
+	double md = 0.0;
+	if(monk && ch->skills != nullptr && ch->skills[SKILL_DODGE].learned > 0) {
+		const double dodge = static_cast<double>(ch->skills[SKILL_DODGE].learned);
+		md = std::min(1.0, dodge / 101.0) *
+			std::min(1.0, dodge * static_cast<double>(GET_LEVEL(ch, MONK_LEVEL_IND)) / 20000.0);
+	}
+	const double sanc_mult = (HasClass(ch, CLASS_CLERIC) && GET_LEVEL(ch, CLERIC_LEVEL_IND) >= 26) ? 1.18 : 1.0;
+	const double ac10 = std::max(-10.0, in.ac / 10.0);
+	const double acf = 1.0 - ac10 * 0.015;
+	const double hp = static_cast<double>(std::max(1, in.max_hit));
+	const double tenuta = (hp / taken) / std::max(0.05, 1.0 - md) * sanc_mult * acf;
+
+	const double mana_bonus = static_cast<double>(in.mana_bonus);
+	const double mana_regen = static_cast<double>(in.mana_regen);
+	const double hp_regen = static_cast<double>(in.hp_regen);
+	const double spellfail = static_cast<double>(in.spellfail);
+	const auto frac = [](double v, double d) {
+		return std::min(1.0, std::max(0.0, v) / d);
+	};
+	const double sus = frac(mana_bonus, 1300.0) * 0.4 + frac(mana_regen, 320.0) * 0.3 +
+		frac(hp_regen, 260.0) * 0.2 + frac(-spellfail, 300.0) * 0.1;
+
+	const double tp = 60.0 * tenuta / kProcPowerRefTenuta;
+	const double dp = 40.0 * dmg / kProcPowerRefDamage;
+	const long score = std::lround((tp + dp) * (1.0 + 0.12 * sus) * 150.0);
+	return static_cast<float>(std::max(0L, score));
+}
+
+/** Potenza dai valori attuali del PG (buff compresi), con lo slot sostituito. */
 float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 								 struct obj_data* override_obj) {
 	if(ch == nullptr) {
 		return 0.0f;
 	}
+	const auto delta = [&](int location) {
+		return procarea_eq_apply_delta(ch, location, override_slot, override_obj);
+	};
 
-	const ProcPowerProfile profile = procarea_power_profile(ch);
-	const ProcPowerWeights weights = procarea_power_weights(profile);
-	const bool caster_n = IS_CASTER_N(ch);
+	ProcPowerInput in;
+	in.gear = procarea_slot_gear(ch, override_slot, override_obj);
 
-	float combat = 0.0f;
-	float defense = 0.0f;
-	float sustain = 0.0f;
-	float immune_raw = 0.0f;
-	float weapon_avg_dmg = 0.0f;
+	const int str_delta = delta(APPLY_STR);
+	in.str_index = STRENGTH_APPLY_INDEX(ch);
+	if(str_delta != 0) {
+		const int new_str = static_cast<int>(GET_STR(ch)) + str_delta;
+		if(GET_ADD(ch) == 0 || GET_STR(ch) != 18 || new_str != 18) {
+			in.str_index = std::clamp(new_str, 0, 25);
+		}
+	}
+	in.damroll = GET_DAMROLL(ch) + delta(APPLY_DAMROLL) + delta(APPLY_HITNDAM);
 
-	for(int i = 0; i < MAX_WEAR; i++) {
-		struct obj_data* item = (i == override_slot) ? override_obj : ch->equipment[i];
+	const int int_delta = delta(APPLY_INT);
+	const int intel = static_cast<int>(GET_INT(ch));
+	const int sp_int_delta = std::max(0, intel + int_delta - SPELLPOWER_INT_BASELINE) -
+		std::max(0, intel - SPELLPOWER_INT_BASELINE);
+	in.spellpower = SpellpowerTotal(ch) + sp_int_delta + delta(APPLY_SPELLPOWER) +
+		delta(APPLY_HITNSP);
+
+	in.ac = procarea_gear_ac(ch, in.gear, ch->affected, static_cast<int>(GET_DEX(ch)));
+	in.max_hit = GET_MAX_HIT(ch) + delta(APPLY_HIT);
+	in.mana_bonus = ch->points.max_mana + ch->edit_pool.edit_mana + delta(APPLY_MANA);
+	in.mana_regen = ch->eq_regen.mana + ch->edit_pool.edit_mana_regen + delta(APPLY_MANA_REGEN);
+	in.hp_regen = ch->eq_regen.hit + ch->edit_pool.edit_hp_regen + delta(APPLY_HIT_REGEN);
+	in.spellfail = ch->specials.spellfail + delta(APPLY_SPELLFAIL);
+
+	return procarea_power_score(ch, in, [&](unsigned bit) {
+		return procarea_slot_resistance(ch, bit, override_slot, override_obj);
+	});
+}
+
+/** Somma di un apply sull'equip da valutare. */
+[[nodiscard]] int procarea_gear_apply(const ProcGear& gear, int location) {
+	int sum = 0;
+	for(const struct obj_data* item : gear) {
 		if(item == nullptr) {
 			continue;
 		}
-		if((i == WIELD || i == HOLD) && item->obj_flags.type_flag == ITEM_WEAPON) {
-			const int num_dice = item->obj_flags.value[1];
-			const int die_size = item->obj_flags.value[2];
-			if(num_dice > 0 && die_size > 0) {
-				weapon_avg_dmg += static_cast<float>(num_dice) *
-								  static_cast<float>(die_size + 1) * 0.5f;
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			if(item->affected[j].location == location) {
+				sum += item->affected[j].modifier;
 			}
 		}
-		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
-			const int location = item->affected[j].location;
-			const int mod = item->affected[j].modifier;
-			if(location == APPLY_NONE && mod == 0) {
-				continue;
-			}
+	}
+	return sum;
+}
 
-			const float value = procarea_power_contrib(location, mod, weights, caster_n);
-			switch(location) {
-			case APPLY_DAMROLL:
-			case APPLY_HITROLL:
-			case APPLY_HITNDAM:
-			case APPLY_HITNSP:
-			case APPLY_SPELLPOWER:
-			case APPLY_HIT:
+/** Quanto di un apply il PG riceve adesso da equip indossato e spell attive. */
+[[nodiscard]] int procarea_current_apply(struct char_data* pc, int location) {
+	int sum = procarea_gear_apply(procarea_slot_gear(pc, -1, nullptr), location);
+	for(const affected_type* af = pc->affected; af != nullptr; af = af->next) {
+		if(af->location == location) {
+			sum += af->modifier;
+		}
+	}
+	return sum;
+}
+
+/** Forza, intelligenza e destrezza naturali piu' l'equip, con le stesse regole
+ *  e gli stessi limiti di affect_modify / affect_total. */
+struct ProcGearStats {
+	int str_index;
+	int intel;
+	int dex;
+};
+
+[[nodiscard]] ProcGearStats procarea_gear_stats(struct char_data* pc, const ProcGear& gear) {
+	int str = static_cast<int>(GET_RSTR(pc));
+	int add = static_cast<int>(GET_RADD(pc));
+	int intel = static_cast<int>(GET_RINT(pc));
+	int dex = static_cast<int>(GET_RDEX(pc));
+	const int max_str = MaxStrForRace(pc);
+	const int max_int = MaxIntForRace(pc);
+	const int max_dex = MaxDexForRace(pc);
+
+	for(const struct obj_data* item : gear) {
+		if(item == nullptr) {
+			continue;
+		}
+		for(int j = 0; j < MAX_OBJ_AFFECT; j++) {
+			const int mod = item->affected[j].modifier;
+			switch(item->affected[j].location) {
 			case APPLY_STR:
-			case APPLY_CON:
-			case APPLY_DEX:
+				str = std::max(0, str + mod);
+				if(str > 18 && str > max_str) {
+					add += (str - 18) * 10;
+				}
+				while(add > 100 && str < max_str) {
+					str++;
+					add -= 100;
+				}
+				add = std::min(add, 100);
+				str = std::min(str, max_str);
+				break;
 			case APPLY_INT:
-			case APPLY_WIS:
-			case APPLY_CHR:
-				combat += value;
+				intel = std::min(std::max(0, intel + mod), max_int);
 				break;
-			case APPLY_AC:
-			case APPLY_SAVE_ALL:
-			case APPLY_SAVING_PARA:
-			case APPLY_SAVING_ROD:
-			case APPLY_SAVING_PETRI:
-			case APPLY_SAVING_BREATH:
-			case APPLY_SAVING_SPELL:
-			case APPLY_RACE_SLAYER:
-			case APPLY_ALIGN_SLAYER:
-			case APPLY_WEAPON_SPELL:
-				defense += value;
-				break;
-			case APPLY_IMMUNE:
-			case APPLY_M_IMMUNE:
-				immune_raw += value;
-				break;
-			case APPLY_MANA:
-			case APPLY_MOVE:
-			case APPLY_SPELLFAIL:
-			case APPLY_MANA_REGEN:
-			case APPLY_HIT_REGEN:
-			case APPLY_MOVE_REGEN:
-				sustain += value;
+			case APPLY_DEX:
+				dex = std::min(std::max(0, dex + mod), max_dex);
 				break;
 			default:
 				break;
@@ -1182,22 +1663,57 @@ float ProcAreaPowerIndexWithSlot(struct char_data* ch, int override_slot,
 		}
 	}
 
-	defense += std::min(static_cast<float>(PROCAREA_POWER_IMMUNE_CAP), immune_raw);
-	const float base_index = combat + defense + sustain;
-	/* Danno medio dei dadi arma: peso dimezzato sulle fasce basse, pieno sulle top (rampa continua). */
-	constexpr float kWeaponDiceLowIdx = 2500.0f;
-	constexpr float kWeaponDiceHighIdx = 7000.0f;
-	float weapon_dice_factor = 0.5f;
-	if(base_index >= kWeaponDiceHighIdx) {
-		weapon_dice_factor = 1.0f;
+	const bool immortal = IS_IMMORTAL(pc);
+	intel = std::max(3, std::min(intel, immortal ? 25 : max_int));
+	dex = std::max(3, std::min(dex, immortal ? 25 : max_dex));
+	str = std::max(3, str);
+	if(GetMaxLevel(pc) >= MAESTRO_DEI_CREATORI) {
+		str = std::min(str, 25);
 	}
-	else if(base_index > kWeaponDiceLowIdx) {
-		weapon_dice_factor =
-			0.5f + 0.5f * ((base_index - kWeaponDiceLowIdx) /
-						   (kWeaponDiceHighIdx - kWeaponDiceLowIdx));
+	else if(str > 18) {
+		add = std::min(add + (str - 18) * 10, 100);
+		str = std::min(str, max_str);
 	}
-	const float equip_index = base_index + weapon_avg_dmg * weights.damroll * weapon_dice_factor;
-	return equip_index * procarea_racial_factor(ch);
+
+	int str_index = std::clamp(str, 0, 25);
+	if(str == 18 && add > 0) {
+		str_index = add <= 50 ? 26 : add <= 75 ? 27 : add <= 90 ? 28 : add <= 99 ? 29 : 30;
+	}
+	return { str_index, intel, dex };
+}
+
+/** Potenza del PG reale con i suoi edit e il solo equip indicato: senza spell e
+ *  senza l'equip che ha addosso adesso. */
+[[nodiscard]] float procarea_bare_power(struct char_data* pc, const ProcGear& gear) {
+	const ProcGearStats stats = procarea_gear_stats(pc, gear);
+	const auto item = [&](int location) {
+		return procarea_gear_apply(gear, location);
+	};
+	/* Valore attuale meno equip e spell, piu' l'equip da valutare. */
+	const auto rebased = [&](int current, int location) {
+		return current - procarea_current_apply(pc, location) + item(location);
+	};
+
+	ProcPowerInput in;
+	in.gear = gear;
+	in.str_index = stats.str_index;
+	in.damroll = rebased(GET_DAMROLL(pc), APPLY_DAMROLL) - procarea_current_apply(pc, APPLY_HITNDAM) +
+		item(APPLY_HITNDAM);
+	in.spellpower = static_cast<int>(GET_BASE_SPELLPOWER(pc)) +
+		std::max(0, stats.intel - SPELLPOWER_INT_BASELINE) + item(APPLY_SPELLPOWER) +
+		item(APPLY_HITNSP);
+	in.ac = procarea_gear_ac(pc, gear, nullptr, stats.dex);
+	in.max_hit = rebased(GET_MAX_HIT(pc), APPLY_HIT);
+	in.mana_bonus = rebased(pc->points.max_mana, APPLY_MANA) + pc->edit_pool.edit_mana;
+	/* eq_regen e spellfail vengono solo da eq e spell: si ricostruiscono. */
+	in.mana_regen = std::clamp(item(APPLY_MANA_REGEN), 0, 1000) + pc->edit_pool.edit_mana_regen;
+	in.hp_regen = std::clamp(item(APPLY_HIT_REGEN), 0, 1000) + pc->edit_pool.edit_hp_regen;
+	in.spellfail = 101 + item(APPLY_SPELLFAIL) - pc->edit_spellfail - pc->overedit_spellfail;
+
+	return procarea_power_score(pc, in, [&](unsigned bit) {
+		int hi = 100;
+		return procarea_base_resistance(pc, bit, gear, nullptr, hi);
+	});
 }
 
 /** Profondita' massima nella ricerca delle armi dentro borse/contenitori. */
@@ -1375,6 +1891,86 @@ float ProcAreaPowerIndex(struct char_data* ch) {
 		}
 	}
 	return best;
+}
+
+struct ProcGearSnapshot {
+	std::array<struct obj_data, MAX_WEAR> items {};
+	std::array<bool, MAX_WEAR> used {};
+	std::vector<struct obj_data> weapons;
+};
+
+/** Copia dei soli dati che la formula di potenza legge. */
+[[nodiscard]] struct obj_data procarea_copy_item(const struct obj_data& source) {
+	struct obj_data copy {};
+	copy.obj_flags = source.obj_flags;
+	std::copy(std::begin(source.affected), std::end(source.affected), std::begin(copy.affected));
+	return copy;
+}
+
+/** Come procarea_scan_best_weapon, ma copia le armi impugnabili. Da poly conta
+ *  anche cio' che puo' impugnare il PG reale una volta tornato in forma. */
+void procarea_copy_weapons(struct char_data* body, struct char_data* pc, struct obj_data* list,
+						   int depth, ProcGearSnapshot& snapshot) {
+	if(depth > kProcAreaWeaponSearchMaxDepth) {
+		return;
+	}
+	for(struct obj_data* obj = list; obj != nullptr; obj = obj->next_content) {
+		if(procarea_weapon_wieldable(body, obj) ||
+				(pc != body && procarea_weapon_wieldable(pc, obj))) {
+			snapshot.weapons.push_back(procarea_copy_item(*obj));
+		}
+		if(GET_ITEM_TYPE(obj) == ITEM_CONTAINER && obj->contains != nullptr) {
+			procarea_copy_weapons(body, pc, obj->contains, depth + 1, snapshot);
+		}
+	}
+}
+
+std::shared_ptr<const ProcGearSnapshot> ProcAreaSnapshotGear(struct char_data* body,
+															 struct char_data* pc) {
+	auto snapshot = std::make_shared<ProcGearSnapshot>();
+	if(body == nullptr || pc == nullptr) {
+		return snapshot;
+	}
+	for(int i = 0; i < MAX_WEAR; i++) {
+		struct obj_data* worn = body->equipment[i];
+		if(worn == nullptr) {
+			continue;
+		}
+		snapshot->items[i] = procarea_copy_item(*worn);
+		snapshot->used[i] = true;
+		if(worn->contains != nullptr) {
+			procarea_copy_weapons(body, pc, worn->contains, 1, *snapshot);
+		}
+	}
+	procarea_copy_weapons(body, pc, body->carrying, 0, *snapshot);
+	return snapshot;
+}
+
+float ProcAreaSnapshotPower(struct char_data* pc, const ProcGearSnapshot& snapshot) {
+	if(pc == nullptr) {
+		return 0.0f;
+	}
+	ProcGear gear {};
+	for(int i = 0; i < MAX_WEAR; i++) {
+		if(snapshot.used[i]) {
+			gear[i] = &snapshot.items[i];
+		}
+	}
+	float best = procarea_bare_power(pc, gear);
+	for(const struct obj_data& weapon : snapshot.weapons) {
+		ProcGear with_weapon = gear;
+		with_weapon[WIELD] = &weapon;
+		best = std::max(best, procarea_bare_power(pc, with_weapon));
+	}
+	return best;
+}
+
+float ProcAreaWornPower(struct char_data* pc, struct char_data* body, int override_slot,
+						struct obj_data* override_obj) {
+	if(pc == nullptr || body == nullptr) {
+		return 0.0f;
+	}
+	return procarea_bare_power(pc, procarea_slot_gear(body, override_slot, override_obj));
 }
 
 ACTION_FUNC(do_setalign) {

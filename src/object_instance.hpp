@@ -117,6 +117,12 @@ unsigned long long object_instance_persist(obj_data* obj, int base_vnum,
 										   bool write_event = true,
 										   const char* system_actor = nullptr);
 
+/** Diff ricco per object_instance_event.detail (stesso formato di persist).
+ *  instance_id 0 = snapshot create. Va chiamato PRIMA di aggiornare il DB.
+ */
+std::string object_instance_history_detail(const obj_data* obj, int base_vnum,
+										   unsigned long long instance_id);
+
 /** Overlay stats/affect/name/extradesc da object_instance su obj gia' read_object(base).
  *  Le E del proto vengono sempre sostituite da quelle in DB (anche lista vuota).
  */

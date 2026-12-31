@@ -15,6 +15,7 @@
 #include <string>
 #include <unordered_set>
 #include <unordered_map>
+#include <vector>
 /***************************  General include ************************************/
 #include "config.hpp"
 #include "typedefs.hpp"
@@ -48,6 +49,7 @@
 #include "procarea_rune_fragments.hpp"
 #include "procarea_balance.hpp"
 #include "procarea.hpp"
+#include "snew.hpp"
 #include "mail.hpp"
 #include "mindskills1.hpp"
 #include "mobact.hpp"
@@ -4999,17 +5001,30 @@ OBJSPECIAL_FUNC(thion_loader) {
  * applicato ad alcuna statistica: nessun cambio al formato del personaggio.
  * 0 = nessuna caccia armata.
  * Codifica: 1 + tipo*QUEST_DESC_TYPE_MUL + zona*QUEST_DESC_ZONE_MUL + offset_vnum
- * (offset in [0,99], tipo: 0 caccia, 1 salvataggio, altri futuri). */
+ * (offset in [0,99], tipo: 0 caccia, 1 salvataggio, altri futuri).
+ * A quest conclusa si somma QUEST_DESC_DONE_MUL: il modifier viene salvato col
+ * personaggio, quindi "conclusa" sopravvive a quit e riavvio (il set in memoria
+ * g_quest_completed no). Le funzioni QuestDesc* tolgono il flag prima di
+ * decodificare. Massimo ~1.3e8, dentro l'int del modifier. */
 static constexpr int QUEST_DESC_ZONE_MUL = 100;
 static constexpr int QUEST_DESC_TYPE_MUL = 10000000;
+static constexpr int QUEST_DESC_DONE_MUL = 100000000;
 
 static int QuestDescPack(int qtype, int zone_idx, int vnum_off) {
     return 1 + (qtype * QUEST_DESC_TYPE_MUL) + (zone_idx * QUEST_DESC_ZONE_MUL) + vnum_off;
 }
 static bool QuestDescValid(long m)  { return m > 0; }
-static int  QuestDescType(long m)   { return static_cast<int>((m - 1) / QUEST_DESC_TYPE_MUL); }
-static int  QuestDescZone(long m)   { return static_cast<int>(((m - 1) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
-static int  QuestDescOffset(long m) { return static_cast<int>((m - 1) % QUEST_DESC_ZONE_MUL); }
+static long QuestDescBase(long m)   { return (m - 1) % QUEST_DESC_DONE_MUL; }  /* senza flag conclusa */
+static bool QuestDescDone(long m)   { return m > QUEST_DESC_DONE_MUL; }  /* (m-1)/DONE_MUL >= 1, senza aritmetica con segno */
+static int  QuestDescType(long m)   { return static_cast<int>(QuestDescBase(m) / QUEST_DESC_TYPE_MUL); }
+/* Il campo "zona" del descrittore e' una chiave d'area: zona_runtime +
+ * QUEST_AREA_MUL * sotto-area (utility.hpp). QuestDescArea la restituisce
+ * intera (nome, rotta, tier, stanza di spawn); QuestDescZone solo la zona di
+ * runtime (confronti con room->zone). I descrittori salvati prima delle
+ * sotto-aree hanno sotto-area 0 e restano validi. */
+static int  QuestDescArea(long m)   { return static_cast<int>((QuestDescBase(m) % QUEST_DESC_TYPE_MUL) / QUEST_DESC_ZONE_MUL); }
+static int  QuestDescZone(long m)   { return QuestDescArea(m) % QUEST_AREA_MUL; }
+static int  QuestDescOffset(long m) { return static_cast<int>(QuestDescBase(m) % QUEST_DESC_ZONE_MUL); }
 
 /* Affect STATUS_QUEST sul personaggio (nullptr se assente). */
 static struct affected_type* QuestAffect(struct char_data* ch) {
@@ -5035,6 +5050,9 @@ static struct char_data* QuestRealSelf(struct char_data* ch) {
 /* PRNG deterministico (xorshift32) sul seed: stessa base => stesso
  * vnum/nome/descrizione ad ogni respawn/relog, senza memorizzare stringhe. */
 static unsigned int QuestSeed(struct char_data* ch, long descriptor) {
+    if(descriptor > 0) {
+        descriptor = 1 + QuestDescBase(descriptor);  /* stessa identita' prima e dopo la conclusione */
+    }
     unsigned int h = 2166136261u;  /* FNV-1a sul nome del personaggio */
     const char* nm = (ch && ch->player.name) ? ch->player.name : "?";
     for(const char* p = nm; *p; ++p) {
@@ -5067,59 +5085,283 @@ static std::string QuestMobName(unsigned int seed) {
     return out;
 }
 
-/* Stanza casuale dentro una zona (vnum-range della zona), -1 se nessuna valida. */
-static int QuestRandomRoomInZone(int zone_idx) {
-    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+/* --- Raggiungibilita' a piedi dal Crocevia -------------------------------
+ * Calcolata una volta (all'avvio, o al primo uso) allagando il mondo a partire
+ * da Il Crocevia. Regole: non si attraversano le deathtrap; si puo' usare al
+ * massimo UNA chiave diversa (la stessa puo' aprire piu' porte), e solo se la
+ * chiave esiste; porte normali, segrete e a meccanismo (open_cmd) si passano;
+ * le stanze teleport portano alla loro destinazione. Le stanze SECT_TREE non
+ * si attraversano (serve l'incantesimo tree travel), quindi resta fuori anche
+ * tutto cio' che sta solo dietro di esse. Una seconda mappa, che gli alberi li
+ * attraversa, vale per chi ha tree travel di classe (QuestCanTreeTravel).
+ * Lo stato delle porte e' quello dei reset di zona (comandi D), non quello del
+ * momento: le zone si resettano solo al primo ingresso di un giocatore.
+ * Serve a non istanziare prede, dispersi e oggetti in stanze dove il questante
+ * non puo' arrivare, senza dover curare a mano liste di vnum. */
+static constexpr long QUEST_HUB_ROOM = 3087;
+static std::unordered_set<long> g_quest_reach;       /* a piedi, senza tree travel */
+static std::unordered_set<long> g_quest_reach_tree;  /* come sopra, ma attraversando gli alberi */
+static bool g_quest_reach_built = false;
+static bool g_quest_reach_valid = false;
+
+/* Una passata: allaga dal Crocevia e riempie 'seen'. key_ok e' il vnum dell'unica
+ * chiave ammessa (-1: nessuna). 'frontier', se non nullo, raccoglie le chiavi
+ * (esistenti) delle porte a chiave incontrate e lasciate chiuse. */
+static void QuestReachFlood(const std::unordered_map<long long, int>& door_state, long key_ok, bool tree_ok,
+                            std::unordered_set<long>& seen, std::unordered_set<long>* frontier) {
+    std::vector<long> todo;
+    todo.push_back(QUEST_HUB_ROOM);
+    seen.insert(QUEST_HUB_ROOM);
+    const auto visit = [&todo, &seen, tree_ok](long to) {
+        const struct room_data* const dest = real_roomp(to);
+        if(dest == nullptr || IS_SET(dest->room_flags, DEATH)) {
+            return;
+        }
+        if(!tree_ok && dest->sector_type == SECT_TREE) {
+            return;  /* RawMove: negli alberi si entra e si esce solo con tree travel */
+        }
+        if(seen.insert(to).second) {
+            todo.push_back(to);
+        }
+    };
+    while(!todo.empty()) {
+        const long cur = todo.back();
+        todo.pop_back();
+        const struct room_data* const rp = real_roomp(cur);
+        if(rp == nullptr || IS_SET(rp->room_flags, DEATH)) {
+            continue;
+        }
+        for(int d = 0; d < 6; d++) {
+            const struct room_direction_data* const ex = rp->dir_option[d];
+            if(ex == nullptr || ex->to_room <= 0) {
+                continue;
+            }
+            const auto it = door_state.find(static_cast<long long>(cur) * 8 + d);
+            const bool has_reset = (it != door_state.end());
+            const bool locked = has_reset ? (it->second == 2) : (IS_SET(ex->exit_info, EX_LOCKED) != 0);
+            const bool closed = has_reset ? (it->second >= 1) : (IS_SET(ex->exit_info, EX_CLOSED) != 0);
+            if(locked) {
+                const long key = ex->key;
+                if(key <= 0 || real_object(static_cast<int>(key)) < 0) {
+                    continue;  /* chiave inesistente: muro */
+                }
+                if(key != key_ok) {
+                    if(frontier != nullptr) {
+                        frontier->insert(key);
+                    }
+                    continue;  /* servirebbe un'altra chiave */
+                }
+            }
+            if(closed && ex->open_cmd != -1 && ex->open_cmd <= 0) {
+                continue;  /* comando di apertura non valido: non si apre */
+            }
+            visit(ex->to_room);
+        }
+        if(rp->tele_targ > 0 && rp->tele_targ != rp->number) {
+            visit(rp->tele_targ);
+        }
+    }
+}
+
+void QuestReachabilityBuild() {
+    g_quest_reach.clear();
+    g_quest_reach_tree.clear();
+    g_quest_reach_built = true;
+    g_quest_reach_valid = false;
+    if(real_roomp(QUEST_HUB_ROOM) == nullptr) {
+        mudlog(LOG_ERROR, "Quest: stanza %ld (Crocevia) assente, filtro raggiungibilita' disattivato.", QUEST_HUB_ROOM);
+        return;
+    }
+    /* stato porte dai reset: chiave mappa = stanza*8 + direzione; 0 aperta, 1 chiusa, 2 a chiave */
+    std::unordered_map<long long, int> door_state;
+    for(int z = 0; z <= top_of_zone_table; z++) {
+        const reset_com* const cmds = zone_table[z].cmd;
+        if(cmds == nullptr) {
+            continue;
+        }
+        for(int i = 0; cmds[i].command != 'S'; i++) {
+            if(cmds[i].command == 'D') {
+                door_state[static_cast<long long>(cmds[i].arg1) * 8 + cmds[i].arg2] = cmds[i].arg3;
+            }
+        }
+    }
+    /* 1) senza chiavi; 2) per ogni chiave vista sul bordo, una passata con quella sola
+     * chiave: l'unione e' cio' che si raggiunge con al massimo UNA chiave diversa.
+     * Il tutto due volte: senza e con tree travel. */
+    int no_key = 0;
+    for(int pass = 0; pass < 2; pass++) {
+        const bool tree_ok = (pass == 1);
+        std::unordered_set<long>& out = tree_ok ? g_quest_reach_tree : g_quest_reach;
+        std::unordered_set<long> frontier;
+        QuestReachFlood(door_state, -1, tree_ok, out, &frontier);
+        if(!tree_ok) {
+            no_key = static_cast<int>(out.size());
+        }
+        for(const long key : frontier) {
+            std::unordered_set<long> with_key;
+            QuestReachFlood(door_state, key, tree_ok, with_key, nullptr);
+            out.insert(with_key.begin(), with_key.end());
+        }
+    }
+    g_quest_reach_valid = true;
+    mudlog(LOG_CHECK, "Quest: stanze raggiungibili dal Crocevia: %d senza chiavi, %d con al massimo una chiave, %d con tree travel.",
+           no_key, static_cast<int>(g_quest_reach.size()), static_cast<int>(g_quest_reach_tree.size()));
+}
+
+/* tree_ok: il questante sa lanciare tree travel (vedi QuestCanTreeTravel). */
+bool QuestRoomReachable(long vnum, bool tree_ok) {
+    if(!g_quest_reach_built) {
+        QuestReachabilityBuild();
+    }
+    if(!g_quest_reach_valid) {
+        return true;  /* nessuna mappa: non filtro nulla */
+    }
+    return (tree_ok ? g_quest_reach_tree : g_quest_reach).count(vnum) > 0;
+}
+
+/* Il personaggio ha tree travel di suo: druido tra le classi, al livello
+ * dell'incantesimo (8, vedi spell_list.cpp). Solo PG. */
+bool QuestCanTreeTravel(struct char_data* ch) {
+    return ch != nullptr && IS_PC(ch) && HasClass(ch, CLASS_DRUID)
+        && GET_LEVEL(ch, DRUID_LEVEL_IND) >= 8;
+}
+
+/* Stanze della zona di runtime di 'from' raggiungibili senza uscirne (porte
+ * nello stato attuale: una chiusa a chiave passa solo se la chiave esiste).
+ * In caccia uscire dalla zona fa fallire l'incarico: il bersaglio deve stare in
+ * un pezzo di zona collegato a quello in cui il questante e' entrato. Alcune
+ * zone sono fatte di pezzi uniti solo passando da altre zone (es. le Strade
+ * Carovaniere attorno al Crocevia). */
+static void QuestLinkedInZone(long from, bool tree_ok, std::unordered_set<long>& out) {
+    const struct room_data* const start = real_roomp(from);
+    if(start == nullptr) {
+        return;
+    }
+    const long zone = start->zone;
+    std::vector<long> todo;
+    todo.push_back(from);
+    out.insert(from);
+    const auto visit = [&todo, &out, zone, tree_ok](long to) {
+        const struct room_data* const dest = real_roomp(to);
+        if(dest == nullptr || dest->zone != zone || IS_SET(dest->room_flags, DEATH)) {
+            return;
+        }
+        if(!tree_ok && dest->sector_type == SECT_TREE) {
+            return;
+        }
+        if(out.insert(to).second) {
+            todo.push_back(to);
+        }
+    };
+    while(!todo.empty()) {
+        const long cur = todo.back();
+        todo.pop_back();
+        const struct room_data* const rp = real_roomp(cur);
+        if(rp == nullptr) {
+            continue;
+        }
+        for(int d = 0; d < 6; d++) {
+            const struct room_direction_data* const ex = rp->dir_option[d];
+            if(ex == nullptr || ex->to_room <= 0) {
+                continue;
+            }
+            if(IS_SET(ex->exit_info, EX_LOCKED) && (ex->key <= 0 || real_object(static_cast<int>(ex->key)) < 0)) {
+                continue;
+            }
+            if(IS_SET(ex->exit_info, EX_CLOSED) && ex->open_cmd != -1 && ex->open_cmd <= 0) {
+                continue;
+            }
+            visit(ex->to_room);
+        }
+        if(rp->tele_targ > 0 && rp->tele_targ != rp->number) {
+            visit(rp->tele_targ);
+        }
+    }
+}
+
+/* true se vnum e' una stanza adatta a ospitare preda, disperso o oggetto. */
+static bool QuestSpawnRoomOk(int vnum, int area_key, bool tree_ok) {
+    struct room_data* rp = real_roomp(vnum);
+    if(rp == nullptr || rp->zone != area_key % QUEST_AREA_MUL) {
+        return false;
+    }
+    /* dentro una delle righe dell'area: i pezzi lasciati fuori dai sotto-range
+     * (parti oltre l'acqua, pezzi di zona con un altro nome) non sono meta */
+    if(!QuestRoomInArea(vnum, area_key)) {
+        return false;
+    }
+    /* stanza effettivamente usata: deve avere una descrizione pertinente
+     * (molte stanze nei range sono segnaposto inutilizzati, desc vuota) */
+    if(rp->description == nullptr || strlen(rp->description) < 10) {
+        return false;
+    }
+    /* no_mob/deathtrap/private/peaceful e stanze teleport */
+    if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
+        return false;
+    }
+    /* niente spawn in stanze subacquee */
+    if(rp->sector_type == SECT_UNDERWATER) {
+        return false;
+    }
+    /* niente stanze teleport, con o senza conteggio: il pulse sposterebbe
+     * preda/disperso/oggetto nella destinazione (a volte una deathtrap) */
+    if(rp->tele_targ > 0 || IS_SET(TELE_COUNT, rp->tele_mask)) {
+        return false;
+    }
+    /* il questante deve poterci arrivare a piedi dal Crocevia */
+    if(!QuestRoomReachable(vnum, tree_ok)) {
+        return false;
+    }
+    /* serve almeno un'uscita: evita stanze scollegate dal mondo */
+    bool has_exit = false;
+    for(int d = 0; d < 6; d++) {
+        if(rp->dir_option[d]) { has_exit = true; break; }
+    }
+    if(!has_exit) {
+        return false;
+    }
+    /* la stanza di caricamento non deve contenere altri mob (ne' aggressivi
+     * ne' boss ne' innocui): deve essere "pulita" per la preda/il disperso */
+    bool has_mob = false;
+    for(struct char_data* p = rp->people; p; p = p->next_in_room) {
+        if(IS_MOB(p)) {
+            has_mob = true;
+            break;
+        }
+    }
+    if(has_mob) {
+        return false;
+    }
+    return true;
+}
+
+/* Stanza casuale dentro un'area quest (range della sotto-area), -1 se nessuna
+ * valida. Con 'only' la scelta e' limitata a quell'insieme di stanze. */
+static int QuestRandomRoomInZone(int area_key, bool tree_ok, const std::unordered_set<long>* only = nullptr) {
+    /* area_key: chiave d'area (zona + sotto-area). La stanza si pesca nel range
+     * della sotto-area, che sta sempre dentro la zona di runtime. */
+    int lo = 0;
+    int hi = -1;
+    if(!QuestAreaRange(area_key, &lo, &hi)) {
         return -1;
     }
-    const int lo = zone_table[zone_idx].bottom;
-    const int hi = zone_table[zone_idx].top;
-    if(hi < lo) {
-        return -1;
+    if(only != nullptr) {
+        std::vector<int> cand;
+        for(const long v : *only) {
+            if(v >= lo && v <= hi && QuestSpawnRoomOk(static_cast<int>(v), area_key, tree_ok)) {
+                cand.push_back(static_cast<int>(v));
+            }
+        }
+        if(cand.empty()) {
+            return -1;
+        }
+        return cand[number(0, static_cast<int>(cand.size()) - 1)];
     }
     for(int tries = 0; tries < 300; tries++) {
         const int vnum = number(lo, hi);
-        struct room_data* rp = real_roomp(vnum);
-        if(rp == nullptr || rp->zone != zone_idx) {
-            continue;
+        if(QuestSpawnRoomOk(vnum, area_key, tree_ok)) {
+            return vnum;
         }
-        /* stanza effettivamente usata: deve avere una descrizione pertinente
-         * (molte stanze nei range sono segnaposto inutilizzati, desc vuota) */
-        if(rp->description == nullptr || strlen(rp->description) < 10) {
-            continue;
-        }
-        /* no_mob/deathtrap/private/peaceful e stanze teleport */
-        if(IS_SET(rp->room_flags, NO_MOB|DEATH|PRIVATE|PEACEFUL)) {
-            continue;
-        }
-        /* niente spawn in stanze subacquee */
-        if(rp->sector_type == SECT_UNDERWATER) {
-            continue;
-        }
-        if(IS_SET(TELE_COUNT, rp->tele_mask)) {
-            continue;
-        }
-        /* serve almeno un'uscita: evita stanze scollegate dal mondo */
-        bool has_exit = false;
-        for(int d = 0; d < 6; d++) {
-            if(rp->dir_option[d]) { has_exit = true; break; }
-        }
-        if(!has_exit) {
-            continue;
-        }
-        /* la stanza di caricamento non deve contenere altri mob (ne' aggressivi
-         * ne' boss ne' innocui): deve essere "pulita" per la preda/il disperso */
-        bool has_mob = false;
-        for(struct char_data* p = rp->people; p; p = p->next_in_room) {
-            if(IS_MOB(p)) {
-                has_mob = true;
-                break;
-            }
-        }
-        if(has_mob) {
-            continue;
-        }
-        return vnum;
     }
     return -1;
 }
@@ -5187,8 +5429,17 @@ static bool QuestBadAreaName(const char* nm);  /* fwd */
 
 /* Nome della zona dato il suo indice: cerca la prima stanza reale del range
  * e ne ricava il nome con zonename_by_room. nullptr se la zona non ha stanze. */
-static const char* QuestZoneNameByIndex(int zone_idx) {
-    if(zone_idx < 0 || zone_idx > top_of_zone_table) {
+static const char* QuestZoneNameByIndex(int area_key) {
+    if(area_key < 0) {
+        return nullptr;
+    }
+    /* area quest: nome gdr della sua riga (sotto-area compresa) */
+    const char* const an = QuestAreaName(area_key);
+    if(an != nullptr) {
+        return an;
+    }
+    const int zone_idx = area_key % QUEST_AREA_MUL;
+    if(zone_idx > top_of_zone_table) {
         return nullptr;
     }
     for(int v = zone_table[zone_idx].bottom; v <= zone_table[zone_idx].top; v++) {
@@ -5211,7 +5462,7 @@ std::string QuestHintLine(struct char_data* ch) {
         return {};
     }
     const int qtype = QuestDescType(af->modifier);
-    const int zone_idx = QuestDescZone(af->modifier);
+    const int zone_idx = QuestDescArea(af->modifier);
     const char* zname = QuestZoneNameByIndex(zone_idx);
     if(zname == nullptr || QuestBadAreaName(zname)) {
         zname = "terre lontane";
@@ -5247,10 +5498,11 @@ static bool QuestBadAreaName(const char* nm) {
 }
 
 /* Sceglie una stanza bersaglio in una zona con nome reale (non "free"/speciale).
- * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = zona. */
+ * Ritorna il vnum della room (per nome area e seed) o -1; *zone_out = chiave
+ * d'area (zona di runtime + sotto-area), da passare a QuestDescPack. */
 static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_only) {
     for(int tries = 0; tries < 80; tries++) {
-        const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only);
+        const int r = RandomRoomByLevel(GetMaxLevel(ch), rescue_only, !rescue_only && QuestCanTreeTravel(ch));
         struct room_data* rp = real_roomp(r);
         if(rp == nullptr) {
             continue;
@@ -5258,7 +5510,7 @@ static int QuestPickTargetRoom(struct char_data* ch, int* zone_out, bool rescue_
         if(QuestBadAreaName(zonename_by_room(r))) {
             continue;
         }
-        *zone_out = rp->zone;
+        *zone_out = QuestAreaKeyByVnum(r);  /* chiave d'area: zona + sotto-area */
         return r;
     }
     return -1;
@@ -5307,6 +5559,11 @@ void QuestHintResetGiven(struct char_data* ch) {
 static std::unordered_set<std::string> g_quest_completed;
 bool QuestIsCompleted(struct char_data* ch) {
     if(ch == nullptr) { return false; }
+    /* flag salvato nel descrittore: vale anche dopo quit/rientro e riavvio */
+    const struct affected_type* const af = QuestAffect(ch);
+    if(af != nullptr && QuestDescDone(af->modifier)) {
+        return true;
+    }
     const char* k = QuestHintKey(ch);
     return k != nullptr && g_quest_completed.count(k) > 0;
 }
@@ -5314,6 +5571,10 @@ static void QuestMarkCompleted(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
     if(k != nullptr) { g_quest_completed.insert(k); }
+    struct affected_type* const af = QuestAffect(ch);
+    if(af != nullptr && QuestDescValid(af->modifier) && !QuestDescDone(af->modifier)) {
+        af->modifier += QUEST_DESC_DONE_MUL;  /* persistente: salvato col personaggio */
+    }
 }
 static void QuestClearCompleted(struct char_data* ch) {
     if(ch == nullptr) { return; }
@@ -5325,9 +5586,11 @@ static void QuestClearCompleted(struct char_data* ch) {
  * Quando la preda scende sotto il 20% HP si tira un dado; se passa, entrambi
  * smettono di combattere e la preda offre un patto (vedi MobCaccia). */
 static const int QUEST_PARLEY_PCT     = 20;   /* prob. di offerta parley su preda squarciata */
-static const int QUEST_PARLEY_TIMEOUT = 10;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
+static const int QUEST_PARLEY_TIMEOUT = 15;   /* tick (~9s l'uno) prima che la preda attacchi da sola */
 static std::unordered_map<std::string, int> g_quest_parley;    /* key -> tick dall'offerta */
 static std::unordered_set<std::string> g_quest_parley_rolled;  /* key -> dado gia' tirato */
+static std::unordered_map<std::string, float> g_quest_entry_power; /* key -> potenza d'ingresso best-owned (ProcAreaPowerIndex) */
+static std::unordered_set<std::string> g_quest_transport_used; /* key -> ha usato una spell di trasporto nella quest */
 
 static bool QuestParleyActive(struct char_data* ch) {
     if(ch == nullptr) { return false; }
@@ -5371,7 +5634,43 @@ static void QuestParleyMarkRolled(struct char_data* ch) {
 static void QuestParleyForgetAll(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
-    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); }
+    if(k != nullptr) { g_quest_parley.erase(k); g_quest_parley_rolled.erase(k); g_quest_entry_power.erase(k); g_quest_transport_used.erase(k); }
+}
+
+/* ---- Potenza d'ingresso della caccia (parita' con le dimensioni effimere) ----
+ * Registrata alla scalatura della preda; usata dal gate per-slot per consentire
+ * qualsiasi cambio eq che non accresca il potenziale oltre quello d'ingresso. */
+bool procarea_weapon_wieldable(struct char_data* ch, struct obj_data* obj);  /* snew.cpp */
+static constexpr float QUEST_HUNT_WEAR_POWER_SLACK = 75.0f;  /* stesso margine della Dimensione Effimera */
+
+static void QuestEntryPowerSet(struct char_data* ch) {
+    if(ch == nullptr) { return; }
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_entry_power[k] = ProcAreaPowerIndex(ch); }
+}
+static bool QuestEntryPowerGet(struct char_data* ch, float& out) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    if(k == nullptr) { return false; }
+    auto it = g_quest_entry_power.find(k);
+    if(it == g_quest_entry_power.end()) { return false; }
+    out = it->second;
+    return true;
+}
+
+/* Trasporto: segnato quando il questante lancia una spell/potere di trasporto
+ * durante la quest; al premio da' +1 banda (entro il tier) chi non l'ha usato. */
+void QuestNoteTransportUsed(struct char_data* ch) {
+    if(ch == nullptr || !IS_PC(ch)) { return; }
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) { return; }  /* nessuna quest attiva */
+    const char* k = QuestHintKey(ch);
+    if(k != nullptr) { g_quest_transport_used.insert(k); }
+}
+static bool QuestTransportUsed(struct char_data* ch) {
+    if(ch == nullptr) { return false; }
+    const char* k = QuestHintKey(ch);
+    return k != nullptr && g_quest_transport_used.count(k) > 0;
 }
 
 /* Trigger del parley "squarciato" (solo caccia). Chiamato dall'EVENT_TICK di
@@ -5394,6 +5693,17 @@ void QuestHuntTryParley(struct char_data* mob) {
         if(mob->specials.fighting) { stop_fighting(mob); }
         if(t->specials.fighting)   { stop_fighting(t); }  /* evita SYSERR se t non sta gia' combattendo */
         QuestParleyEnter(t);
+        /* Il questante puo' essere ancora in lag (bash, disarm...) e avere in
+         * coda comandi scritti durante il combattimento: eseguiti dopo l'offerta,
+         * conterebbero come "altra azione" e la preda attaccherebbe prima del
+         * nod. Tolgo il lag pregresso e scarto i comandi in coda. */
+        if(t->desc != nullptr) {
+            t->desc->wait = 1;
+            char pending[MAX_STRING_LENGTH];
+            while(get_from_q(&t->desc->input, pending)) {
+                /* scarto i comandi in coda */
+            }
+        }
         send_to_char("\n\r$c0014Il combattimento si placa per un istante, l'aria e' tesa....$c0007\n\r", t);
         /* Proposta recapitata col send_to_char diretto (canale garantito): do_tell
          * verrebbe soppresso se la preda e' cieca/silenziata/stunnata/addormentata
@@ -5495,6 +5805,16 @@ int QuestTargetZoneIndex(struct char_data* ch) {
     return QuestDescZone(af->modifier);
 }
 
+/* Chiave d'area (zona + sotto-area) della quest attiva su ch, o -1: per nome
+ * e rotta dell'atlante. */
+int QuestTargetAreaKey(struct char_data* ch) {
+    struct affected_type* af = QuestAffect(ch);
+    if(af == nullptr || !QuestDescValid(af->modifier)) {
+        return -1;
+    }
+    return QuestDescArea(af->modifier);
+}
+
 /* Crea e consegna una pagina dell'atlante con le direzioni (a piedi) dal Crocevia
  * all'ingresso della zona zone_idx. Ritorna l'oggetto (per il gesto di consegna)
  * o nullptr se non c'e' rotta per quella zona o l'oggetto base non e' nel mondo. */
@@ -5582,6 +5902,40 @@ static void QuestDustCarriedPapers(struct char_data* ch) {
  * avversario caster puro (monoclasse): -2 bande; cumulabili. */
 static const float QUEST_DIFFICULTY_BAND = 0.80f;  /* ogni banda in meno ~= -20% */
 
+/* Media dado-danno dell'arma impugnabile piu' forte posseduta (mano, inventario,
+ * contenitori), come la potenza d'ingresso delle effimere: la preda e' tarata sul
+ * massimo potenziale del PG, cosi' cambiare arma in gioco non banalizza la caccia. */
+static void QuestScanBestWeaponDice(struct char_data* ch, struct obj_data* list,
+                                    int depth, int& best) {
+    if(depth > 3) { return; }
+    for(struct obj_data* o = list; o != nullptr; o = o->next_content) {
+        if(GET_ITEM_TYPE(o) == ITEM_WEAPON && procarea_weapon_wieldable(ch, o)) {
+            const int avg = o->obj_flags.value[1] * (o->obj_flags.value[2] + 1) / 2;
+            if(avg > best) { best = avg; }
+        }
+        if(GET_ITEM_TYPE(o) == ITEM_CONTAINER && o->contains != nullptr) {
+            QuestScanBestWeaponDice(ch, o->contains, depth + 1, best);
+        }
+    }
+}
+static int QuestBestOwnedWeaponDiceAvg(struct char_data* ch) {
+    if(ch == nullptr) { return 0; }
+    int best = 0;
+    if(struct obj_data* w = WIELDING(ch)) {
+        if(GET_ITEM_TYPE(w) == ITEM_WEAPON) {
+            best = w->obj_flags.value[1] * (w->obj_flags.value[2] + 1) / 2;
+        }
+    }
+    QuestScanBestWeaponDice(ch, ch->carrying, 0, best);
+    for(int i = 0; i < MAX_WEAR; i++) {
+        struct obj_data* worn = ch->equipment[i];
+        if(worn != nullptr && worn->contains != nullptr) {
+            QuestScanBestWeaponDice(ch, worn->contains, 1, best);
+        }
+    }
+    return best;
+}
+
 static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_tgt) {
     const int lvl = GetMaxLevel(ch);
     const bool caster = OnlyClass(ch, CLASS_MAGIC_USER | CLASS_DRUID | CLASS_CLERIC |
@@ -5623,11 +5977,7 @@ static void QuestScaleHuntTarget(struct char_data* ch, struct char_data* quest_t
     if(caster) {
         hp_mob = static_cast<int>(lvl * 22 * HPFACT);
     } else {
-        int weap_avg = 0;
-        if(WIELDING(ch)) {
-            const struct obj_data* w = WIELDING(ch);
-            weap_avg = w->obj_flags.value[1] * (w->obj_flags.value[2] + 1) / 2;
-        }
+        const int   weap_avg   = QuestBestOwnedWeaponDiceAvg(ch);  /* arma piu' forte posseduta (parita' effimera) */
         const int   pg_dmg_hit = std::max(1, weap_avg + GET_DAMROLL(ch));
         const int   attacks    = std::clamp(1 + lvl / 20, 1, 4);  /* stima attacchi/round */
         const float pg_dps     = PG_HIT * static_cast<float>(pg_dmg_hit) * static_cast<float>(attacks);
@@ -5788,7 +6138,8 @@ void EndQuest(struct char_data* ch, bool failed) {
         if(rp && rp->people) {
             act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
         }
-        extract_char(mob);
+        /* mob puo' essere il killer di ch, ancora dentro il colpo: non liberarlo ora */
+        extract_char_deferred(mob);
     }
 
     if(affected_by_spell(ch, STATUS_QUEST)) {
@@ -5840,7 +6191,7 @@ static bool QuestMapTruncated(struct char_data* t) {
     if(af == nullptr || !QuestDescValid(af->modifier)) {
         return false;
     }
-    const char* route = QuestAtlasRoute(QuestDescZone(af->modifier));
+    const char* route = QuestAtlasRoute(QuestDescArea(af->modifier));
     return route != nullptr && strstr(route, "la mappa si interrompe") != nullptr;
 }
 
@@ -5861,7 +6212,7 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
      * solo l'uso effettivo dell'indizio. */
     if(QuestHintAlreadyGiven(t)) {
         pct /= 2;
-        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda, e niente sacca del mercenario.$c0007\n\r", t);
     }
     const long long gold = QuestScalePct(base[0], pct);
     const long long xp   = QuestScalePct(base[1], pct);
@@ -5924,15 +6275,15 @@ static constexpr int QUEST_RECORD_MAX_TICKS = 2;
 /* Premio extra "sacca del mercenario", per chi conclude la quest in tempo
  * RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell). Indipendente da oro/
  * xp/rune: va anche agli immortali (per i test). Contenuto cumulativo:
- *   - POZIONI (tutti i livelli): senza indizio 40% tre pozioni; con indizio 50%
- *     una pozione (altrimenti nulla);
- *   - GEMMA (solo >= 51, senza indizio): 10% (achievement, no granato/diamante);
- *   - EQUIP (solo pkiller): tiro a parte 50% (25% con indizio), un oggetto come
+ *   - POZIONI (tutti i livelli): 40% tre pozioni;
+ *   - GEMMA (solo >= 51): 10% (achievement, no granato/diamante);
+ *   - EQUIP (solo pkiller): tiro a parte 50%, un oggetto come
  *     una dimensione effimera solo (procarea_mint_quest_reward).
+ * Chi ha chiesto l'indizio non riceve la sacca.
  * La sacca si istanzia se esce qualcosa; altrimenti i singoli vanno al PG. */
 static void QuestTryRecordChest(struct char_data* t) {
-    if(t == nullptr) {
-        return;
+    if(t == nullptr || QuestHintAlreadyGiven(t)) {
+        return;  /* con l'indizio niente sacca */
     }
     struct affected_type* af = QuestAffect(t);
     if(af == nullptr) {
@@ -5940,7 +6291,6 @@ static void QuestTryRecordChest(struct char_data* t) {
     }
     const int lvl   = GetMaxLevel(t);
     const int qtype = QuestDescValid(af->modifier) ? QuestDescType(af->modifier) : 0;
-    const bool hint = QuestHintAlreadyGiven(t);
 
     /* tempo record (tick trascorsi sullo spell quest, 1 tick = 75s): caccia 2,
      * ricerca 3, salvataggio 4. */
@@ -5954,11 +6304,7 @@ static void QuestTryRecordChest(struct char_data* t) {
     int gem_vnum = -1;
     int n_pot = 0;
     const int roll = number(1, 100);
-    if(hint) {
-        if(roll <= 50) {
-            n_pot = 1;  /* indizio: 50% nulla, 50% una sola pozione */
-        }
-    } else if(roll <= 10 && lvl >= 51) {
+    if(roll <= 10 && lvl >= 51) {
         /* gemma solo >= 51; gemme achievement escluse granato (19533) e diamante (19537) */
         static const int gems[] = {
             19509, 19510, 19511, 19512, 19513, 19514, 19515, 19516, 19517, 19518,
@@ -5970,13 +6316,20 @@ static void QuestTryRecordChest(struct char_data* t) {
         n_pot = 3;  /* 40% tre pozioni */
     }
 
-    /* equip: tiro a parte, pkiller (immortali inclusi per i test); 50% (25% se
-     * chiesto l'indizio). Oggetto come una dimensione effimera solo (vedi
+    /* equip: tiro a parte, pkiller (immortali inclusi per i test); 50%.
+     * Oggetto come una dimensione effimera solo (vedi
      * procarea_mint_quest_reward). */
     struct obj_data* equip = nullptr;
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
-        if(number(1, 100) <= (hint ? 25 : 50)) {
-            equip = procarea_mint_quest_reward(t, qtype, QuestZoneBandMalus(QuestDescZone(af->modifier)));
+        if(number(1, 100) <= 50) {
+            int zmalus = QuestZoneRewardMalus(QuestDescArea(af->modifier));
+            /* Bonus monoclasse: +1 banda nelle quest caccia (qualsiasi classe singola). */
+            if(HowManyClasses(t) == 1 && qtype == 0) {
+                zmalus -= 1;
+            }
+            if(!QuestTransportUsed(t)) { zmalus -= 1; }  /* bonus: nessuna spell di trasporto usata */
+            if(zmalus < 0) { zmalus = 0; }  /* cap: i bonus non superano il pieno (Tier 1) */
+            equip = procarea_mint_quest_reward(t, qtype, zmalus);
         }
     }
 
@@ -6116,7 +6469,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
 
     const int qtype    = QuestDescType(af->modifier);
     const bool rescue  = (qtype == 1);
-    const int zone_idx = QuestDescZone(af->modifier);
+    const int zone_idx = QuestDescArea(af->modifier);  /* chiave d'area: spawn nella sotto-area */
     const int vnum     = QUEST_ZONE + QuestDescOffset(af->modifier);
 
     if(real_mobile(vnum) < 0) {
@@ -6125,8 +6478,10 @@ static void QuestSpawnTarget(struct char_data* ch) {
         return;
     }
 
-    AssignMob(vnum, rescue ? MobSalvataggio : MobCaccia,
-              rescue ? "MobSalvataggio" : "MobCaccia", "");
+    /* Un solo proc per tutti i template: il tipo lo decide l'istanza (vedi
+     * MobQuestFissa). mob_index[].func e' per prototipo e i template sono in
+     * comune fra caccia e salvataggio. */
+    AssignMob(vnum, MobQuestFissa, "MobQuestFissa", "");
 
     struct char_data* quest_tgt = read_mobile(real_mobile(vnum), REAL);
     if(quest_tgt == nullptr) {
@@ -6135,7 +6490,16 @@ static void QuestSpawnTarget(struct char_data* ch) {
         return;
     }
 
-    int dest = QuestRandomRoomInZone(zone_idx);
+    /* salvataggio: mai tra gli alberi, il disperso non potrebbe seguire */
+    const bool tree_ok = !rescue && QuestCanTreeTravel(ch);
+    /* prima scelta: una stanza collegata, senza uscire dalla zona, a quella da
+     * cui il questante e' appena entrato */
+    std::unordered_set<long> linked;
+    QuestLinkedInZone(ch->in_room, tree_ok, linked);
+    int dest = QuestRandomRoomInZone(zone_idx, tree_ok, &linked);
+    if(dest < 0) {
+        dest = QuestRandomRoomInZone(zone_idx, tree_ok);  /* nessuna collegata: come prima */
+    }
     if(dest < 0) {
         dest = ch->in_room;  /* fallback: stanza del questante */
     }
@@ -6187,6 +6551,7 @@ static void QuestSpawnTarget(struct char_data* ch) {
         }
     } else {
         QuestScaleHuntTarget(ch, quest_tgt);
+        QuestEntryPowerSet(ch);  /* snapshot potenza d'ingresso (best-owned) per il gate eq */
         /* preda pinnata nella zona: non deve uscire dall'area */
         SET_BIT(quest_tgt->specials.act, ACT_STAY_ZONE);
         SET_BIT(quest_tgt->specials.affected_by, AFF_FLYING);
@@ -6246,6 +6611,24 @@ bool QuestHuntGearLocked(struct char_data* ch) {
     return prp->zone == mrp->zone;
 }
 
+/* Gate di potenza al cambio eq durante la caccia (parita' effimera): consente
+ * qualsiasi variazione che non porti il potenziale del PG oltre quello d'ingresso
+ * (best-owned-weapon) + slack. Ri-impugnare la propria arma dopo un disarm o
+ * rimettere la borsa restano sotto il tetto; equipaggiare qualcosa di piu' forte
+ * dell'ingresso viene negato. Il remove non passa di qui (non alza mai la potenza).
+ * Chiamato da procarea_instance_wear_slot_allowed con lo slot gia' risolto. */
+bool QuestHuntWearSlotDenied(struct char_data* ch, struct obj_data* obj, int pos) {
+    if(ch == nullptr || obj == nullptr) { return false; }
+    if(!QuestHuntGearLocked(ch)) { return false; }  /* caccia attiva, preda spawnata, stessa zona */
+    float entry = 0.0f;
+    if(!QuestEntryPowerGet(ch, entry)) { return false; }
+    const float simulated = ProcAreaPowerIndexWithSlot(ch, pos, obj);
+    if(simulated <= entry + QUEST_HUNT_WEAR_POWER_SLACK) { return false; }
+    send_to_char("Non puoi accrescere il tuo potenziale oltre quello d'ingresso "
+                 "mentre dai la caccia alla tua preda!\n\r", ch);
+    return true;
+}
+
 /* Chiamata da char_to_room per ogni PC, cosi' da coprire TUTTI i modi di
  * entrare/uscire da una zona (camminata, portal, astral walk, transport via
  * tree/plant, doorway, skill psioniche, goto immortale): spawn della preda
@@ -6253,9 +6636,22 @@ bool QuestHuntGearLocked(struct char_data* ch) {
 static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t);
 static bool QuestRescueTryFollow(struct char_data* mob, struct char_data* t);
 
+/* Soppressione temporanea degli effetti quest all'ingresso stanza: la usa do_at
+ * (immortale/scrying), che con char_to_room sposta il PG solo per sbirciare e poi
+ * lo riporta indietro. Senza, 'look <dir>' su una stanza di un'altra zona farebbe
+ * fallire la caccia. Contatore (do_at puo' annidarsi). */
+static int g_quest_on_enter_suspend = 0;
+void QuestOnEnterSuspend(bool on) {
+    if(on) { g_quest_on_enter_suspend++; }
+    else if(g_quest_on_enter_suspend > 0) { g_quest_on_enter_suspend--; }
+}
+
 void QuestHuntOnEnterRoom(struct char_data* ch) {
     if(ch == nullptr || !IS_PC(ch)) {
         return;
+    }
+    if(g_quest_on_enter_suspend > 0) {
+        return;  /* spostamento transitorio (do_at / look <dir>): nessun effetto quest */
     }
     struct affected_type* af = QuestAffect(ch);
     if(af == nullptr || !QuestDescValid(af->modifier)) {
@@ -6379,7 +6775,7 @@ static bool QuestImmoForceComplete(struct char_data* ch, struct char_data* quest
     struct char_data* mob = ch->specials.quest_ref;
     unlink_quest_refs(ch);
     if(char_is_live(mob)) {
-        extract_char(mob);
+        extract_char_deferred(mob);
     }
     QuestRemovePlacedObject(ch, modifier);
 
@@ -6603,7 +6999,7 @@ MOBSPECIAL_FUNC(AssignQuest) {
                         return(TRUE);
                     }
 
-                    const int droom = QuestRandomRoomInZone(zone_idx);
+                    const int droom = QuestRandomRoomInZone(zone_idx, QuestCanTreeTravel(ch));
                     if(droom < 0) {
                         extract_obj(item);
                         snprintf(buf, sizeof(buf), "%s Al momento non ho ricerche da affidarti, torna piu' tardi.", GET_NAME(ch));
@@ -6789,6 +7185,24 @@ genera Thion.
 */
 
 
+/* Proc unico dei bersagli delle quest fisse. I template 9700+ sono condivisi
+ * fra caccia e salvataggio e il proc speciale si assegna al PROTOTIPO, non
+ * all'istanza: assegnando MobCaccia o MobSalvataggio ad ogni spawn, il secondo
+ * questante con lo stesso template cambiava il comportamento anche della preda
+ * (o del disperso) del primo, che alla morte non pagava. Qui il tipo viene
+ * letto dal descrittore del questante collegato a QUESTA istanza. */
+MOBSPECIAL_FUNC(MobQuestFissa) {
+    int qtype = 0;
+    if(mob != nullptr && char_is_live(mob->specials.quest_ref)) {
+        const struct affected_type* const qa = QuestAffect(mob->specials.quest_ref);
+        if(qa != nullptr && QuestDescValid(qa->modifier)) {
+            qtype = QuestDescType(qa->modifier);
+        }
+    }
+    return (qtype == 1) ? MobSalvataggio(ch, cmd, arg, mob, type)
+                        : MobCaccia(ch, cmd, arg, mob, type);
+}
+
 MOBSPECIAL_FUNC(MobCaccia) {
     struct affected_type* af;
     struct char_data* t;
@@ -6799,12 +7213,15 @@ MOBSPECIAL_FUNC(MobCaccia) {
 
     if(!char_is_live(mob->specials.quest_ref)) {
         unlink_quest_refs(mob);
+        if(type == EVENT_DEATH) {
+            mudlog(LOG_CHECK, "Quest: preda %s morta senza questante collegato, nessun premio.", GET_NAME(mob));
+        }
         if(type == EVENT_TICK) {
             rp = real_roomp(mob->in_room);
             if(rp && rp->people) {
                 act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, mob, 0, 0, TO_ROOM);
             }
-            extract_char(mob);
+            extract_char_deferred(mob);
         }
         return FALSE;
     }
@@ -6839,6 +7256,8 @@ MOBSPECIAL_FUNC(MobCaccia) {
                     x = GetMaxLevel(t)/2;
 
                     premio[0] = (x*20010)-((x-af->duration)*20000);
+                    const int  premio0_base = premio[0];               /* base pre-correzioni, per il floor */
+                    const bool eccellente   = (af->duration >= x - 2); /* eccellente = tempo record */
                     if(IS_PKILLER(t)) {
                         premio[1] = (x*100000)-((x-af->duration)*100000);
                     }
@@ -6857,6 +7276,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                             send_to_char("\n\r$c0014Non puoi affrontare una sfida con quando segui qualcuno.$c0007\n\r", t);
                         }
 
+                        mudlog(LOG_CHECK, "Quest: %s uccide la preda in gruppo, nessun premio.", GET_NAME(t));
                         return FALSE;
                     }
 
@@ -6893,8 +7313,8 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         mudlog(LOG_CHECK, "Eq value of %s decreased of %d",GET_NAME(t), x);
                         send_to_char("$c0011Tenendo conto che la tua sfida era superiore alle tue capacita'... $c0007\n\r", t);
 
-                        premio[0] += x*100;
-                        premio[1] += x*500;
+                        premio[0] -= x*100;   /* x<0: bonus +|x| (sfida piu' dura delle tue capacita') */
+                        premio[1] -= x*500;
                     }
 
                     ch->specials.eq_val_idx = 0;
@@ -6911,7 +7331,17 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         premio[0] /= 2;
                         premio[1] /= 2;
                         premio[2] /= 2;
-                        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+                        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda, e niente sacca del mercenario.$c0007\n\r", t);
+                    }
+
+                    /* le penalita' riducono ma non creano premi negativi */
+                    if(premio[0] < 0) { premio[0] = 0; }
+                    if(premio[1] < 0) { premio[1] = 0; }
+                    if(premio[2] < 0) { premio[2] = 0; }
+                    /* una prestazione eccellente/record non finisce mai a "non vinci
+                     * un piffero": le penalita' la riducono ma non la annullano. */
+                    if(eccellente && premio[0] < premio0_base / 4) {
+                        premio[0] = premio0_base / 4;
                     }
 
                     if(premio[0]+premio[1]+premio[2] <= 0) {
@@ -6982,7 +7412,14 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 return TRUE;
             }
         }
+        /* preda uccisa dal suo cacciatore, ma senza piu' STATUS_QUEST: prima
+         * finiva qui in silenzio, ora lo dico al giocatore e lo scrivo nel log. */
+        mudlog(LOG_CHECK, "Quest: %s uccide la preda %s senza STATUS_QUEST, nessun premio.", GET_NAME(t), GET_NAME(ch));
+        send_to_char("\n\r$c0014La Gilda dei Mercenari non trova alcun incarico attivo a tuo nome: nessuna paga.$c0007\n\r", t);
     } else {
+        mudlog(LOG_CHECK, "Quest: preda %s di %s uccisa da altri (lastmkill '%s', stanza pg %ld, stanza preda %ld), nessun premio.",
+               GET_NAME(ch), GET_NAME(t), t->lastmkill != nullptr ? t->lastmkill : "-",
+               static_cast<long>(t->in_room), static_cast<long>(ch->in_room));
         send_to_char("\n\r$c0014Qualcun altro compie il tuo dovere e finisci senza paga.$c0007\n\r", t);
         unlink_quest_refs(t);
         affect_from_char(t, STATUS_QUEST);
@@ -7001,7 +7438,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 /* accetta: oggetto di 2 bande sopra la stima (fino a fucsia),
                  * restring 'di <nome mob>'; quest fallita, nessun altro premio. */
                 struct affected_type* qaf = QuestAffect(ch);
-                const int zone = (qaf && QuestDescValid(qaf->modifier)) ? QuestDescZone(qaf->modifier) : 0;
+                const int zone = (qaf && QuestDescValid(qaf->modifier)) ? QuestDescArea(qaf->modifier) : 0;
                 struct obj_data* reward = procarea_mint_quest_reward(ch, 0, QuestZoneBandMalus(zone) - 2, mob->player.name);
                 if(reward != nullptr) {
                     obj_to_char(reward, ch);
@@ -7014,7 +7451,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                 QuestParleyForgetAll(ch);
                 struct char_data* preda = mob;
                 unlink_quest_refs(ch);   /* rompe il link bilaterale */
-                extract_char(preda);     /* preda via, senza messaggio extra */
+                extract_char_deferred(preda);     /* preda via, senza messaggio extra */
                 EndQuest(ch, true);      /* quest fallita: niente altri premi */
                 return TRUE;
             }
@@ -7090,7 +7527,19 @@ MOBSPECIAL_FUNC(MobCaccia) {
                              * fallirebbe senza che il cacciatore si muova). */
                             const int oldroom = mob->in_room;
                             struct room_data* mr = real_roomp(oldroom);
-                            int fdest = mr ? QuestRandomRoomInZone(mr->zone) : -1;
+                            /* resta anche nella sotto-area dell'incarico, se la
+                             * preda e' ancora nella zona di quella */
+                            int fkey = mr ? static_cast<int>(mr->zone) : -1;
+                            {
+                                const struct affected_type* const fa = QuestAffect(mob->specials.quest_ref);
+                                if(mr && fa != nullptr && QuestDescValid(fa->modifier)
+                                        && QuestDescZone(fa->modifier) == mr->zone) {
+                                    fkey = QuestDescArea(fa->modifier);
+                                }
+                            }
+                            std::unordered_set<long> flinked;  /* e in un pezzo di zona collegato */
+                            QuestLinkedInZone(oldroom, QuestCanTreeTravel(mob->specials.quest_ref), flinked);
+                            int fdest = mr ? QuestRandomRoomInZone(fkey, QuestCanTreeTravel(mob->specials.quest_ref), &flinked) : -1;
                             if(fdest < 0) {
                                 fdest = oldroom;
                             }
@@ -7117,7 +7566,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
                     }
                     unlink_quest_refs(mob);
-                    extract_char(mob);
+                    extract_char_deferred(mob);
                     return FALSE;
                 }
 
@@ -7179,7 +7628,7 @@ static bool QuestRescueTryDeliver(struct char_data* mob, struct char_data* t) {
     }
 
     unlink_quest_refs(mob);
-    extract_char(mob);
+    extract_char_deferred(mob);  /* la consegna puo' partire dal tick di mob stesso */
 
     for(af = t->affected; af; af = af->next) {
         if(af->type == STATUS_QUEST) {
@@ -7301,7 +7750,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
             if(rp && rp->people) {
                 act("\n\r$c0014$n$c0014 ha perso il senso della sua esistenza...$c0007", FALSE, mob, 0, 0, TO_ROOM);
             }
-            extract_char(mob);
+            extract_char_deferred(mob);
         }
         return FALSE;
     }
@@ -7358,7 +7807,7 @@ MOBSPECIAL_FUNC(MobSalvataggio) {
                     act("\n\r$c0014$n$c0014 si confonde tra la folla e scompare per sempre...$c0007", FALSE, mob, 0, 0, TO_ROOM);
                 }
                 unlink_quest_refs(mob);
-                extract_char(mob);
+                extract_char_deferred(mob);
                 return FALSE;
             }
 
