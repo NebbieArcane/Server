@@ -6212,7 +6212,7 @@ static void QuestPayScaledReward(struct char_data* t, const int premio_base[3], 
      * solo l'uso effettivo dell'indizio. */
     if(QuestHintAlreadyGiven(t)) {
         pct /= 2;
-        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda, e niente sacca del mercenario.$c0007\n\r", t);
     }
     const long long gold = QuestScalePct(base[0], pct);
     const long long xp   = QuestScalePct(base[1], pct);
@@ -6275,15 +6275,15 @@ static constexpr int QUEST_RECORD_MAX_TICKS = 2;
 /* Premio extra "sacca del mercenario", per chi conclude la quest in tempo
  * RECORD (entro QUEST_RECORD_MAX_TICKS tick dello spell). Indipendente da oro/
  * xp/rune: va anche agli immortali (per i test). Contenuto cumulativo:
- *   - POZIONI (tutti i livelli): senza indizio 40% tre pozioni; con indizio 50%
- *     una pozione (altrimenti nulla);
- *   - GEMMA (solo >= 51, senza indizio): 10% (achievement, no granato/diamante);
- *   - EQUIP (solo pkiller): tiro a parte 50% (25% con indizio), un oggetto come
+ *   - POZIONI (tutti i livelli): 40% tre pozioni;
+ *   - GEMMA (solo >= 51): 10% (achievement, no granato/diamante);
+ *   - EQUIP (solo pkiller): tiro a parte 50%, un oggetto come
  *     una dimensione effimera solo (procarea_mint_quest_reward).
+ * Chi ha chiesto l'indizio non riceve la sacca.
  * La sacca si istanzia se esce qualcosa; altrimenti i singoli vanno al PG. */
 static void QuestTryRecordChest(struct char_data* t) {
-    if(t == nullptr) {
-        return;
+    if(t == nullptr || QuestHintAlreadyGiven(t)) {
+        return;  /* con l'indizio niente sacca */
     }
     struct affected_type* af = QuestAffect(t);
     if(af == nullptr) {
@@ -6291,7 +6291,6 @@ static void QuestTryRecordChest(struct char_data* t) {
     }
     const int lvl   = GetMaxLevel(t);
     const int qtype = QuestDescValid(af->modifier) ? QuestDescType(af->modifier) : 0;
-    const bool hint = QuestHintAlreadyGiven(t);
 
     /* tempo record (tick trascorsi sullo spell quest, 1 tick = 75s): caccia 2,
      * ricerca 3, salvataggio 4. */
@@ -6305,11 +6304,7 @@ static void QuestTryRecordChest(struct char_data* t) {
     int gem_vnum = -1;
     int n_pot = 0;
     const int roll = number(1, 100);
-    if(hint) {
-        if(roll <= 50) {
-            n_pot = 1;  /* indizio: 50% nulla, 50% una sola pozione */
-        }
-    } else if(roll <= 10 && lvl >= 51) {
+    if(roll <= 10 && lvl >= 51) {
         /* gemma solo >= 51; gemme achievement escluse granato (19533) e diamante (19537) */
         static const int gems[] = {
             19509, 19510, 19511, 19512, 19513, 19514, 19515, 19516, 19517, 19518,
@@ -6321,12 +6316,12 @@ static void QuestTryRecordChest(struct char_data* t) {
         n_pot = 3;  /* 40% tre pozioni */
     }
 
-    /* equip: tiro a parte, pkiller (immortali inclusi per i test); 50% (25% se
-     * chiesto l'indizio). Oggetto come una dimensione effimera solo (vedi
+    /* equip: tiro a parte, pkiller (immortali inclusi per i test); 50%.
+     * Oggetto come una dimensione effimera solo (vedi
      * procarea_mint_quest_reward). */
     struct obj_data* equip = nullptr;
     if(IS_PKILLER(t) || IS_IMMORTALE(t)) {
-        if(number(1, 100) <= (hint ? 25 : 50)) {
+        if(number(1, 100) <= 50) {
             int zmalus = QuestZoneRewardMalus(QuestDescArea(af->modifier));
             /* Bonus monoclasse: +1 banda nelle quest caccia (qualsiasi classe singola). */
             if(HowManyClasses(t) == 1 && qtype == 0) {
@@ -7336,7 +7331,7 @@ MOBSPECIAL_FUNC(MobCaccia) {
                         premio[0] /= 2;
                         premio[1] /= 2;
                         premio[2] /= 2;
-                        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda.$c0007\n\r", t);
+                        send_to_char("\n\r$c0014Aver chiesto un indizio dimezza la ricompensa della Gilda, e niente sacca del mercenario.$c0007\n\r", t);
                     }
 
                     /* le penalita' riducono ma non creano premi negativi */
