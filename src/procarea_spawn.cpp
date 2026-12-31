@@ -5601,20 +5601,25 @@ void roll_reward_weapon_impl(struct obj_data* obj, const ProcAreaInstance& inst)
 	roll_reward_weapon_impl(obj, procarea_reward_band(inst), procarea_instance_has_ranger(inst));
 }
 
-/* Armi della Gilda: tetto a 3d7 (media 12) e a +4 hitroll/damroll, +5 se l'arma
- * viene dal patto con la preda. Il template (condiviso con le Dimensioni
+/* Armi della Gilda: tetto a 3d7 (media 12). Hitroll/damroll: massimo +2 sotto il
+ * livello 50, +3 al 50, +4 ai principi (+5 col patto con la preda). Il template (condiviso con le Dimensioni
  * Effimere) non cambia: si abbassa solo l'istanza. */
 static constexpr int kQuestWeaponMaxDiceBand = 6;  /* B6: 3d7 */
 static_assert(kProcRewardWeaponDiceByBand[kQuestWeaponMaxDiceBand].num == 3 &&
               kProcRewardWeaponDiceByBand[kQuestWeaponMaxDiceBand].sides == 7,
               "tetto armi della Gilda: 3d7");
 
-static void cap_quest_weapon(struct obj_data* item, int band, bool from_parley) {
+static void cap_quest_weapon(struct obj_data* item, int band, int level, bool from_parley) {
     const ProcRewardWeaponDice& dice =
         kProcRewardWeaponDiceByBand[std::clamp(band, 0, kQuestWeaponMaxDiceBand)];
     item->obj_flags.value[1] = dice.num;
     item->obj_flags.value[2] = dice.sides;
-    const int max_bonus = from_parley ? 5 : 4;
+    int max_bonus = 2;
+    if(level >= PROCAREA_PC_MAX_LEVEL) {
+        max_bonus = from_parley ? 5 : 4;
+    } else if(level >= 50) {
+        max_bonus = 3;
+    }
     for(int i = 0; i < MAX_OBJ_AFFECT; ++i) {
         obj_affected_type& aff = item->affected[i];
         if(aff.location == APPLY_HITROLL || aff.location == APPLY_DAMROLL) {
@@ -5789,7 +5794,7 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     } else if(slot == ProcRewardGearSlot::Wield) {
         SET_BIT(item->obj_flags.extra_flags, ITEM_RESISTANT);
         roll_reward_weapon_impl(item, band, HasClass(ch, CLASS_RANGER));
-        cap_quest_weapon(item, band, reward_name != nullptr);
+        cap_quest_weapon(item, band, lvl, reward_name != nullptr);
         /* sub_variant e' la famiglia (taglio, punta, botta), non il tipo di danno:
          * nome e value[3] escono insieme, come nelle Dimensioni Effimere. */
         const ProcComposeWeaponNoun& weapon = procarea_pick_weapon_noun(sub_variant);
