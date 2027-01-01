@@ -421,8 +421,11 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 }
 
 /**
- * Cap listino pezzo = totale assoluto (stats +3, armor −40, hit/dam +2, …).
- * Il proto non sposta la finestra: da un malus si puo' arrivare al cap pieno.
+ * Cap listino pezzo relativo al proto (stats +3, hit/dam +2, …).
+ * Armor: pavimento = min(0, proto) + extra −40 − trasferimento (il malus del
+ * proto non consuma il tetto); tetto = proto (non si peggiora).
+ * Spellfail sull'oggetto: solo rimozione del malus, da proto fino a
+ * min(0, proto); il bonus spellfail si compra solo sul PG.
  */
 [[nodiscard]] static bool listino_uses_proto_relative_range(int location) noexcept {
 	ObjEditListinoSpec spec;
@@ -522,18 +525,56 @@ scalar_combat_merge_flags(const struct obj_data* obj, int location) noexcept {
 	 */
 	const int transfer_quota =
 		static_cast<int>(edit_cap_transfer_quota(obj->db_instance_id, spec.location));
+	if(spec.location == APPLY_SPELLFAIL) {
+		/*
+		 * Spellfail sull'oggetto: solo rimozione del malus (bonus solo sul PG).
+		 * Consentito min(0, proto)…proto, senza quota trasferimento.
+		 */
+		const int step_base = std::min(0, proto_val);
+		if(target_modifier < step_base || target_modifier > proto_val) {
+			err = std::string("totale fuori listino per ") + spec.label +
+				  " (consentito " + std::to_string(step_base) + "…" +
+				  std::to_string(proto_val) +
+				  ": sull'oggetto lo spellfail puo' solo togliere il malus fino a " +
+				  std::to_string(step_base) + ", bonus solo sul PG; richiesto " +
+				  std::to_string(target_modifier) + ")";
+			return false;
+		}
+		/* Step contato da min(0, proto): il target proto resta sempre ammesso. */
+		const int sf_delta = target_modifier - step_base;
+		if(target_modifier != proto_val && sf_delta != 0 &&
+		   (std::abs(sf_delta) % abs_step) != 0) {
+			err = std::string("step non allineato per ") + spec.label + " (step " +
+				  std::to_string(spec.step) + ")";
+			return false;
+		}
+		return true;
+	}
 	if(spec.min_total < 0) {
-		/* Armor/spellfail: pavimento = baseline + min_total − trasferimento. */
-		const int abs_floor = proto_val + spec.min_total - transfer_quota;
+		/*
+		 * Armor: pavimento = min(0, baseline) + min_total − trasferimento.
+		 * Il malus della baseline non consuma il tetto: proto +10 → fino a −40,
+		 * proto −5 → fino a −45. Step contato da min(0, proto).
+		 */
+		const int step_base = std::min(0, proto_val);
+		const int abs_floor = step_base + spec.min_total - transfer_quota;
 		if(target_modifier < abs_floor || target_modifier > proto_val) {
 			err = std::string("totale fuori listino per ") + spec.label + " (consentito "
 				  + std::to_string(abs_floor) + "…" + std::to_string(proto_val)
-				  + " = proto " + std::to_string(proto_val) + " + extra "
+				  + ": pavimento min(0, proto " + std::to_string(proto_val) + ") + extra "
 				  + std::to_string(spec.min_total) + " + trasferimento "
 				  + std::to_string(-transfer_quota) + "; richiesto "
 				  + std::to_string(target_modifier) + ")";
 			return false;
 		}
+		const int ac_delta = target_modifier - step_base;
+		if(target_modifier != proto_val && ac_delta != 0 &&
+		   (std::abs(ac_delta) % abs_step) != 0) {
+			err = std::string("step non allineato per ") + spec.label + " (step " +
+				  std::to_string(spec.step) + ")";
+			return false;
+		}
+		return true;
 	}
 	else {
 		/*
@@ -1732,17 +1773,18 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		entries.push_back(j);
 	}
 
-	/* Flag ARTIFACT: costo solo se il pezzo non ha gia' edit listinabili;
-	 * altrimenti gratis (il 3/2 e' sugli affect). XP oppure rune (slider). */
+	/* Flag ARTIFACT: solo su pezzo pulito (niente EDIT, niente PERSONAL).
+	 * Gia' Artifact: resta com'e'. XP oppure rune (slider). */
 	{
 		const bool is_artifact = IS_OBJ_STAT(obj, ITEM_IMMUNE);
-		const bool waive =
+		const bool dirty_piece =
 			!is_artifact &&
-			ObjectHasListinoEditsAsideFromArtifact(const_cast<struct obj_data*>(obj));
+			(IS_OBJ_STAT2(obj, ITEM2_EDIT) || IS_OBJ_STAT2(obj, ITEM2_PERSONAL));
+		const bool can_add_artifact = !is_artifact && !dirty_piece;
 		const long art_xp =
-			(is_artifact || waive)
-				? 0L
-				: EditArtifactFlagListinoCost(const_cast<struct obj_data*>(obj));
+			can_add_artifact
+				? EditArtifactFlagListinoCost(const_cast<struct obj_data*>(obj))
+				: 0L;
 		Json j;
 		j["id"] = "artifact";
 		j["label"] = "Artifact";
@@ -1752,8 +1794,8 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 		j["current"] = is_artifact ? 1 : 0;
 		j["has_affect"] = is_artifact;
 		j["occupied_slot"] = -1;
-		j["can_add"] = !is_artifact;
-		j["can_edit"] = !is_artifact;
+		j["can_add"] = can_add_artifact;
+		j["can_edit"] = can_add_artifact;
 		j["can_remove"] = false;
 		j["xp_raw"] = art_xp;
 		{
@@ -1763,22 +1805,25 @@ Json object_edit_catalog_json(const struct obj_data* obj) {
 			j["mxp"] = mxp_w;
 			j["mxp_frac"] = mxp_f;
 		}
-		j["waive_artifact_fee"] = waive ? 1 : 0;
+		j["waive_artifact_fee"] = 0;
+		j["clean_for_artifact"] = (!is_artifact && !dirty_piece) ? 1 : 0;
 		/* Max rune alternative (slider), non un costo extra obbligatorio. */
 		const int art_runes =
-			(is_artifact || waive) ? 0 : EditArtifactFlagListinoRunes();
+			can_add_artifact ? EditArtifactFlagListinoRunes() : 0;
 		j["pq"] = art_runes;
 		j["rune_listino"] = art_runes;
 		j["hint"] = is_artifact
 						? "Permanente. Gli edit affect successive usano il listino "
 						  "(artifact_mult sul pezzo/pacchetto)."
-						: waive ? "Pezzo gia' editato: flag senza costo standalone "
-								  "(+50% gia' sul listino affect). XP/rune solo se "
-								  "aggiungi Artifact da solo su pezzo senza edit."
-								: "Costo listino (100 MXP base x class_mult), oppure fino a "
-								  "100 rune in alternativa (senza class_mult), con lo slider. "
-								  "Non marca EDIT ne' [RARO]; +50% solo sugli affect, non su "
-								  "questa voce. Con altri edit in coda il flag e' gratis.";
+						: dirty_piece
+							  ? "Artifact si puo aggiungere solo su un pezzo pulito, "
+								"senza EDIT e senza PERSONAL. Dopo il primo edit non "
+								"si puo aggiungere."
+							  : "Costo listino (100 MXP base x class_mult), oppure fino a "
+								"100 rune in alternativa (senza class_mult), con lo slider. "
+								"Si puo mettere da solo o insieme agli affect, solo sul "
+								"primo edit. Con affect nello stesso pacchetto il flag e' "
+								"gratis e gli affect hanno il +50%.";
 		entries.push_back(j);
 	}
 

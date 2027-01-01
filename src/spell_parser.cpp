@@ -887,6 +887,9 @@ void affect_update(unsigned long localPulse) {
 			if(IsInnateAffectType(af->type)) {
 				continue;
 			}
+			if(af->duration == kQuestMobPermanentDuration) {
+				continue;  /* affect permanente dei mob quest */
+			}
 			CheckSpecialties(ch,af);
 
 			if(af->duration >= 1) {
