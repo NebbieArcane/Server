@@ -2734,6 +2734,9 @@ ACTION_FUNC(do_quaff) {
 		act("You can only quaff potions.",FALSE,ch,0,0,TO_CHAR);
 		return;
 	}
+	if(air_bubble_potion_refusal(ch, temp)) {
+		return;
+	}
 
 	/* globo anti-magia: non riesci a berla (niente consumo, pancia, lag) */
 	if(anti_magic_shields(ch, ch)) {

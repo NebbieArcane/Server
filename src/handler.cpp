@@ -1303,7 +1303,7 @@ void char_to_room(struct char_data* ch, long room) {
 
 	if(ch->equipment[ WEAR_LIGHT ]) {
 		if(ch->equipment[ WEAR_LIGHT ]->obj_flags.type_flag == ITEM_LIGHT) {
-			if(rp->sector_type != SECT_UNDERWATER || room_has_air_bubble(rp)) {
+			if(rp->sector_type != SECT_UNDERWATER) {
 				if(ch->equipment[ WEAR_LIGHT ]->obj_flags.value[ 2 ]) {
 					rp->light++; /* Light is ON */
 					if(rp->light < 1) {

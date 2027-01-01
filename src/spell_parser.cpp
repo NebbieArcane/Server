@@ -513,7 +513,7 @@ void check_drowning(struct char_data* ch) {
 		return;
 	}
 
-	if(rp->sector_type == SECT_UNDERWATER && !room_has_air_bubble(rp)) {
+	if(rp->sector_type == SECT_UNDERWATER) {
 		send_to_char("SEI NEL PANICO! Stai $c0012annegando$c0007!!!!!!", ch);
 		GET_HIT(ch)-=number(1,30);
 		alter_hit(ch,0);
@@ -880,6 +880,11 @@ void affect_update(unsigned long localPulse) {
 		 */
 		dead=FALSE;
 
+		/* Uscito dall'acqua senza camminare (teleport, recall, summon...) */
+		if(rp->sector_type != SECT_UNDERWATER) {
+			pop_air_bubble(ch, BubblePop::OpenAir);
+		}
+
 		for(af = ch->affected; af && !dead; af = next_af_dude)
 			/* Affect loop */
 		{
@@ -923,28 +928,6 @@ void affect_update(unsigned long localPulse) {
 						if(!af->next || af->next->type != af->type ||
 								af->next->duration > 0) {
 							SpellWearOff(af->type, ch);
-						}
-
-						/* Antro del Leviatano: svanita la bolla d'aria, in una stanza
-						 * sott'acqua le sorgenti di luce si spengono (come quando si
-						 * entra in acqua). L'annegamento riprende da solo al prossimo
-						 * tick per chi resta senza water breath. */
-						if(iType == SPELL_AIR_BUBBLE && rp != nullptr &&
-								rp->sector_type == SECT_UNDERWATER) {
-							for(struct char_data* lt = rp->people; lt != nullptr;
-									lt = lt->next_in_room) {
-								struct obj_data* lamp = lt->equipment[WEAR_LIGHT];
-								if(lamp != nullptr &&
-										lamp->obj_flags.type_flag == ITEM_LIGHT &&
-										lamp->obj_flags.value[2] > 0) {
-									lamp->obj_flags.value[2] = 0;
-									if(rp->light > 0) {
-										rp->light--;
-									}
-									send_to_char("La tua sorgente di luce si spegne "
-												 "nell'acqua.\n\r", lt);
-								}
-							}
 						}
 
 						/* Se il tipo e' SPELL_CHARM_PERSON o STATUS_QUEST,
@@ -1861,22 +1844,17 @@ ACTION_FUNC(do_cast) {
 		return;
 	}
 
-	/* Antro del Leviatano: la bolla d'aria nasce dalla bocca del caster, quindi e'
-	 * l'UNICA spell lanciabile sott'acqua (scavalca apply_soundproof) e puo' essere
-	 * lanciata SOLO sott'acqua. Ogni altra spell verbale resta bloccata sott'acqua
-	 * finche' nella stanza non c'e' gia' una bolla d'aria (apply_soundproof). */
-	if(spl == SPELL_AIR_BUBBLE) {
-		/* La bolla nasce dalla bocca del caster: scavalca apply_soundproof, ma puo'
-		 * essere lanciata SOLO sott'acqua, immortali inclusi. */
-		if(cmd != CMD_MIND) {
-			struct room_data* crp = real_roomp(ch->in_room);
-			if(crp == nullptr || crp->sector_type != SECT_UNDERWATER) {
-				send_to_char("Puoi eseguire quest'incantesimo solo sott'acqua.\n\r", ch);
-				return;
-			}
+	/* Hanno senso solo sott'acqua, immortali inclusi. */
+	if((spl == SPELL_AIR_BUBBLE || spl == SKILL_GROUND_GRAVITY) && cmd != CMD_SPELLID) {
+		const struct room_data* const crp = real_roomp(ch->in_room);
+		if(crp == nullptr || crp->sector_type != SECT_UNDERWATER) {
+			send_to_char(spl == SPELL_AIR_BUBBLE ?
+						 "Puoi eseguire quest'incantesimo solo sott'acqua.\n\r" :
+						 "Non sei mica sott'acqua!\n\r", ch);
+			return;
 		}
 	}
-	else if(cmd != CMD_MIND && !IS_IMMORTAL(mind) && apply_soundproof(ch)) {
+	if(cmd != CMD_MIND && !IS_IMMORTAL(mind) && apply_cast_soundproof(ch, spl)) {
 		return;
 	}
 

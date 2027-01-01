@@ -6,6 +6,8 @@
  *   le azioni), con una certa probabilita' genera un vortice acquatico che risucchia
  *   i personaggi presenti e li scaglia in stanze diverse del mare sommerso. I pg
  *   devono tornare nel covo (8519) per riprendere il combattimento.
+ *   Nei tick senza vortice puo' invece soffiare su tutti i presenti, a caso un
+ *   getto d'acqua bollente (fuoco) o una corrente gelida (freddo): danno fisso, dimezzato dal tiro salvezza sui soffi.
  *
  * NaturalistTeacher (mob 8514, Aelthuil): insegna SOLO "air bubble", con la stessa
  *   meccanica del marinaio che insegna "swim": 'practice' senza argomento mostra
@@ -37,6 +39,7 @@
 #include "handler.hpp"
 #include "interpreter.hpp"
 #include "multiclass.hpp"
+#include "shop.hpp"
 #include "skills.hpp"
 #include "spec_procs.hpp"
 #include "spells.hpp"
@@ -57,6 +60,91 @@ static const int kVortexRooms[] = {
 static const int kVortexRoomsCount =
 	static_cast<int>(sizeof(kVortexRooms) / sizeof(kVortexRooms[0]));
 
+/* Non reagisce a nessun comando: e' il vortice a cercarla sullo scudo di chi
+ * sta per essere trascinato via (vedi resists_vortex). */
+int LeviathanScale(struct char_data* ch, int cmd, const char* arg,
+				   void* generic, int type) {
+	(void) ch;
+	(void) cmd;
+	(void) arg;
+	(void) generic;
+	(void) type;
+	return FALSE;
+}
+
+static bool resists_vortex(const struct char_data* v) {
+	const struct obj_data* const shield = v->equipment[WEAR_SHIELD];
+	return shield != nullptr && shield->item_number >= 0 &&
+		   obj_index[shield->item_number].func ==
+		   reinterpret_cast<genericspecial_func>(LeviathanScale);
+}
+
+/* I soffi: bollente (fuoco) o gelido (freddo), con i tipi di danno dei soffi dei draghi.
+ * Non usano BreathWeapon: li' il danno e' pari agli hp massimi di chi soffia. */
+static constexpr int kBreathChance = 24; /* sui tick senza vortice: circa 18% totale */
+static constexpr int kBreathMinDam = 200;
+static constexpr int kBreathMaxDam = 300;
+
+static bool breath_can_hit(struct char_data* ch, struct char_data* t) {
+	return t != ch && !IS_IMMORTAL(t) &&
+		   (IS_PC(t) || IS_AFFECTED(t, AFF_CHARM)) &&
+		   !area_target_untouchable(ch, t);
+}
+
+static int leviathan_breath(struct char_data* ch) {
+	struct room_data* const rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return FALSE;
+	}
+
+	std::vector<struct char_data*> victims;
+	for(struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
+		if(breath_can_hit(ch, t)) {
+			victims.push_back(t);
+		}
+	}
+	if(victims.empty()) {
+		return FALSE;
+	}
+
+	const bool cold = number(0, 1) == 0;
+	act(cold ? "$n spalanca le fauci e soffia una corrente d'acqua $c0014gelida$c0007!" :
+		"$n spalanca le fauci e soffia un getto d'$c0012acqua$c0007 $c0009bollente$c0007!",
+		FALSE, ch, nullptr, nullptr, TO_ROOM);
+
+	const SpellpowerSuppressGuard no_spellpower;
+	for(struct char_data* v : victims) {
+		/* Un colpo precedente puo' aver cambiato chi c'e' nella stanza. */
+		bool here = false;
+		for(struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
+			if(t == v) {
+				here = true;
+				break;
+			}
+		}
+		if(!here || char_pending_extract(v)) {
+			continue;
+		}
+		int dam = number(kBreathMinDam, kBreathMaxDam);
+		if(saves_spell(v, SAVING_BREATH)) {
+			dam /= 2;
+			send_to_char(cold ?
+						 "Ti scansi in tempo: il gelo ti investe solo in parte.\n\r" :
+						 "Ti scansi in tempo: il getto ti investe solo in parte.\n\r", v);
+		}
+		else {
+			send_to_char(cold ?
+						 "Il gelo ti investe in pieno e ti morde fino alle ossa!\n\r" :
+						 "Il getto ti investe in pieno!\n\r", v);
+		}
+		if(MissileDamage(ch, v, dam, cold ? SPELL_FROST_BREATH : SPELL_FIRE_BREATH, 5) == SubjectDead ||
+				char_pending_extract(ch)) {
+			break;
+		}
+	}
+	return TRUE;
+}
+
 int leviathan_vortex(struct char_data* ch, int cmd, const char* arg,
 					 void* generic, int type) {
 	(void) cmd;
@@ -71,34 +159,16 @@ int leviathan_vortex(struct char_data* ch, int cmd, const char* arg,
 		return FALSE;
 	}
 
-	/* Il Leviatano e' un mob multiclasse Mago/Barbaro. Le classi dei mob non sono
-	 * esprimibili nel file .mob (ogni mob nasce guerriero), quindi le impostiamo
-	 * qui una volta sola (idempotente): cambia solo l'identita' di classe
-	 * (casting/abilita'), non hp/danni che restano quelli fissati dal .mob. */
-	if(IS_NPC(ch) && ch->player.iClass != (CLASS_MAGIC_USER | CLASS_BARBARIAN)) {
-		int lvl = GET_LEVEL(ch, WARRIOR_LEVEL_IND);
-		if(lvl <= 0) {
-			lvl = GET_LEVEL(ch, MAGE_LEVEL_IND);
-		}
-		if(lvl <= 0) {
-			lvl = GetMaxLevel(ch);
-		}
-		ch->player.iClass = CLASS_MAGIC_USER | CLASS_BARBARIAN;
-		GET_LEVEL(ch, MAGE_LEVEL_IND)      = lvl;
-		GET_LEVEL(ch, BARBARIAN_LEVEL_IND) = lvl;
-		GET_LEVEL(ch, WARRIOR_LEVEL_IND)   = 0;
-	}
-
 	if(ch->specials.fighting == nullptr) {
 		return FALSE;
 	}
-	/* Se e' "laggato" (disarmato / azione interrotta) non puo' creare il vortice. */
+	/* Se e' "laggato" (disarmato / azione interrotta) non fa ne' vortice ne' soffi. */
 	if(IS_WAITING(ch)) {
 		return FALSE;
 	}
-	/* Non a ogni tick: circa una volta su quattro. */
+	/* Vortice circa una volta su quattro; altrimenti, a volte, un soffio. */
 	if(number(1, 100) > 25) {
-		return FALSE;
+		return number(1, 100) <= kBreathChance ? leviathan_breath(ch) : FALSE;
 	}
 
 	struct room_data* rp = real_roomp(ch->in_room);
@@ -123,6 +193,13 @@ int leviathan_vortex(struct char_data* ch, int cmd, const char* arg,
 		"che tutto risucchia!", FALSE, ch, nullptr, nullptr, TO_ROOM);
 
 	for(struct char_data* v : victims) {
+		if(resists_vortex(v)) {
+			send_to_char("Il $c0012vortice$c0007 ti investe, ma riesci a resistere grazie "
+						 "alla scaglia del Leviatano!\n\r", v);
+			act("$n resiste al vortice, al riparo della scaglia del Leviatano.",
+				FALSE, v, nullptr, nullptr, TO_ROOM);
+			continue;
+		}
 		const int dest = kVortexRooms[number(0, kVortexRoomsCount - 1)];
 		stop_fighting(v);
 		act("$n viene strappat$b dal vortice e sparisce nel buio dell'acqua!",
@@ -138,9 +215,16 @@ int leviathan_vortex(struct char_data* ch, int cmd, const char* arg,
 		WAIT_STATE(v, PULSE_VIOLENCE);
 	}
 
-	/* Il Leviatano, rimasto senza avversari vicini, smette di combattere. */
-	if(ch->specials.fighting != nullptr) {
+	/* Trascinato via il suo avversario, il Leviatano si volta verso chi lo sta
+	 * ancora combattendo; se non e' rimasto nessuno, smette. */
+	if(ch->specials.fighting != nullptr && ch->specials.fighting->in_room != ch->in_room) {
 		stop_fighting(ch);
+		for(struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
+			if(t != ch && t->specials.fighting == ch) {
+				set_fighting(ch, t);
+				break;
+			}
+		}
 	}
 
 	return TRUE;
@@ -173,6 +257,10 @@ int NaturalistTeacher(struct char_data* ch, int cmd, const char* arg,
 		/* salta gli spazi iniziali */
 	}
 
+	if(shop_command(ch, mob, cmd, arg)) {
+		return TRUE;
+	}
+
 	if(cmd == CMD_PRACTICE) {
 		if(!arg || strlen(arg) == 0) {
 			snprintf(buf, sizeof(buf), " air bubble :  %s\n\r",
@@ -192,11 +280,11 @@ int NaturalistTeacher(struct char_data* ch, int cmd, const char* arg,
 		if(!HasClass(ch, CLASS_MAGIC_USER) && !HasClass(ch, CLASS_SORCERER) &&
 		   !HasClass(ch, CLASS_DRUID)) {
 			send_to_char("'la bolla d'aria e' arte di maghi, stregoni e druidi. "
-						 "Non fa per te.'\n\r", ch);
+						 "Non fa per te, ma posso venderti una fiala.'\n\r", ch);
 			return TRUE;
 		}
 		if(GetMaxLevel(ch) < 49 && !IS_PRINCE(ch)) {
-			send_to_char("'torna quando avrai raggiunto il cinquantunesimo "
+			send_to_char("'torna quando avrai raggiunto il quarantanovesimo "
 						 "livello.'\n\r", ch);
 			return TRUE;
 		}

@@ -395,9 +395,10 @@ namespace Alarmud {
 #define SPELL_PROT_COLD_GROUP       316   /* cleric / druid */
 #define SPELL_PROT_ENERGY_GROUP     317   /* cleric */
 #define SPELL_PROT_ELEC_GROUP       318   /* cleric / druid */
-#define SPELL_AIR_BUBBLE            319   /* mago/stregone/druido; cast/parlato sott'acqua, bolla room-wide */
+#define SPELL_AIR_BUBBLE            319   /* mago/stregone/druido: bolla personale, cast sott'acqua */
+#define SKILL_GROUND_GRAVITY        320   /* psi: azioni fisiche (bash, throw) sott'acqua */
 
-#define MAX_EXIST_SPELL         319   /* max number of skills/spells/status */
+#define MAX_EXIST_SPELL         320   /* max number of skills/spells/status */
 
 
 

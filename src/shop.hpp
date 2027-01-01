@@ -24,6 +24,9 @@ void shopping_list(char* arg, struct char_data* ch,struct char_data* keeper, int
 void shopping_sell(char* arg, struct char_data* ch,struct char_data* keeper,int shop_nr);
 void shopping_value(char* arg, struct char_data* ch,struct char_data* keeper, int shop_nr);
 int trade_with(struct obj_data* item, int shop_nr) ;
+/* list/buy/sell/value per un mob che ha un negozio ma anche una proc propria.
+ * Torna true se ha gestito il comando. */
+bool shop_command(struct char_data* ch, struct char_data* keeper, int cmd, const char* arg);
 } // namespace Alarmud
 #endif // __SHOP_HPP
 

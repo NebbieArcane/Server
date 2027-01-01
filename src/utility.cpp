@@ -3732,54 +3732,56 @@ void RiverPulseStuff(unsigned long localPulse) {
 /*
 **  Apply soundproof is for ch making noise
 */
-/* Antro del Leviatano: true se nella stanza c'e' almeno una bolla d'aria attiva
- * (qualcuno affetto da SPELL_AIR_BUBBLE). La bolla e' room-wide: finche' dura,
- * la stanza va trattata come NON sott'acqua per parlare, castare, combattere,
- * lanciare oggetti, accendere luci, ecc. */
-bool room_has_air_bubble(struct room_data* rp) {
-	if(rp == nullptr) {
-		return(false);
+/* Silenzio magico o stanza silenziosa: vale per chi parla e per chi lancia. */
+static bool silence_refusal(struct char_data* ch, const struct room_data* rp) {
+	if(IS_AFFECTED(ch, AFF_SILENCE)) {
+		send_to_char("Sei silenziato! Non puoi emettere suoni!\n\r", ch);
+		return true;
 	}
-	for(struct char_data* bt = rp->people; bt != nullptr; bt = bt->next_in_room) {
-		if(affected_by_spell(bt, SPELL_AIR_BUBBLE)) {
-			return(true);
-		}
+	if(rp != nullptr && IS_SET(rp->room_flags, SILENCE)) {
+		send_to_char("Qui dentro non riesci a sentire nemmeno la tua voce!\n\r",
+					 ch);
+		return true;   /* for shouts, emotes, etc */
 	}
-	return(false);
+	return false;
 }
 
 int apply_soundproof(struct char_data* ch) {
-	struct room_data* rp;
+	const struct room_data* const rp = real_roomp(ch->in_room);
 
-	if(IS_AFFECTED(ch, AFF_SILENCE)) {
-		send_to_char("Sei silenziato! Non puoi emettere suoni!\n\r", ch);
+	if(silence_refusal(ch, rp)) {
 		return(TRUE);
 	}
-
-	rp = real_roomp(ch->in_room);
-
-	if(!rp) {
-		return(FALSE);
+	if(rp != nullptr && rp->sector_type == SECT_UNDERWATER) {
+		/* La bolla d'aria e' personale: la voce non ne esce. */
+		if(affected_by_spell(ch, SPELL_AIR_BUBBLE)) {
+			send_to_char("Saresti l'unico a sentire distintamente le tue parole "
+						 "in questa bolla d'aria.\n\r", ch);
+		}
+		else {
+			send_to_char("Parlare sott'acqua ? Scherzi ?\n\r", ch);
+		}
+		return(TRUE);
 	}
+	return(FALSE);
+}
 
-	if(IS_SET(rp->room_flags, SILENCE)) {
-		send_to_char("Qui dentro non riesci a sentire nemmeno la tua voce!\n\r",
-					 ch);
-		return(TRUE);   /* for shouts, emotes, etc */
+/*
+**  Come apply_soundproof, ma per gli incantesimi: sott'acqua lancia solo chi
+**  e' dentro la propria bolla d'aria, o la sta creando adesso.
+*/
+int apply_cast_soundproof(struct char_data* ch, int spl) {
+	const struct room_data* const rp = real_roomp(ch->in_room);
+
+	if(silence_refusal(ch, rp)) {
+		return(TRUE);
 	}
-
-	if(rp->sector_type == SECT_UNDERWATER && !room_has_air_bubble(rp)) {
-		/* Antro del Leviatano: aprire la bocca sott'acqua (parlare o lanciare un
-		 * incantesimo verbale) richiede una bolla d'aria. La spell air bubble crea
-		 * una bolla GIGANTE che riempie la stanza: basta che UN presente ce l'abbia
-		 * perche' chiunque nella stanza possa parlare e lanciare. I psionici non
-		 * fanno eccezione per il parlato: la loro telepatia/mindcast passa da
-		 * CMD_MIND, che salta del tutto questo controllo. */
+	if(rp != nullptr && rp->sector_type == SECT_UNDERWATER &&
+			spl != SPELL_AIR_BUBBLE && !affected_by_spell(ch, SPELL_AIR_BUBBLE)) {
 		send_to_char("Parlare sott'acqua ? Scherzi ?\n\r", ch);
 		return(TRUE);
 	}
 	return(FALSE);
-
 }
 
 /*
@@ -3801,7 +3803,7 @@ int check_soundproof(struct char_data* ch) {
 	if(IS_SET(rp->room_flags, SILENCE)) {
 		return(TRUE);   /* for shouts, emotes, etc */
 	}
-	if(rp->sector_type == SECT_UNDERWATER && !room_has_air_bubble(rp)) {
+	if(rp->sector_type == SECT_UNDERWATER) {
 		return(TRUE);
 	}
 

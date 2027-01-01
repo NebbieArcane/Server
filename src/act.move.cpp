@@ -1648,13 +1648,9 @@ int RawMove(struct char_data* ch, int dir, int bCheckSpecial) {
 		return (FALSE);
 	}
 
-	/* Antro del Leviatano: la bolla d'aria scoppia a contatto con l'aria aperta.
-	 * Se chi la porta entra in una stanza non-underwater, l'incantesimo si dissolve. */
-	if(affected_by_spell(ch, SPELL_AIR_BUBBLE) && to_here->sector_type != SECT_UNDERWATER) {
-		send_to_char("La tua bolla magica svanisce al contatto con l'aria aperta.\n\r", ch);
-		act("La bolla d'aria attorno a $n svanisce al contatto con l'aria aperta.",
-			TRUE, ch, nullptr, nullptr, TO_ROOM);
-		affect_from_char(ch, SPELL_AIR_BUBBLE);
+	/* La bolla d'aria non regge il contatto con l'aria aperta. */
+	if(to_here->sector_type != SECT_UNDERWATER) {
+		pop_air_bubble(ch, BubblePop::OpenAir);
 	}
 
 	/* Ingresso/uscita zona per la caccia: ora gestiti centralmente in

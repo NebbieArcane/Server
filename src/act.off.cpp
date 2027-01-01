@@ -1433,8 +1433,8 @@ ACTION_FUNC(do_bash) {
 		}
 	}
 
-	if(pRoom->sector_type == SECT_UNDERWATER && !room_has_air_bubble(pRoom)) {
-		send_to_char("Sott'acqua? Meglio di no, senza una bolla d'aria.\n", ch);
+	if(pRoom->sector_type == SECT_UNDERWATER && !affected_by_spell(ch, SKILL_GROUND_GRAVITY)) {
+		send_to_char("Sotto'acqua? Meglio di no.\n", ch);
 		return;
 	}
 
@@ -3181,7 +3181,7 @@ ACTION_FUNC(do_throw) {
 		send_to_char("Hai solo due mani.\n\r", ch);
 	}
 	else if(real_roomp(ch->in_room)->sector_type == SECT_UNDERWATER &&
-			!room_has_air_bubble(real_roomp(ch->in_room))) {
+			!affected_by_spell(ch, SKILL_GROUND_GRAVITY)) {
 		send_to_char("Non puoi lanciare nulla sott'acqua.\n\r", ch);
 	}
 	else if((pObjThrow = get_obj_in_list_vis(ch, objName.c_str(), ch->carrying))) {

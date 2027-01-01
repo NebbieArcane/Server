@@ -4965,7 +4965,7 @@ MOBSPECIAL_FUNC(DruidGuildMaster) {
 			smax = (IS_IMMORTAL(ch)) ? IMMORTALE : GET_LEVEL(ch,DRUID_LEVEL_IND);
 			for(max = 1; max <= smax; max++) { // SALVO ordino le prac druidguild, corretto
 				for(i=0; *spells[i] != '\n'; i++) {
-					if(spell_info[i+1].min_level_druid != max) {
+					if(spell_info[i+1].min_level_druid != max || i+1 == SPELL_AIR_BUBBLE) {
 						continue;
 					}
 					if((i + 1) == SPELL_MINOR_HEAL && !can_train_minor_heal(ch)) {
@@ -4987,7 +4987,7 @@ MOBSPECIAL_FUNC(DruidGuildMaster) {
 		}
 		for(; isspace(*arg); arg++);
 		number = search_spell_name(arg,0,strlen(arg),FALSE);
-		if(number == -1
+		if(number == -1 || number == SPELL_AIR_BUBBLE /* la insegna solo Aelthuil */
 				|| (HasClass(ch,CLASS_DRUID) && spell_info[ number ].min_level_druid <1)) { // SALVO non si praccano quelle sconosciute
 			send_to_char("WHAT SPELL SHOULD I TEACH YOU?????...\n\r", ch);
 			return(TRUE);
@@ -8671,7 +8671,7 @@ MOBSPECIAL_FUNC(mage_specialist_guildmaster) {
 			send_to_char("You can practise any of these spells:\n\r", ch);
 			for(max=1; max<=GET_LEVEL(ch,MAGE_LEVEL_IND); max++) { // SALVO ordino le prac magespecialguild
 				for(i=0; *spells[i] != '\n'; i++) {
-					if(spell_info[i+1].min_level_magic != max) {
+					if(spell_info[i+1].min_level_magic != max || i+1 == SPELL_AIR_BUBBLE) {
 						continue;
 					}
 					if(spell_info[i+1].spell_pointer &&
@@ -8693,7 +8693,7 @@ MOBSPECIAL_FUNC(mage_specialist_guildmaster) {
 		}
 		for(; isspace(*arg); arg++);
 		number = search_spell_name(arg,0,strlen(arg),FALSE);
-		if(number == -1
+		if(number == -1 || number == SPELL_AIR_BUBBLE /* la insegna solo Aelthuil */
 				|| (HasClass(ch,CLASS_MAGIC_USER) && spell_info[ number ].min_level_magic <1)) { // SALVO non si praccano quelle sconosciute
 			do_say(guildmaster,"You do not know of this spell.",0);
 			return(TRUE);

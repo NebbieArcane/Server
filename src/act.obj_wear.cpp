@@ -279,7 +279,7 @@ void wear(struct char_data* ch, struct obj_data* obj_object, long keyword) {
 			send_to_char("Hai solo due mani.\n\r", ch);
 		}
 		else if(rp->sector_type == SECT_UNDERWATER &&
-				obj_object->obj_flags.value[2] != -1 && !room_has_air_bubble(rp)) {
+				obj_object->obj_flags.value[2] != -1) {
 			send_to_char("Non puoi accenderla sott'acqua!\n\r", ch);
 		}
 		else {

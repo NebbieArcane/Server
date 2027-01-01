@@ -4485,7 +4485,7 @@ void boot_spells() {
 	/* cast_air_bubble - bolla d'aria: solo mago/stregone/druido L51; cast e parlato sott'acqua */
 	spello(SPELL_AIR_BUBBLE,
 		   /*beats       */ 12,
-		   /*min position*/ POSITION_STANDING,
+		   /*min position*/ POSITION_FIGHTING,
 		   /*Mage        */ 49,
 		   /*Cleric      */ IMMORTALE,
 		   /*Druid       */ 49,
@@ -4499,6 +4499,24 @@ void boot_spells() {
 		   /*spell fail  */ 0,
 		   /*align       */ 0,
 		   /*ostile      */ -1);
+
+	/* 49 come air bubble: ci arriva anche un triclasse al massimo livello */
+	spello(SKILL_GROUND_GRAVITY,
+		   /*beats       */ 24,
+		   /*min position*/ POSITION_FIGHTING,
+		   /*Mage        */ IMMORTALE,
+		   /*Cleric      */ IMMORTALE,
+		   /*Druid       */ IMMORTALE,
+		   /*Sorcerer    */ IMMORTALE,
+		   /*Paladin     */ IMMORTALE,
+		   /*Ranger      */ IMMORTALE,
+		   /*psIonic     */ 49,
+		   /*mana        */ 50,
+		   /*target      */ TAR_SELF_ONLY,
+		   /*funzione    */ mind_use_ground_gravity,
+		   /*spell fail  */ 0,
+		   /*align       */ 0,
+		   /*ostile      */ 0);
 
 	/* cast_enchant_armor */
 	spello(260,

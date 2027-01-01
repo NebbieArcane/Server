@@ -6597,6 +6597,12 @@ DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 
 	const int applied_dam = g_hit_applied_dam;
 
+	/* un affondo andato a segno (stab/pierce, backstab) buca la bolla d'aria */
+	if(dead == AllLiving && applied_dam > 0 &&
+			(w_type == TYPE_STAB || w_type == TYPE_PIERCE || type == SKILL_BACKSTAB)) {
+		pop_air_bubble(v, BubblePop::Pierced);
+	}
+
 	/** FLYP: if a demon do damage, it will leech vital energy */
 	if(dead == AllLiving && canLeech(ch, v) && applied_dam > 0) {
 		const int leech = leechResult(ch, applied_dam);
