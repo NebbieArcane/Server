@@ -12,6 +12,7 @@ namespace Alarmud {
  * hook di movimento/equip per le quest di caccia. */
 void EndQuest(struct char_data* ch, bool failed);
 bool QuestIsCompleted(struct char_data* ch);
+int QuestDurationAfterOffline(long modifier, int duration, long last_save, long now);
 void QuestHuntTryParley(struct char_data* mob);
 void QuestRemovePlacedObject(struct char_data* ch, long modifier);
 void QuestHuntOnEnterRoom(struct char_data* ch);

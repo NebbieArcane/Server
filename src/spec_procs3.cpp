@@ -5567,6 +5567,18 @@ bool QuestIsCompleted(struct char_data* ch) {
     const char* k = QuestHintKey(ch);
     return k != nullptr && g_quest_completed.count(k) > 0;
 }
+/* Cooldown di una quest conclusa al rientro in gioco: scorre anche offline, ma
+ * piu' piano che online (una volta e mezza il tempo), cosi' restare collegati e
+ * cambiare pg sono due scelte diverse. Conta dall'ultimo salvataggio. Una quest
+ * ancora da concludere non scala: offline non si puo' perdere. 0 = scaduto. */
+static constexpr int QUEST_OFFLINE_SECS_PER_TICK = SECS_PER_MUD_HOUR * 3 / 2;  /* 112s, online 75s */
+int QuestDurationAfterOffline(long modifier, int duration, long last_save, long now) {
+    if(!QuestDescDone(modifier) || last_save <= 0 || now <= last_save) {
+        return duration;
+    }
+    const long ticks = (now - last_save) / QUEST_OFFLINE_SECS_PER_TICK;
+    return (ticks >= duration) ? 0 : duration - static_cast<int>(ticks);
+}
 static void QuestMarkCompleted(struct char_data* ch) {
     if(ch == nullptr) { return; }
     const char* k = QuestHintKey(ch);
