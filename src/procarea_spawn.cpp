@@ -5848,6 +5848,10 @@ struct obj_data* mint_quest_reward(struct char_data* ch, int qtype, int band_mal
     procarea_apply_reward_prince_flags(item, lvl);
 
     mint_quest_reward_restring(item, slot, is_shield, reward_name, weapon_noun);
+
+    /* Premio legato a chi lo ottiene (sacca e patto): PERSONAL col nome del pg
+     * reale, dopo il restring. Le Dimensioni Effimere restano scambiabili. */
+    pers_obj(ch, ch, item, CMD_PERSONALIZE);
     return item;
 }
 
