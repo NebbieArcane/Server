@@ -53,6 +53,7 @@
 #include "weather.hpp"
 #include "handler.hpp"
 #include "opinion.hpp"
+#include "spec_procs3.hpp"  // QuestDurationAfterOffline
 #include "spell_list.hpp"
 
 #include "Registered.hpp"
@@ -3165,7 +3166,6 @@ std::optional<bool> level_hp_db_any_differs(struct char_data*) {
 #endif
 
 /* body of the booting system */
-void QuestReachabilityBuild();  /* spec_procs3.cpp */
 
 void boot_db() {
 	int i;
@@ -9075,6 +9075,15 @@ void store_to_char(struct char_file_u* st, struct char_data* ch) {
 			temp_affect.modifier = st->affected[i].modifier;
 			temp_affect.type = st->affected[i].type;
 			temp_affect.next = (struct affected_type*) NULL;
+			if(temp_affect.type == STATUS_QUEST) {
+				/* quest conclusa: il cooldown scorre anche offline */
+				temp_affect.duration = static_cast<sh_int>(QuestDurationAfterOffline(
+					temp_affect.modifier, temp_affect.duration,
+					static_cast<long>(st->last_logon), static_cast<long>(time(nullptr))));
+				if(temp_affect.duration <= 0 && st->affected[i].duration > 0) {
+					continue;  /* cooldown finito mentre il pg era via */
+				}
+			}
 			affect_to_char(ch, &temp_affect);
 		}
 	}
