@@ -62,6 +62,7 @@
 #include "spell_parser.hpp"
 #include "toon_migration.hpp"
 #include "mud_color.hpp"
+#include "spec_antro_leviatano.hpp"
 
 namespace Alarmud {
 
@@ -4561,6 +4562,9 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 
 	if(IS_AFFECTED(v, AFF_SANCTUARY)) {
 		dam = MAX((int)(dam / 2), 0);    /* Max 1/2 damage when sanct'd */
+	}
+	if(leviathan_scale_absorbs(ch, v)) {
+		dam = MAX(dam / 2, 0);
 	}
 
 	if(IS_SET(ch->specials.affected_by2, AFF2_BERSERK)

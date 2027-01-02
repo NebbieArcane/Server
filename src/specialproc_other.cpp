@@ -44,6 +44,7 @@ struct OtherSpecialProcEntry otherproc[] = {
 	{ "Ankheg",(genericspecial_func) Ankheg, SpecialProcKind::Mob },
 	{ "banshee_lorelai",(genericspecial_func) banshee_lorelai, SpecialProcKind::Mob },
 	{ "leviathan_vortex",(genericspecial_func) leviathan_vortex, SpecialProcKind::Mob },
+	{ "HighPriestSoul",(genericspecial_func) HighPriestSoul, SpecialProcKind::Mob },
 	{ "LeviathanScale",(genericspecial_func) LeviathanScale, SpecialProcKind::Obj },
 	{ "NaturalistTeacher",(genericspecial_func) NaturalistTeacher, SpecialProcKind::Mob },
 	{ "Beholder",(genericspecial_func) Beholder, SpecialProcKind::Mob },

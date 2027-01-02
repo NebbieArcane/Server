@@ -37,6 +37,7 @@
 #include "skills.hpp"
 #include "spell_parser.hpp"
 #include "maximums.hpp"
+#include "spec_antro_leviatano.hpp"
 
 namespace Alarmud {
 
@@ -110,7 +111,9 @@ void spell_resurrection(byte level, struct char_data* ch,
 			{
 				if(!IS_SINGLE(ch) ||
 				   !mob_index[victim->nr].specname ||
-				   isname2("BossKill", mob_index[victim->nr].specname))
+				   isname2("BossKill", mob_index[victim->nr].specname) ||
+				   /* paga rune alla morte, come BossKill */
+				   mob_index[victim->nr].func == reinterpret_cast<genericspecial_func>(leviathan_vortex))
 				{
 					send_to_char("Gli Dei non ti concedono questo potere su questa creatura!\n\r",ch);
 					if(victim)

@@ -174,61 +174,51 @@ MOBSPECIAL_FUNC(BiosKaiThanatos) {
 	return TRUE;
 }
 
+/** Rune a chi ha ucciso ch e a tutto il suo gruppo, premio intero a testa. */
+bool PayBossRunes(struct char_data* ch, int premio) {
+	if(ch == nullptr || premio <= 0) {
+		return false;
+	}
+	struct room_data* const rp = real_roomp(ch->in_room);
+	if(rp == nullptr) {
+		return false;
+	}
+
+	for(struct char_data* p = rp->people; p != nullptr; p = p->next_in_room) {
+		if(p->lastmkill == nullptr || strstr(p->lastmkill, GET_NAME(ch)) == nullptr) {
+			continue;
+		}
+		struct char_data* const k = p->master != nullptr ? p->master : p;
+		const std::string msg = premio > 1 ?
+			"\n\r$c0011Ottieni " + std::to_string(premio) + " rune degli Dei per la tua impresa!$c0007\n\r" :
+			std::string("\n\r$c0011Ottieni una runa degli Dei per la tua impresa!$c0007\n\r");
+
+		GET_RUNEDEI(k) += premio;
+		send_to_char(msg.c_str(), k);
+
+		for(struct follow_type* f = k->followers; f != nullptr; f = f->next) {
+			/* senza desc: link dead o mob */
+			if(IS_AFFECTED(f->follower, AFF_GROUP) && f->follower->desc != nullptr) {
+				GET_RUNEDEI(f->follower) += premio;
+				send_to_char(msg.c_str(), f->follower);
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
 MOBSPECIAL_FUNC(BossKill) {
-	if(type == EVENT_DEATH) {
-		struct char_data* p;
-        struct follow_type* f;
-        struct char_data* k;
-        char buf[MAX_STRING_LENGTH];
-        int premio = ((GET_LEVEL(ch, WARRIOR_LEVEL_IND) - 50)/3)+1;
-
-        if(premio <= 0) {
-            sprintf(buf,"Il liv di %s[%d] e' troppo basso per pagare in rune.",GET_NAME(ch),ch->nr);
-            mudlog(LOG_SYSERR, buf);
-            return FALSE;
-        }
-
-        if(!real_roomp(ch->in_room)) {
-            return FALSE;
-        }
-
-        for(p = real_roomp(ch->in_room)->people; p; p=p->next_in_room) {
-            if(p->lastmkill != NULL && strstr(p->lastmkill, GET_NAME(ch))) {
-
-                if(p->master) {
-                    k = p->master;
-                }
-                else {
-                    k = p;
-                }
-
-                if(premio > 1) {
-                    sprintf(buf,"\n\r$c0011Ottieni %d rune degli Dei per la tua impresa!$c0007\n\r", premio);
-                } else {
-                    sprintf(buf,"\n\r$c0011Ottieni una runa degli Dei per la tua impresa!$c0007\n\r");
-                }
-
-                GET_RUNEDEI(k) += premio;
-                send_to_char(buf, k);
-
-                if(k->followers) {
-                    for(f=k->followers; f; f=f->next) {
-                        if(IS_AFFECTED(f->follower, AFF_GROUP)) {
-                            if(!f->follower->desc) {
-                                /* link dead */
-                            }
-                            else {
-                                GET_RUNEDEI(f->follower) += premio;
-                                send_to_char(buf, f->follower);
-                            }
-                        }
-                    }
-                }
-                return TRUE;
-            }
-        }
-    }
-	return FALSE;
+	if(type != EVENT_DEATH) {
+		return FALSE;
+	}
+	const int premio = ((GET_LEVEL(ch, WARRIOR_LEVEL_IND) - 50) / 3) + 1;
+	if(premio <= 0) {
+		mudlog(LOG_SYSERR, "Il liv di %s[%d] e' troppo basso per pagare in rune.",
+			   GET_NAME(ch), ch->nr);
+		return FALSE;
+	}
+	return PayBossRunes(ch, premio) ? TRUE : FALSE;
 }
 
 /** Comando mail delle rune (stesso testo del vecchio sprintf). */
