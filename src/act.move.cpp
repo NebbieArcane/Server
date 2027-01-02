@@ -1648,6 +1648,11 @@ int RawMove(struct char_data* ch, int dir, int bCheckSpecial) {
 		return (FALSE);
 	}
 
+	/* La bolla d'aria non regge il contatto con l'aria aperta. */
+	if(to_here->sector_type != SECT_UNDERWATER) {
+		pop_air_bubble(ch, BubblePop::OpenAir);
+	}
+
 	/* Ingresso/uscita zona per la caccia: ora gestiti centralmente in
 	 * char_to_room (coprono tutti i trasferimenti, non solo la camminata). */
 
@@ -2069,7 +2074,8 @@ ACTION_FUNC(do_open_exit) {
 		return;
 	}
 
-	const bool canOperate = (cmd == CMD_DIG && canDig(ch)) || (cmd == CMD_SCYTHE && canScythe(ch)) ||
+	const bool canOperate = (cmd == CMD_DIG && (canDig(ch) || IS_SET(exitp->exit_info, EX_SECRET))) ||
+	                        (cmd == CMD_SCYTHE && canScythe(ch)) ||
 	                        (cmd != CMD_DIG && cmd != CMD_SCYTHE);
 	if(!canOperate) {
 		act("Forse usando l'attrezzo adatto...", FALSE, ch, nullptr, nullptr, TO_CHAR);

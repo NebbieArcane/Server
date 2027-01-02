@@ -36,6 +36,7 @@
 #include "handler.hpp"
 #include "interpreter.hpp"
 #include "regen.hpp"
+#include "spec_antro_leviatano.hpp"
 #include "spec_procs.hpp"
 #include "spell_parser.hpp"
 
@@ -104,9 +105,25 @@ int is_ok(struct char_data* keeper, struct char_data* ch, int shop_nr) {
 		return(TRUE);
 	};
 }
+/* Oggetti a prezzo fisso: niente moltiplicatore del negozio ne' carisma. */
+struct fixed_price {
+	int vnum;
+	long price;
+};
+static constexpr fixed_price kFixedPrices[] = {
+	{8510, 5000},
+};
+
 long object_cost(struct obj_data* temp1,struct char_data* ch,int shop_nr,int vende) {
 	long cost;
 	double profitto;
+	if(!vende && temp1->item_number >= 0) {
+		for(const fixed_price& f : kFixedPrices) {
+			if(obj_index[temp1->item_number].iVNum == f.vnum) {
+				return f.price;
+			}
+		}
+	}
 	cost=0;
 	profitto=0.0;
 	profitto=vende?shop_index[shop_nr].profit_sell:shop_index[shop_nr].profit_buy;
@@ -595,6 +612,33 @@ int shop_keeper(struct char_data* ch, int cmd, char* arg, char* mob, int type) {
 	return(FALSE);
 }
 
+bool shop_command(struct char_data* ch, struct char_data* keeper, int cmd, const char* arg) {
+	int shop_nr = 0;
+	while(shop_nr < number_of_shops && shop_index[shop_nr].keeper != keeper->nr) {
+		shop_nr++;
+	}
+	if(shop_nr >= number_of_shops || ch->in_room != shop_index[shop_nr].in_room) {
+		return false;
+	}
+	std::string args(arg != nullptr ? arg : "");
+	switch(cmd) {
+	case CMD_LIST:
+		shopping_list(args.data(), ch, keeper, shop_nr);
+		return true;
+	case CMD_BUY:
+		shopping_buy(args.data(), ch, keeper, shop_nr);
+		return true;
+	case CMD_SELL:
+		shopping_sell(args.data(), ch, keeper, shop_nr);
+		return true;
+	case CMD_VALUE:
+		shopping_value(args.data(), ch, keeper, shop_nr);
+		return true;
+	default:
+		return false;
+	}
+}
+
 void boot_the_shops() {
 	char* buf;
 	int temp;
@@ -696,6 +740,11 @@ void assign_the_shopkeepers() {
 	mudlog(LOG_CHECK,"Assign shopkeepers");
 
 	for(temp1=0 ; temp1<number_of_shops ; temp1++) {
+		/* Aelthuil insegna e vende: tiene la sua proc, che chiama shop_command */
+		if(mob_index[shop_index[temp1].keeper].func ==
+				reinterpret_cast<genericspecial_func>(NaturalistTeacher)) {
+			continue;
+		}
 		mob_index[shop_index[temp1].keeper].func = reinterpret_cast<genericspecial_func>(shop_keeper);
 		mob_index[shop_index[temp1].keeper].specname = strdup("shop_keeper");
 		mob_index[shop_index[temp1].keeper].specparms = strdup("none");

@@ -5494,4 +5494,95 @@ void cast_prot_dragon_breath_gas(byte level, struct char_data* ch, const char* a
 	}
 
 }
+
+/* --- Bolla d'aria (air bubble): personale, permette di respirare e lanciare
+ *     incantesimi sott'acqua. La voce non ne esce (apply_soundproof). --- */
+
+void pop_air_bubble(struct char_data* ch, BubblePop why) {
+	if(ch == nullptr || !affected_by_spell(ch, SPELL_AIR_BUBBLE)) {
+		return;
+	}
+	affect_from_char(ch, SPELL_AIR_BUBBLE);
+	if(why == BubblePop::Pierced) {
+		send_to_char("La tua $c0012bolla d'aria$c0007 viene perforata e si disperde "
+					 "in mille bollicine!\n\r", ch);
+		act("La $c0012bolla d'aria$c0007 attorno a $n viene perforata e si disperde "
+			"in mille bollicine!", TRUE, ch, nullptr, nullptr, TO_ROOM);
+	}
+	else {
+		send_to_char("La tua bolla magica svanisce al contatto con l'aria aperta.\n\r", ch);
+		act("La bolla d'aria attorno a $n svanisce al contatto con l'aria aperta.",
+			TRUE, ch, nullptr, nullptr, TO_ROOM);
+	}
+}
+
+bool air_bubble_potion_refusal(struct char_data* ch, const struct obj_data* potion) {
+	bool has_bubble = false;
+	for(int i = 1; i < 4; i++) {
+		has_bubble = has_bubble || potion->obj_flags.value[i] == SPELL_AIR_BUBBLE;
+	}
+	if(!has_bubble) {
+		return false;
+	}
+	const struct room_data* const rp = real_roomp(ch->in_room);
+	if(rp == nullptr || rp->sector_type != SECT_UNDERWATER) {
+		send_to_char("Sarebbe sprecata: la bolla si forma solo sott'acqua.\n\r", ch);
+		return true;
+	}
+	if(affected_by_spell(ch, SPELL_AIR_BUBBLE)) {
+		send_to_char("Hai gia' una bolla d'aria.\n\r", ch);
+		return true;
+	}
+	return false;
+}
+
+void spell_air_bubble(byte level, struct char_data* ch, struct char_data* victim,
+					  struct obj_data* obj) {
+	struct affected_type af;
+	(void) ch;
+	(void) obj;
+	if(victim == nullptr) {
+		return;
+	}
+	if(level < 0 || level > ABS_MAX_LVL) {
+		return;
+	}
+	if(affected_by_spell(victim, SPELL_AIR_BUBBLE)) {
+		return;
+	}
+	af.type      = SPELL_AIR_BUBBLE;
+	af.duration  = (level < LOW_IMMORTAL) ? 3 : level;   /* stessa durata del sanctuary */
+	af.modifier  = 0;
+	af.location  = APPLY_NONE;
+	af.bitvector = AFF_WATERBREATH;   /* chi porta la bolla respira sott'acqua */
+	affect_to_char(victim, &af);
+	send_to_char("Articoli le labbra come per parlare e un'$c0012enorme bolla d'aria$c0007 "
+				 "cresce dalla tua bocca fino ad avvolgerti completamente.\n\r", victim);
+	act("$n articola le labbra come per parlare e un'$c0012enorme bolla d'aria$c0007 "
+		"cresce dalla sua bocca fino ad avvolgerl$b completamente.",
+		TRUE, victim, nullptr, nullptr, TO_ROOM);
+}
+
+void cast_air_bubble(byte level, struct char_data* ch, const char* arg, int type,
+					 struct char_data* tar_ch, struct obj_data* tar_obj) {
+	(void) arg;
+	if(blocked_by_anti_magic(ch, tar_ch, SPELL_AIR_BUBBLE)) {
+		return;
+	}
+	switch(type) {
+	case SPELL_TYPE_SPELL:
+		if(tar_ch != nullptr && affected_by_spell(tar_ch, SPELL_AIR_BUBBLE)) {
+			send_to_char("Hai gia' una bolla d'aria.\n\r", tar_ch);
+			return;
+		}
+		spell_air_bubble(level, ch, tar_ch, tar_obj);
+		break;
+	case SPELL_TYPE_POTION:
+		spell_air_bubble(level, ch, ch, nullptr);
+		break;
+	default:
+		break;
+	}
+}
+
 } // namespace Alarmud

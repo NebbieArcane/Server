@@ -3732,32 +3732,56 @@ void RiverPulseStuff(unsigned long localPulse) {
 /*
 **  Apply soundproof is for ch making noise
 */
-int apply_soundproof(struct char_data* ch) {
-	struct room_data* rp;
-
+/* Silenzio magico o stanza silenziosa: vale per chi parla e per chi lancia. */
+static bool silence_refusal(struct char_data* ch, const struct room_data* rp) {
 	if(IS_AFFECTED(ch, AFF_SILENCE)) {
 		send_to_char("Sei silenziato! Non puoi emettere suoni!\n\r", ch);
-		return(TRUE);
+		return true;
 	}
-
-	rp = real_roomp(ch->in_room);
-
-	if(!rp) {
-		return(FALSE);
-	}
-
-	if(IS_SET(rp->room_flags, SILENCE)) {
+	if(rp != nullptr && IS_SET(rp->room_flags, SILENCE)) {
 		send_to_char("Qui dentro non riesci a sentire nemmeno la tua voce!\n\r",
 					 ch);
-		return(TRUE);   /* for shouts, emotes, etc */
+		return true;   /* for shouts, emotes, etc */
 	}
+	return false;
+}
 
-	if(rp->sector_type == SECT_UNDERWATER) {
+int apply_soundproof(struct char_data* ch) {
+	const struct room_data* const rp = real_roomp(ch->in_room);
+
+	if(silence_refusal(ch, rp)) {
+		return(TRUE);
+	}
+	if(rp != nullptr && rp->sector_type == SECT_UNDERWATER) {
+		/* La bolla d'aria e' personale: la voce non ne esce. */
+		if(affected_by_spell(ch, SPELL_AIR_BUBBLE)) {
+			send_to_char("Saresti l'unico a sentire distintamente le tue parole "
+						 "in questa bolla d'aria.\n\r", ch);
+		}
+		else {
+			send_to_char("Parlare sott'acqua ? Scherzi ?\n\r", ch);
+		}
+		return(TRUE);
+	}
+	return(FALSE);
+}
+
+/*
+**  Come apply_soundproof, ma per gli incantesimi: sott'acqua lancia solo chi
+**  e' dentro la propria bolla d'aria, o la sta creando adesso.
+*/
+int apply_cast_soundproof(struct char_data* ch, int spl) {
+	const struct room_data* const rp = real_roomp(ch->in_room);
+
+	if(silence_refusal(ch, rp)) {
+		return(TRUE);
+	}
+	if(rp != nullptr && rp->sector_type == SECT_UNDERWATER &&
+			spl != SPELL_AIR_BUBBLE && !affected_by_spell(ch, SPELL_AIR_BUBBLE)) {
 		send_to_char("Parlare sott'acqua ? Scherzi ?\n\r", ch);
 		return(TRUE);
 	}
 	return(FALSE);
-
 }
 
 /*

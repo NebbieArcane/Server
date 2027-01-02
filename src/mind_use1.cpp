@@ -301,6 +301,14 @@ void mind_use_psychic_crush(byte level, struct char_data* ch, const char* arg, i
 	}
 }
 
+void mind_use_ground_gravity(byte level, struct char_data* ch, const char* arg, int type,
+							 struct char_data* victim, struct obj_data* tar_obj) {
+	(void) arg;
+	if(type == SPELL_TYPE_SPELL) {
+		mind_ground_gravity(level, ch, victim, tar_obj);
+	}
+}
+
 void mind_use_tower_iron_will(byte level, struct char_data* ch, const char* arg, int type,
 							  struct char_data* victim, struct obj_data* tar_obj) {
 	switch(type) {

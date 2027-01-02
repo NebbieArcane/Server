@@ -401,6 +401,8 @@ const char* spell_wear_off_msg[] = {
 	/*	316 SPELL_PROT_COLD_GROUP	*/	"La tua protezione di gruppo dal $c0014freddo$c0007 svanisce.",
 	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La tua protezione di gruppo dall'$c0011energia$c0007 svanisce.",
 	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La tua protezione di gruppo dall'$c0012elettricita'$c0007 svanisce.",
+	/*	319 SPELL_AIR_BUBBLE	*/	"La tua $c0012bolla d'aria$c0007 si esaurisce e l'acqua ti si richiude addosso.",
+	/*	320 SKILL_GROUND_GRAVITY	*/	"Il peso che ti ancorava al suolo svanisce.",
 											"\n"
 };
 /*Messaggio per la stanza quando una spell/skill scade*/
@@ -724,6 +726,8 @@ const char* spell_wear_off_room_msg[] = {
 	/*	316 SPELL_PROT_COLD_GROUP	*/	"$n sembra meno protett$b dal $c0014freddo$c0007 di gruppo.",
 	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"$n sembra meno protett$b dall'$c0011energia$c0007 di gruppo.",
 	/*	318 SPELL_PROT_ELEC_GROUP	*/	"$n sembra meno protett$b dall'$c0012elettricita'$c0007 di gruppo.",
+	/*	319 SPELL_AIR_BUBBLE	*/	"La bolla d'aria attorno a $n si esaurisce e l'acqua si richiude.",
+	/*	320 SKILL_GROUND_GRAVITY	*/	"$n non sembra piu' ancorat$b al suolo.",
 											"\n"
 };
 /* Messaggio di preavviso di fine spell*/
@@ -1047,6 +1051,8 @@ const char* spell_wear_off_soon_msg[] = {
 	/*	316 SPELL_PROT_COLD_GROUP	*/	"La tua protezione di gruppo dal $c0014freddo$c0007 si indebolisce un attimo.",
 	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La tua protezione di gruppo dall'$c0011energia$c0007 si indebolisce un attimo.",
 	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La tua protezione di gruppo dall'$c0012elettricita'$c0007 si indebolisce un attimo.",
+	/*	319 SPELL_AIR_BUBBLE	*/	"La tua $c0012bolla d'aria$c0007 comincia a tremolare.",
+	/*	320 SKILL_GROUND_GRAVITY	*/	"Il peso che ti ancora al suolo vacilla.",
 											"\n"
 };
 
@@ -1370,6 +1376,8 @@ const char* spell_wear_off_soon_room_msg[] = {
 	/*	316 SPELL_PROT_COLD_GROUP	*/	"La protezione di gruppo dal $c0014freddo$c0007 di $n svanisce per un momento.",
 	/*	317 SPELL_PROT_ENERGY_GROUP	*/	"La protezione di gruppo dall'$c0011energia$c0007 di $n svanisce per un momento.",
 	/*	318 SPELL_PROT_ELEC_GROUP	*/	"La protezione di gruppo dall'$c0012elettricita'$c0007 di $n svanisce per un momento.",
+	/*	319 SPELL_AIR_BUBBLE	*/	"La bolla d'aria attorno a $n comincia a tremolare.",
+	/*	320 SKILL_GROUND_GRAVITY	*/	"",
 											"\n"
 
 };
@@ -3722,6 +3730,8 @@ const char* spell_desc[] = {
 	/*	316 SPELL_PROT_COLD_GROUP */	"$n ha una protezione magica di gruppo contro il $c0014freddo$c0007.",
 	/*	317 SPELL_PROT_ENERGY_GROUP */	"$n ha una protezione magica di gruppo contro l'$c0011energia$c0007.",
 	/*	318 SPELL_PROT_ELEC_GROUP */	"$n ha una protezione magica di gruppo contro l'$c0012elettricita'$c0007.",
+	/*	319 SPELL_AIR_BUBBLE */	"$n e' avvolt$b da una $c0012bolla d'aria$c0007.",
+	/*	320 SKILL_GROUND_GRAVITY */	"$n e' saldamente ancorat$b al suolo da una forza invisibile.",
 											"\n"
 };
 

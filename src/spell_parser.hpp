@@ -59,6 +59,13 @@ void add_follower(struct char_data* ch, struct char_data* leader);
 void say_spell(struct char_data* ch, int si);
 char* skip_spaces(const char* string);
 void do_cast(struct char_data* ch, const char* argument, int cmd);
+void cast_air_bubble(byte level, struct char_data* ch, const char* arg, int type, struct char_data* tar_ch, struct obj_data* tar_obj);
+/* Perche' scoppia la bolla d'aria */
+enum class BubblePop { OpenAir, Pierced };
+/* Toglie la bolla d'aria a ch, se ce l'ha, con i messaggi del caso. */
+void pop_air_bubble(struct char_data* ch, BubblePop why);
+/* true (con messaggio) se bere la bolla in fiala adesso sarebbe sprecato. */
+bool air_bubble_potion_refusal(struct char_data* ch, const struct obj_data* potion);
 void assign_spell_pointers(void);
 void check_falling_obj(struct obj_data* obj, int room);
 } // namespace Alarmud

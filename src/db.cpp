@@ -5959,12 +5959,19 @@ void set_reset_status(const reset_com& cmd) {
 	SetStatus(what.c_str(), status.c_str());
 }
 
+/** Oggetti per cui il max dei reset vale com'e' scritto, senza il doppio. */
+constexpr int kUniqueObjects[] = {
+	8511 /* scaglia del Leviatano */
+};
+
 /** Oggetto (O/P/G/E) sotto il suo max nel mondo (arg2, 0 = nessuno). */
 [[nodiscard]] bool obj_under_world_max(const reset_com& cmd) {
 	if(cmd.arg2 == 0) {
 		return true;
 	}
-	const int limit = (kNiceLimited && cmd.arg2 > 0) ? cmd.arg2 * 2 : cmd.arg2;
+	const bool unique = std::find(std::begin(kUniqueObjects), std::end(kUniqueObjects),
+								  obj_index[cmd.arg1].iVNum) != std::end(kUniqueObjects);
+	const int limit = (kNiceLimited && cmd.arg2 > 0 && !unique) ? cmd.arg2 * 2 : cmd.arg2;
 	return obj_index[cmd.arg1].number < limit;
 }
 

@@ -3374,6 +3374,8 @@ const char* spells[] = {
 	"protection from cold group", /* 316 SPELL_PROT_COLD_GROUP */
 	"protection from energy group", /* 317 SPELL_PROT_ENERGY_GROUP */
 	"protection from electricity group", /* 318 SPELL_PROT_ELEC_GROUP */
+	"air bubble", /* 319 SPELL_AIR_BUBBLE */
+	"ground by gravity", /* 320 SKILL_GROUND_GRAVITY */
 	"\n"
 };
 const char* spells_ita[] = {
@@ -3695,6 +3697,8 @@ const char* spells_ita[] = {
 	"protezione dal freddo di gruppo",
 	"protezione dalla forza di gruppo",
 	"protezione dai fulmini di gruppo",
+	"bolla d'aria",
+	"ancora gravitazionale",
 	"\n"
 };
 namespace {

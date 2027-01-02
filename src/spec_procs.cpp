@@ -355,7 +355,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 				for(max=1; max<=GET_LEVEL(ch,(HasClass(ch,CLASS_MAGIC_USER)) ? MAGE_LEVEL_IND :SORCERER_LEVEL_IND); max++) { // SALVO ordino le prac mageguild
 					for(i=0; *spells[i] != '\n'; i++) {
 						if(HasClass(ch,CLASS_MAGIC_USER)) {
-							if(spell_info[ i + 1 ].min_level_magic != max) {
+							if(spell_info[ i + 1 ].min_level_magic != max || i + 1 == SPELL_AIR_BUBBLE) {
 								continue;
 							}
 							if(spell_info[ i + 1 ].spell_pointer &&
@@ -370,7 +370,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 							}
 						}
 						else if(HasClass(ch,CLASS_SORCERER)) {
-							if(spell_info[ i + 1 ].min_level_sorcerer != max) {
+							if(spell_info[ i + 1 ].min_level_sorcerer != max || i + 1 == SPELL_AIR_BUBBLE) {
 								continue;
 							}
 							if(spell_info[ i + 1 ].spell_pointer &&
@@ -392,6 +392,7 @@ MOBSPECIAL_FUNC(MageGuildMaster) {
 				for(; isspace(*arg); arg++);
 				number = search_spell_name(arg,0,strlen(arg),FALSE);
 				if(number == -1
+						|| number == SPELL_AIR_BUBBLE /* la insegna solo Aelthuil */
 						|| (HasClass(ch,CLASS_MAGIC_USER) && spell_info[ number ].min_level_magic <1) // SALVO non si praccano quelle sconosciute
 						|| (HasClass(ch,CLASS_SORCERER) && spell_info[ number ].min_level_sorcerer <1)) { // SALVO non si praccano quelle sconosciute neppure i sorcerer
 					send_to_char("Non so' nulla di questa magia.\n\r", ch);

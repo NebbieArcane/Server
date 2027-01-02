@@ -15,6 +15,8 @@ MOBSPECIAL_FUNC(Vampire_Summoner);
 MOBSPECIAL_FUNC(bambola);
 MOBSPECIAL_FUNC(Nightmare);
 MOBSPECIAL_FUNC(BossKill);
+/** Rune a chi ha ucciso ch e a tutto il suo gruppo, premio intero a testa. */
+bool PayBossRunes(struct char_data* ch, int premio);
 OBJSPECIAL_FUNC(LibroEroi);
 } // namespace Alarmud
 #endif // __SPEC_NEBBIEARCANE_HPP

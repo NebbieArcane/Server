@@ -62,6 +62,7 @@
 #include "spell_parser.hpp"
 #include "toon_migration.hpp"
 #include "mud_color.hpp"
+#include "spec_antro_leviatano.hpp"
 
 namespace Alarmud {
 
@@ -4562,6 +4563,9 @@ int DamageTrivia(struct char_data* ch, struct char_data* v,
 	if(IS_AFFECTED(v, AFF_SANCTUARY)) {
 		dam = MAX((int)(dam / 2), 0);    /* Max 1/2 damage when sanct'd */
 	}
+	if(leviathan_scale_absorbs(ch, v)) {
+		dam = MAX(dam / 2, 0);
+	}
 
 	if(IS_SET(ch->specials.affected_by2, AFF2_BERSERK)
 			&& type >= TYPE_HIT) { /*chec to see if berserked and using a weapon */
@@ -6596,6 +6600,12 @@ DamageResult HitVictim(struct char_data* ch, struct char_data* v, int dam,
 	}
 
 	const int applied_dam = g_hit_applied_dam;
+
+	/* un affondo andato a segno (stab/pierce, backstab) buca la bolla d'aria */
+	if(dead == AllLiving && applied_dam > 0 &&
+			(w_type == TYPE_STAB || w_type == TYPE_PIERCE || type == SKILL_BACKSTAB)) {
+		pop_air_bubble(v, BubblePop::Pierced);
+	}
 
 	/** FLYP: if a demon do damage, it will leech vital energy */
 	if(dead == AllLiving && canLeech(ch, v) && applied_dam > 0) {

@@ -537,6 +537,33 @@ void mind_mind_wipe(byte level, struct char_data* ch,
 }
 
 
+/* Ancora lo psionico al suolo: sott'acqua puo' usare bash e throw. */
+void mind_ground_gravity(byte level, struct char_data* ch,
+						 struct char_data* victim, struct obj_data* obj) {
+	(void) ch;
+	(void) obj;
+	if(victim == nullptr) {
+		return;
+	}
+	if(affected_by_spell(victim, SKILL_GROUND_GRAVITY)) {
+		act("Sei gia' saldamente ancorat$b al suolo.", FALSE, victim, nullptr, nullptr, TO_CHAR);
+		return;
+	}
+
+	act("Pieghi la gravita' attorno a te: il tuo corpo si fa pesante e i tuoi piedi "
+		"fanno presa, come sulla terraferma.", FALSE, victim, nullptr, nullptr, TO_CHAR);
+	act("$n si fa improvvisamente pesante e si pianta al suolo.",
+		TRUE, victim, nullptr, nullptr, TO_ROOM);
+
+	struct affected_type af {};
+	af.type      = SKILL_GROUND_GRAVITY;
+	af.duration  = static_cast<int>(level) / 10;
+	af.modifier  = 0;
+	af.location  = APPLY_NONE;
+	af.bitvector = 0;
+	affect_to_char(victim, &af);
+}
+
 /* psi protective skill, immune to some psi skills */
 void mind_tower_iron_will(byte level, struct char_data* ch,
 						  struct char_data* victim, struct obj_data* obj) {

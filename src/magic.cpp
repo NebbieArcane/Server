@@ -2443,7 +2443,8 @@ void spell_summon(byte level, struct char_data* ch,
 		return;
 	}
 
-	if((rp->sector_type == SECT_AIR) || rp->sector_type == SECT_UNDERWATER) {
+	/* sott'acqua basta la bolla d'aria, che do_cast pretende gia' per lanciare */
+	if(rp->sector_type == SECT_AIR) {
 		send_to_char("$c0008Oscuri poteri$c0007 bloccano la tua evocazione.\n\r", ch);
 		return;
 	}
@@ -3055,6 +3056,7 @@ static bool is_shell_dispellable(int type) {
 	case SKILL_CHEAP_SHOT:
 	case SKILL_TACTICAL_STRIKE:
 	case SKILL_MIND_SPIKE:
+	case SKILL_GROUND_GRAVITY:
 		return false;
 	default:
 		return true;

@@ -47,6 +47,7 @@ char* lower(const char* s);
 char* replace(char* s, char vecchio, char nuovo);
 int anti_barbarian_stuff(struct obj_data* obj_object);
 int apply_soundproof(struct char_data* ch);
+int apply_cast_soundproof(struct char_data* ch, int spl);
 int CanFightEachOther(struct char_data* ch, struct char_data* ch2);
 /** Se ch e' un PG polimorfato con originale raggiungibile, restituisce
  *  desc->original; altrimenti ch (PG, mob reali, poly senza originale). */

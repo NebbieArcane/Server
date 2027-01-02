@@ -880,6 +880,11 @@ void affect_update(unsigned long localPulse) {
 		 */
 		dead=FALSE;
 
+		/* Uscito dall'acqua senza camminare (teleport, recall, summon...) */
+		if(rp->sector_type != SECT_UNDERWATER) {
+			pop_air_bubble(ch, BubblePop::OpenAir);
+		}
+
 		for(af = ch->affected; af && !dead; af = next_af_dude)
 			/* Affect loop */
 		{
@@ -1813,10 +1818,6 @@ ACTION_FUNC(do_cast) {
 	if(!caster_class_ok(mind, ch)) {
 		return;
 	}
-	if(cmd != CMD_MIND && !IS_IMMORTAL(mind) && apply_soundproof(ch)) {
-		return;
-	}
-
 	const std::string work = (arg != nullptr) ? std::string(arg).substr(0, 255) : std::string();
 	const char* argument = skip_spaces(work.c_str());
 
@@ -1840,6 +1841,20 @@ ACTION_FUNC(do_cast) {
 	const int spl = search_spell_name(argument, 1, qend - 1, 0);
 	if(!spl) {
 		send_to_char("Fantastico! Non e' successo nulla!\n\r", ch);
+		return;
+	}
+
+	/* Hanno senso solo sott'acqua, immortali inclusi. */
+	if((spl == SPELL_AIR_BUBBLE || spl == SKILL_GROUND_GRAVITY) && cmd != CMD_SPELLID) {
+		const struct room_data* const crp = real_roomp(ch->in_room);
+		if(crp == nullptr || crp->sector_type != SECT_UNDERWATER) {
+			send_to_char(spl == SPELL_AIR_BUBBLE ?
+						 "Puoi eseguire quest'incantesimo solo sott'acqua.\n\r" :
+						 "Non sei mica sott'acqua!\n\r", ch);
+			return;
+		}
+	}
+	if(cmd != CMD_MIND && !IS_IMMORTAL(mind) && apply_cast_soundproof(ch, spl)) {
 		return;
 	}
 
