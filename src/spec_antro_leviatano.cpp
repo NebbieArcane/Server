@@ -12,8 +12,8 @@
  *   Quando non combatte rigenera lentamente (kRestHeal).
  *   Alla morte paga le rune (PayBossRunes) al gruppo che l'ha ucciso.
  *
- * HighPriestSoul (mob 8515): se non e' laggata fa gettare le armi ai giocatori; se
- *   sono in piu' d'uno si colpiscono fra loro, se e' uno solo perde un round.
+ * HighPriestSoul (mob 8515): se non e' laggata la paura fa cadere l'arma a tutti i
+ *   giocatori e fa perdere loro un round. I monaci perdono solo il round.
  *
  * NaturalistTeacher (mob 8514, Aelthuil): insegna SOLO "air bubble", con la stessa
  *   meccanica del marinaio che insegna "swim": 'practice' senza argomento mostra
@@ -261,41 +261,50 @@ int leviathan_vortex(struct char_data* ch, int cmd, const char* arg,
 	return TRUE;
 }
 
-/* L'anima del sacerdote supremo (mob 8515). I colpi che i giocatori si danno
- * fra loro sono inferti dall'anima: cosi' non scatta il blocco del pkill, e una
- * morte non lascia il flag PKILLER ne' la sua perdita di esperienza. */
+/* L'anima del sacerdote supremo (mob 8515). */
 static constexpr int kSoulChance = 25;
-static constexpr int kSoulMaxAttacks = 4;
+
+/* Chi combatteva contro l'anima e ha perso il round: al battito dopo riprende.
+ * Solo confronti di puntatore con chi e' nella stanza, mai dereferenziati prima. */
+static std::vector<const struct char_data*> g_soul_frightened;
 
 static bool soul_can_reach(struct char_data* soul, struct char_data* t) {
 	return t != soul && IS_PC(t) && !IS_IMMORTAL(t) && AWAKE(t) &&
 		   !area_target_untouchable(soul, t);
 }
 
-static bool in_room_list(const struct room_data* rp, const struct char_data* who) {
-	for(const struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
-		if(t == who) {
-			return !char_pending_extract(who);
+static void soul_release_frightened(struct char_data* soul, const struct room_data* rp) {
+	for(struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
+		if(std::find(g_soul_frightened.begin(), g_soul_frightened.end(), t) != g_soul_frightened.end() &&
+				soul_can_reach(soul, t) && t->specials.fighting == nullptr && soul->attackers < 6) {
+			set_fighting(t, soul);
 		}
 	}
-	return false;
+	g_soul_frightened.clear();
 }
 
-/** Getta a terra l'arma impugnata e quella tenuta nell'altra mano. */
-static void throw_weapons(struct char_data* v, const struct char_data* soul) {
-	for(const int pos : {WIELD, HOLD}) {
-		if(v->equipment[pos] == nullptr || ITEM_TYPE(v->equipment[pos]) != ITEM_WEAPON) {
-			continue;
-		}
-		struct obj_data* const weapon = unequip_char(v, pos);
-		if(weapon == nullptr) {
-			continue;
-		}
-		act("Le tue dita si aprono da sole: getti a terra $p.", FALSE, v, weapon, nullptr, TO_CHAR);
-		act("$n getta a terra $p.", FALSE, v, weapon, nullptr, TO_ROOM);
+/** La paura: fa cadere l'arma impugnata (come do_disarm) e perdere un round.
+ *  I monaci, e chi non ha un'arma, perdono solo il round. */
+static void soul_frighten(struct char_data* soul, struct char_data* v) {
+	struct obj_data* const weapon =
+		v->equipment[WIELD] != nullptr && !HasClass(v, CLASS_MONK) ? unequip_char(v, WIELD) : nullptr;
+	if(weapon != nullptr) {
+		act("$c0010Paralizzat$b dalla paura fai cadere la tua arma!$c0007", FALSE, v, weapon, nullptr, TO_CHAR);
+		act("$c0010Paralizzat$b dalla paura, $n fa cadere $p.$c0007", FALSE, v, weapon, nullptr, TO_ROOM);
 		character_item_loss_log(v, weapon, kItemLossDisarm, "by " + item_loss_pc_name(soul));
 		obj_to_room(weapon, v->in_room);
 	}
+	else {
+		act("$c0010La paura ti paralizza!$c0007", FALSE, v, nullptr, nullptr, TO_CHAR);
+		act("$c0010La paura paralizza $n!$c0007", FALSE, v, nullptr, nullptr, TO_ROOM);
+	}
+	if(v->specials.fighting != nullptr) {
+		if(v->specials.fighting == soul) {
+			g_soul_frightened.push_back(v);
+		}
+		stop_fighting(v);
+	}
+	WAIT_STATE(v, PULSE_VIOLENCE);
 }
 
 int HighPriestSoul(struct char_data* ch, int cmd, const char* arg,
@@ -304,55 +313,27 @@ int HighPriestSoul(struct char_data* ch, int cmd, const char* arg,
 	(void) arg;
 	(void) generic;
 
-	if(type != EVENT_TICK || ch == nullptr || ch->specials.fighting == nullptr ||
-			IS_WAITING(ch) || number(1, 100) > kSoulChance) {
+	if(type == EVENT_DEATH) {
+		g_soul_frightened.clear();
+		return FALSE;
+	}
+	if(type != EVENT_TICK || ch == nullptr) {
 		return FALSE;
 	}
 	const struct room_data* const rp = real_roomp(ch->in_room);
 	if(rp == nullptr) {
 		return FALSE;
 	}
-	std::vector<struct char_data*> victims;
-	for(struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
-		if(soul_can_reach(ch, t)) {
-			victims.push_back(t);
-		}
-	}
-	if(victims.empty()) {
+	soul_release_frightened(ch, rp);
+
+	if(ch->specials.fighting == nullptr || IS_WAITING(ch) || number(1, 100) > kSoulChance) {
 		return FALSE;
 	}
-
 	act("$n alza una mano, e per un istante ogni pensiero nella stanza e' il suo.",
 		FALSE, ch, nullptr, nullptr, TO_ROOM);
-	for(struct char_data* v : victims) {
-		throw_weapons(v, ch);
-	}
-
-	if(victims.size() == 1) {
-		struct char_data* const v = victims.front();
-		act("$c0010Una paura piu' antica di te ti paralizza!$c0007", FALSE, v, nullptr, nullptr, TO_CHAR);
-		act("$c0010La paura paralizza $n!$c0007", FALSE, v, nullptr, nullptr, TO_ROOM);
-		if(v->specials.fighting != nullptr) {
-			/* niente attacchi in questo round: riprende quando viene colpito */
-			stop_fighting(v);
-		}
-		WAIT_STATE(v, PULSE_VIOLENCE);
-		return TRUE;
-	}
-
-	for(std::size_t i = 0; i < victims.size(); ++i) {
-		struct char_data* const from = victims[i];
-		struct char_data* const to = victims[(i + 1) % victims.size()];
-		if(!in_room_list(rp, from) || !in_room_list(rp, to)) {
-			continue; /* morto o portato via da un colpo precedente */
-		}
-		act("Le tue mani non ti obbediscono piu': ti avventi su $N!", FALSE, from, nullptr, to, TO_CHAR);
-		act("$n, con lo sguardo vuoto, si avventa su di te!", FALSE, from, nullptr, to, TO_VICT);
-		act("$n, con lo sguardo vuoto, si avventa su $N!", FALSE, from, nullptr, to, TO_NOTVICT);
-		const int attacks = std::clamp(static_cast<int>(from->mult_att), 1, kSoulMaxAttacks);
-		const int dam = attacks * std::max(1, number(2, 8) + GET_DAMROLL(from));
-		if(damage(ch, to, dam, TYPE_HIT, 5) == SubjectDead || char_pending_extract(ch)) {
-			break;
+	for(struct char_data* t = rp->people; t != nullptr; t = t->next_in_room) {
+		if(soul_can_reach(ch, t)) {
+			soul_frighten(ch, t);
 		}
 	}
 	return TRUE;
